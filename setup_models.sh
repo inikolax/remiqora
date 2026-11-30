@@ -21,6 +21,8 @@
 #
 # Re-run any time - every step is idempotent (skips work that is already done).
 set -euo pipefail
+# uv gives up on a download that stalls for 30 s; a slow line reaches that on the larger wheels.
+export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "This script is for macOS. Use setup_models.ps1 on Windows." >&2

@@ -45,6 +45,8 @@ function backendEnv({ L, manifest, platform }) {
     HF_HOME: L.hfHome,
     TORCH_HOME: L.torchHome,
     UV_NO_PROGRESS: '1',
+    // uv's own 30 s is too short for a slow line (issue #80); the Models page runs uv through the backend.
+    UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || '300',
     PYTHONUTF8: '1',
     ACE_STEP_DIR: L.aceStep,
     YUE2_DIR: L.yue2,

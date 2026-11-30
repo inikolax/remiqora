@@ -51,10 +51,15 @@ async function carryOver(old, fresh) {
   }
 }
 
+/** Seconds uv waits on a stalled connection before it fails the download (its own default is 30). */
+const UV_HTTP_TIMEOUT_S = '300';
+
 /** Environment for uv: everything (Python, wheel cache) stays under the data root the user chose. */
 function uvEnv(L) {
   // only-managed: never bind the venvs to a system Python that the user may later remove or upgrade.
-  return cleanEnv({ UV_CACHE_DIR: L.uvCache, UV_PYTHON_INSTALL_DIR: L.pythonDir, UV_PYTHON_PREFERENCE: 'only-managed', HF_HOME: L.hfHome, TORCH_HOME: L.torchHome, UV_NO_PROGRESS: '1', NO_COLOR: '1', PYTHONUTF8: '1' });
+  // UV_HTTP_TIMEOUT: uv gives up on a download that stalls for 30 s, which a slow line reaches on a 36 MB wheel
+  // (issue #80); a value the user has set themselves wins.
+  return cleanEnv({ UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || UV_HTTP_TIMEOUT_S, UV_CACHE_DIR: L.uvCache, UV_PYTHON_INSTALL_DIR: L.pythonDir, UV_PYTHON_PREFERENCE: 'only-managed', HF_HOME: L.hfHome, TORCH_HOME: L.torchHome, UV_NO_PROGRESS: '1', NO_COLOR: '1', PYTHONUTF8: '1' });
 }
 
 async function dirSize(dir) {
@@ -251,8 +256,9 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     async install(ctx, report) {
       const env = uvEnv(L);
       const note = noteOf(report);
-      await runCommand(L.uvBin, ['venv', '--python', '3.12', '--allow-existing', L.backendVenv], { env, onLine: note, signal: ctx.signal, logFile });
-      await runCommand(L.uvBin, ['pip', 'install', '--python', L.backendPython, '-r', path.join(resources.backend, 'requirements.txt')], { env, onLine: note, signal: ctx.signal, logFile });
+      // Both download (Python itself, then the packages) and both pick up where a failed try stopped.
+      await retrying(ctx, report, () => runCommand(L.uvBin, ['venv', '--python', '3.12', '--allow-existing', L.backendVenv], { env, onLine: note, signal: ctx.signal, logFile }));
+      await retrying(ctx, report, () => runCommand(L.uvBin, ['pip', 'install', '--python', L.backendPython, '-r', path.join(resources.backend, 'requirements.txt')], { env, onLine: note, signal: ctx.signal, logFile }));
     },
   };
 
@@ -289,7 +295,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
         await fsp.rm(archive, { force: true });
       }
       await withCacheGrowth(L.uvCache, manifest.aceStep.approxBytes, report, () =>
-        runCommand(L.uvBin, ['sync'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));
+        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
     },
   };
 
@@ -351,7 +357,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       await fsp.mkdir(L.demucs, { recursive: true });
       await fsp.writeFile(path.join(L.demucs, 'pyproject.toml'), demucsProject(platform));
       await withCacheGrowth(L.uvCache, manifest.demucs.approxBytes, report, () =>
-        runCommand(L.uvBin, ['sync'], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));
+        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
       // Fetch the separation model now (about 80 MB), so the first "split into stems" does not stall on a download.
       const fetchModel = `from demucs.pretrained import get_model; get_model('${manifest.demucs.model}')`;
       await retrying(ctx, report, () => runCommand(L.uvBin, ['run', 'python', '-c', fetchModel], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));

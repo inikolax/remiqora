@@ -30,6 +30,8 @@ param(
     [switch]$SkipWeights
 )
 $ErrorActionPreference = 'Stop'
+# uv gives up on a download that stalls for 30 s; a slow line reaches that on the larger wheels.
+if (-not $env:UV_HTTP_TIMEOUT) { $env:UV_HTTP_TIMEOUT = '300' }
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $externalDir = Join-Path $root 'external'
 $patchesDir = Join-Path $externalDir 'patches'
