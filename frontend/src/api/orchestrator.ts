@@ -17,6 +17,8 @@ export interface OrchestratorConfig {
     muscriptor: Yue2ModelSpecConfig
     [key: string]: Yue2ModelSpecConfig
   }
+  /** YuE2's instrumental adapter (an AR LoRA merged at load); absent on an older backend. */
+  yue2_instrumental?: { installed: boolean; path: string }
 }
 
 export function getConfig(): Promise<OrchestratorConfig> {

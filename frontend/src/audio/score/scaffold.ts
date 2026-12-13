@@ -1,4 +1,4 @@
-import { DEFAULT_SECTION_BARS, emptyScore, newId, sectionTypeFromTag, ticksPerBar } from './types'
+import { DEFAULT_SECTION_BARS, barAt, emptyScore, newId, sectionTypeFromTag } from './types'
 import type { ChordSlot, Score, Section, SectionType } from './types'
 import { placeholderChords } from './edit'
 import { normalizeKey } from './theory'
@@ -93,13 +93,12 @@ export function scaffoldFromLyrics(lyrics: string, opts: ScaffoldOptions): Score
 export function sectionsFromLyrics(score: Score, lyrics: string): Score {
   const found = lyricsSections(lyrics)
   if (!found.length || score.bars <= 0) return score
-  const tpb = ticksPerBar(score.meter)
   const vocal = score.voices.vocal
   let vFrom = 0
   let vTo = score.bars
   if (vocal.length) {
-    vFrom = Math.min(score.bars - 1, Math.floor(Math.min(...vocal.map((n) => n.start)) / tpb))
-    vTo = Math.max(vFrom + 1, Math.min(score.bars, Math.ceil(Math.max(...vocal.map((n) => n.start + n.dur)) / tpb)))
+    vFrom = Math.min(score.bars - 1, barAt(score, Math.min(...vocal.map((n) => n.start))))
+    vTo = Math.max(vFrom + 1, Math.min(score.bars, barAt(score, Math.max(...vocal.map((n) => n.start + n.dur)) - 1) + 1))
   }
   const firstSung = found.findIndex((f) => f.lines > 0)
   const lastSung = found.length - 1 - [...found].reverse().findIndex((f) => f.lines > 0)

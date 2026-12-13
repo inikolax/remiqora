@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Nốt nhạc",
       "draw": "Vẽ",
-      "drawNote": "«Vẽ» mở Nốt nhạc ở bên phải với một khung dựng từ lời bài hát: các phần theo thẻ [Verse], [Chorus], một hợp âm tạm cho mỗi ô nhịp.",
       "emptyLead": "Không có nốt, YuE2 tự viết giai điệu. Có nốt, nó hát giai điệu của bạn.",
-      "emptyTitle": "Chưa có nốt nào",
       "fromSong": "Từ một bài hát",
       "fromSongDots": "Từ một bài hát…",
       "hasScore": "biểu mẫu có bản nhạc",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Bài hát và nhạc không lời nhanh từ mô tả, thẻ và lời bài hát; với bản nhạc tham chiếu còn có cover, đoạn được vẽ lại, phần được thêm vào hoặc lấy ra, phần nối tiếp.",
         "sa3": "Nhạc không lời và hiệu ứng âm thanh từ mô tả, nhanh. Trong AI arranger của trình chỉnh sửa, nó vẽ lại, nối tiếp và làm cover bằng cách nghe âm thanh xung quanh đoạn.",
-        "yue": "Viết cả một bài hát có giọng hát và có thể dựng nó quanh một giai điệu cho trước (tab Giai điệu và không gian Nốt nhạc, với SheetSage2). Nó cũng chuyển một bản nhạc thành MIDI."
+        "yue": "Viết cả một bài hát có giọng hát và có thể dựng nó quanh một giai điệu cho trước (lựa chọn Giai điệu trong biểu mẫu và không gian Nốt nhạc, với SheetSage2). Nó cũng chuyển một bản nhạc thành MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Mô tả bài hát",
-          "text": "Ở tab Bài hát, nhập lời và phong cách, hoặc viết ý tưởng trong một câu ở dòng phía trên biểu mẫu và trợ lý sẽ điền các trường. Chọn độ dài và số bản tạo."
+          "text": "Trong biểu mẫu, nhập lời và phong cách, hoặc viết ý tưởng trong một câu ở dòng phía trên biểu mẫu và trợ lý sẽ điền các trường. Chọn độ dài và số bản tạo."
         },
         {
           "title": "Chọn bản tạo hay nhất",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Thêm về nốt nhạc",
-        "text": "Nốt nhạc là không gian làm việc của YuE2: nút Nốt nhạc dưới YuE2 trong thanh bên của Tạo. Nó hiển thị và chỉnh sửa giai điệu của bài hát dưới dạng bản nhạc; bản nhạc có thể đến từ một bản tạo đã xong (Từ một bài hát…, SheetSage2) hoặc một tệp MIDI và đi vào biểu mẫu của YuE2 ở tab Giai điệu.",
+        "text": "Nốt nhạc là không gian làm việc của YuE2: nút Nốt nhạc dưới YuE2 trong thanh bên của Tạo. Nó hiển thị và chỉnh sửa giai điệu của bài hát dưới dạng bản nhạc; bản nhạc có thể đến từ một bản tạo đã xong (Từ một bài hát…, SheetSage2) hoặc một tệp MIDI và đi thẳng vào biểu mẫu của YuE2.",
         "title": "Nốt nhạc"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "Mở «Vẽ từ đầu»",
       "musicianOff": "Ẩn số La Mã",
       "musicianOn": "Hiện số La Mã",
-      "simple": "Mở chế độ đơn giản",
+      "simple": "Mở chế độ «Theo lời»",
       "snapIsOn": "«Trong giọng» đang bật",
       "snapOn": "Bật «Trong giọng»"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Số nốt ít hơn số âm tiết trong lời bài hát",
             "means": "Số nốt ít hơn nhiều so với số âm tiết: YuE2 tự nghĩ ra phần còn lại và có thể lệch khỏi các nốt của bạn.",
-            "fix": "Bổ sung nốt (ở chế độ đơn giản, dùng nút «thêm») hoặc dùng «Từ một bài hát…»."
+            "fix": "Bổ sung nốt (ở chế độ «Theo lời», dùng nút «thêm») hoặc dùng «Từ một bài hát…»."
           },
           {
             "check": "Các nốt cao hoặc thấp hơn giọng hát",
@@ -593,16 +591,16 @@ export default {
               "Hiện chorus: nhấp vào phần Chorus → «Hiện toàn bộ phần».",
               "Với công cụ Chọn, kéo khung quanh các nốt của chorus trên rãnh Giọng hát.",
               "Nhấn ↑: mỗi lần nhấn lên một nửa cung. 3–5 nửa cung đã nghe rõ; Shift + ↑ nhảy một quãng tám.",
-              "Hoặc ở chế độ đơn giản: các nút «Nâng lên một bậc gam» ở mỗi dòng của chorus.",
+              "Hoặc ở chế độ «Theo lời»: các nút «Nâng lên một bậc gam» ở mỗi dòng của chorus.",
               "Xem phần kiểm tra: các nốt không được ra khỏi âm vực của giọng hát."
             ]
           },
           {
             "title": "Bài hát không bám theo các nốt",
             "steps": [
-              "Kiểm tra kế hoạch ở tab Giai điệu: phải là «Theo một giai điệu» hoặc «Giai điệu và hợp âm», không phải «Không có kế hoạch».",
+              "Kiểm tra lựa chọn Giai điệu trong biểu mẫu: phải là «Của tôi», không phải «YuE2 viết».",
               "Mở phần kiểm tra. Nguyên nhân thường gặp là «Số nốt ít hơn số âm tiết» và «Các phần không khớp với lời bài hát».",
-              "Một nốt cho mỗi âm tiết: ở chế độ đơn giản, bộ đếm của mỗi dòng phải khớp nhau.",
+              "Một nốt cho mỗi âm tiết: ở chế độ «Theo lời», bộ đếm của mỗi dòng phải khớp nhau.",
               "Giọng nam hát thấp hơn các nốt được viết một quãng tám — hãy so sánh hình dáng của giai điệu, không phải độ cao.",
               "Tạo 2–3 bản: mô hình vẫn ngẫu hứng đôi chút, và thường có một bản sát hơn."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Lời không vừa",
             "steps": [
-              "Mở «Đơn giản»: một dòng bị chật sẽ hiện «thiếu nốt».",
+              "Mở «Theo lời»: một dòng bị chật sẽ hiện «thiếu nốt».",
               "Nhấn «thêm» — các nốt dài nhất sẽ được tách ra.",
               "Hoặc tự tách các nốt dài bằng công cụ Cắt (C).",
               "Nếu dòng vẫn chật, hãy cho nó nhiều chỗ hơn: kéo cạnh của phần hoặc dùng «Thêm một phần phía sau». Hoặc rút ngắn dòng lời."
@@ -633,7 +631,7 @@ export default {
               "Có một tệp MIDI — «Nhập MIDI»: chọn phần giọng hát làm Giọng hát, bật «Chỉnh quãng tám cho khớp giọng hát» và nhập tempo thật của bài hát.",
               "Đó đã là một bản tạo của YuE2 — «Mở nốt nhạc» ở bản tạo, rồi «Vào biểu mẫu».",
               "Sau khi nhập: «Đánh dấu các phần theo lời bài hát», rồi phần kiểm tra.",
-              "Lời của bạn nhiều khả năng sẽ rơi khác với bản gốc — hãy chỉnh chúng ở chế độ đơn giản."
+              "Lời của bạn nhiều khả năng sẽ rơi khác với bản gốc — hãy chỉnh chúng ở chế độ «Theo lời»."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano roll</b> — chế độ xem chính, nơi bạn vẽ và chỉnh sửa.",
           "<b>Bản nhạc</b> — cũng các nốt đó như trong sách nhạc, dành cho người đọc được nốt: để xem và nghe.",
-          "<b>Đơn giản</b> — giai điệu dưới dạng các chấm trên lời bài hát; xem «Chế độ đơn giản»."
+          "<b>Theo lời</b> — giai điệu dưới dạng các chấm trên lời bài hát; xem «Theo lời»."
         ],
         "viewsTitle": "Ba chế độ xem"
       },
       "simple": {
         "p": [
-          "«Đơn giản» là chế độ dành cho những ai thấy piano roll khó. Mỗi dòng lời là một thẻ: các chấm nằm trên các âm tiết, và đường nối giữa chúng cho thấy giai điệu đi đâu — lên hay xuống.",
+          "«Theo lời» là chế độ dành cho những ai thấy piano roll khó. Mỗi dòng lời là một thẻ: các chấm nằm trên các âm tiết, và đường nối giữa chúng cho thấy giai điệu đi đâu — lên hay xuống.",
           "<b>Kéo một chấm lên hoặc xuống</b> (hoặc chọn nó rồi nhấn ↑ ↓) để nâng hoặc hạ nốt. Với «Trong giọng», chấm chỉ bước qua các nốt của giọng, không bao giờ ra ngoài. Nhấp vào một âm tiết sẽ phát nốt của nó.",
           "<b>Bộ đếm</b> «5 âm tiết · 5 nốt» cho biết số nốt có đủ cho lời không. Tốt nhất là một nốt cho mỗi âm tiết.",
           "<b>«+1 hát kéo dài (melisma)»</b> — nốt nhiều hơn âm tiết: các nốt thừa được hát kéo dài trên một âm tiết («ye-e-eah»). Như vậy là ổn và thường rất hay.",
           "<b>«Thiếu nốt — thêm»</b> — âm tiết nhiều hơn nốt. Nút «thêm» tách các nốt dài nhất của dòng để mỗi âm tiết có nốt riêng.",
           "Nhịp điệu, tức độ dài các nốt, không đổi ở đây — hãy dùng piano roll cho việc đó. Các nút ở mỗi dòng phát dòng đó và dời cả dòng lên hoặc xuống."
         ],
-        "title": "Chế độ đơn giản: giai điệu trên lời",
-        "toc": "Chế độ đơn giản"
+        "title": "Theo lời: giai điệu trên lời",
+        "toc": "Theo lời"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Thêm cách khác",
         "intro": "Chưa có nốt nào? Cả ba cách đều nằm trên màn hình Nốt nhạc trống.",
-        "sparse": "YuE2 hát một nốt cho mỗi âm tiết. Nếu một bản chuyển MIDI có số nốt ít hơn nhiều so với số âm tiết của lời (các bản chuyển tự động thường như vậy), mô hình phải tự nghĩ ra phần còn lại, và bài hát thôi bám theo các nốt. Phần kiểm tra cảnh báo về điều này. Hãy bổ sung giai điệu trong piano roll hoặc chế độ đơn giản — hoặc lấy nốt «Từ một bài hát…».",
+        "sparse": "YuE2 hát một nốt cho mỗi âm tiết. Nếu một bản chuyển MIDI có số nốt ít hơn nhiều so với số âm tiết của lời (các bản chuyển tự động thường như vậy), mô hình phải tự nghĩ ra phần còn lại, và bài hát thôi bám theo các nốt. Phần kiểm tra cảnh báo về điều này. Hãy bổ sung giai điệu trong piano roll hoặc chế độ «Theo lời» — hoặc lấy nốt «Từ một bài hát…».",
         "sparseTitle": "Vì sao MIDI «thưa» cho kết quả yếu",
         "title": "Ba cách bắt đầu nhanh",
         "toc": "Ba cách bắt đầu nhanh",
@@ -830,7 +828,7 @@ export default {
             "when": "Khi bạn đã chọn hợp âm và muốn đúng phần hòa âm đó."
           }
         ],
-        "plansIntro": "Kế hoạch được chọn trong biểu mẫu, ở tab Giai điệu. Nó cho YuE2 biết phải làm gì với các nốt của bạn.",
+        "plansIntro": "Kế hoạch được chọn trong biểu mẫu, ở Cài đặt; với nốt của riêng bạn thì kế hoạch luôn bật. Nó cho YuE2 biết phải làm gì với các nốt của bạn.",
         "plansTitle": "Ba kế hoạch giai điệu",
         "title": "Nốt nhạc là gì và vì sao YuE2 cần chúng",
         "toc": "Vì sao cần nốt nhạc"

@@ -1,6 +1,9 @@
-import { DEFAULT_SECTION_BARS, chordTick, newId, scoreTicks, ticksPerBar, ticksPerBeat, voiceOf } from './types'
-import type { ChordSlot, Note, Score, Section, SectionType, VoiceId } from './types'
-import { chordFromRoman, keyInterval, normalizeKey, parseKey, transposeChord } from './theory'
+import {
+  DEFAULT_SECTION_BARS, T32, barAt, barLength, barMeters, barStart, chordTick, meterAt, metersFromBars, newId, sameMeter,
+  scoreTicks, slotAt, ticksPerBar, ticksPerBeat, voiceOf,
+} from './types'
+import type { ChordSlot, Meter, MeterMap, Note, Score, Section, SectionType, VoiceId } from './types'
+import { chordFromRoman, keyInterval, normalizeKey, parseKey, scaleStep, transposeChord } from './theory'
 import { maxOf, minOf } from './num'
 
 /**
@@ -113,6 +116,22 @@ export function eraseRange(score: Score, voice: VoiceId | 'both', from: number, 
   return out
 }
 
+/**
+ * A rest drawn over [from, to) in a voice: notes inside it go, a note that starts before it is cut short at `from`,
+ * a note that goes on past `to` keeps its tail (a long note is trimmed or split, not deleted whole).
+ */
+export function restRange(score: Score, voice: VoiceId, from: number, to: number): Score {
+  const out: Note[] = []
+  let changed = false
+  for (const n of score.voices[voice]) {
+    if (!(n.start < to && end(n) > from)) { out.push(n); continue }
+    changed = true
+    if (n.start < from) out.push({ ...n, dur: from - n.start })
+    if (end(n) > to) out.push({ id: n.start < from ? newId() : n.id, pitch: n.pitch, start: to, dur: end(n) - to })
+  }
+  return changed ? withVoice(score, voice, out) : score
+}
+
 export function deleteNotes(score: Score, ids: Iterable<string>): Score {
   const gone = new Set(ids)
   let out = score
@@ -175,6 +194,12 @@ export function transpose(score: Score, ids: Iterable<string>, semitones: number
   return moveNotes(score, ids, 0, semitones)
 }
 
+/** Each note one step of the key's scale up (+1) or down (-1); a note off the scale goes to the nearest scale note
+ *  that way. */
+export function stepInScale(score: Score, ids: Iterable<string>, dir: 1 | -1, key: string): Score {
+  return mapNotes(score, ids, (n) => ({ ...n, pitch: scaleStep(n.pitch, key, dir) }))
+}
+
 /** Up (+1) or down (-1) an octave. */
 export function octave(score: Score, ids: Iterable<string>, dir: 1 | -1): Score {
   return moveNotes(score, ids, 0, 12 * dir)
@@ -218,27 +243,43 @@ export function pasteNotes(score: Score, notes: { voice: VoiceId; pitch: number;
 
 // ---- grid ----
 
-/** The tick on the grid nearest to `tick` (grid in ticks: 2 = a 1/16 note). */
-export function snap(tick: number, grid: number): number {
-  return grid > 1 ? Math.round(tick / grid) * grid : Math.round(tick)
+/**
+ * The tick on the grid nearest to `tick` (grid in ticks: 6 = a 1/16 note, 8 = a triplet eighth). With the score's
+ * meters given, the grid starts again at each bar (after a 7/8 bar the beats are counted from the next bar line),
+ * and a bar's own end counts as a grid line.
+ */
+export function snap(tick: number, grid: number, at?: MeterMap): number {
+  if (grid <= 1) return Math.round(tick)
+  if (!at) return Math.round(tick / grid) * grid
+  const bar = barAt(at, tick)
+  const b0 = barStart(at, bar)
+  const down = b0 + Math.floor((tick - b0) / grid) * grid
+  const up = Math.min(down + grid, b0 + barLength(at, bar))
+  return tick - down <= up - tick ? down : up
 }
 
-/** The grid line at or before `tick`. */
-export function snapDown(tick: number, grid: number): number {
-  return grid > 1 ? Math.floor(tick / grid) * grid : Math.floor(tick)
+/** The grid line at or before `tick` (counted from the bar line when the score's meters are given). */
+export function snapDown(tick: number, grid: number, at?: MeterMap): number {
+  if (grid <= 1) return Math.floor(tick)
+  if (!at) return Math.floor(tick / grid) * grid
+  const b0 = barStart(at, barAt(at, tick))
+  return b0 + Math.floor((tick - b0) / grid) * grid
 }
 
 /** Snaps the notes' starts (and ends, unless `ends` is false) to the grid; a note never gets shorter than a step. */
 export function quantize(score: Score, ids: Iterable<string>, grid: number, ends = true): Score {
   return mapNotes(score, ids, (n) => {
-    const s = snap(n.start, grid)
-    const e = ends ? Math.max(s + grid, snap(end(n), grid)) : s + n.dur
+    const s = snap(n.start, grid, score)
+    const e = ends ? Math.max(s + grid, snap(end(n), grid, score)) : s + n.dur
     return { ...n, start: s, dur: e - s }
   })
 }
 
 /** Grid lengths by name, in ticks. */
-export const GRID = { '1/32': 1, '1/16': 2, '1/8': 4, '1/4': 8, '1/2': 16, '1': 32 } as const
+export const GRID = {
+  '1/32': T32, '1/16': 2 * T32, '1/8': 4 * T32, '1/4': 8 * T32, '1/2': 16 * T32, '1': 32 * T32,
+  '1/8t': (8 * T32) / 3, '1/16t': (4 * T32) / 3,
+} as const
 
 // ---- chords ----
 
@@ -302,47 +343,95 @@ export function setTitle(score: Score, title: string): Score {
 }
 
 /**
- * A new meter. Notes keep their place in time (in ticks); bars are counted anew, so the score gets the bars it
- * needs, sections keep their starts as near as they can, chords move to the bar and beat at their old time.
+ * A new meter for the whole song (meter changes inside it go). Notes keep their place in time (in ticks); bars are
+ * counted anew, so the score gets the bars it needs, sections keep their starts as near as they can, chords move to
+ * the bar and beat at their old time.
  */
-export function setMeter(score: Score, meter: [number, number]): Score {
+export function setMeter(score: Score, meter: Meter): Score {
+  const changes = (score.meters ?? []).length > 0
   const oldT = ticksPerBar(score.meter)
   const newT = ticksPerBar(meter)
-  if (oldT === newT && meter[1] === score.meter[1]) return { ...score, meter }
-  const total = score.bars * oldT
+  if (!changes && oldT === newT && meter[1] === score.meter[1]) return { ...score, meter }
+  const next: MeterMap = { meter, meters: [] }
+  const total = scoreTicks(score)
   const bars = Math.ceil(total / newT)
-  const beatT = ticksPerBeat(meter)
   const chords: ChordSlot[] = []
   for (const c of score.chords) {
-    const t = chordTick(c, score.meter)
-    const bar = Math.floor(t / newT)
-    const slot = { bar, beat: (t - bar * newT) / beatT, name: c.name }
+    const slot = { ...slotAt(next, chordTick(c, score)), name: c.name }
     const same = chords.findIndex((x) => x.bar === slot.bar && Math.abs(x.beat - slot.beat) < 1e-9)
     if (same >= 0) chords[same] = slot
     else chords.push(slot)
   }
-  const starts = score.sections.map((s) => Math.round((s.startBar * oldT) / newT))
+  const barOf = (bar: number): number => Math.round(barStart(score, bar) / newT)
+  const starts = score.sections.map((s) => barOf(s.startBar))
   const sections: Section[] = []
   score.sections.forEach((s, i) => {
     const a = starts[i]
-    const b = i + 1 < starts.length ? Math.min(starts[i + 1], Math.round(((s.startBar + s.bars) * oldT) / newT)) : Math.round(((s.startBar + s.bars) * oldT) / newT)
+    const b = i + 1 < starts.length ? Math.min(starts[i + 1], barOf(s.startBar + s.bars)) : barOf(s.startBar + s.bars)
     if (b > a && (!sections.length || a >= sections[sections.length - 1].startBar + sections[sections.length - 1].bars)) sections.push({ ...s, startBar: a, bars: Math.min(b, bars) - a })
   })
-  return { ...score, meter, bars, chords: chords.sort((a, b) => a.bar - b.bar || a.beat - b.beat), sections: sections.filter((s) => s.bars > 0) }
+  return { ...score, meter, meters: [], bars, chords: chords.sort((a, b) => a.bar - b.bar || a.beat - b.beat), sections: sections.filter((s) => s.bars > 0) }
+}
+
+/** The later of two overlapping notes cuts the earlier one short (a voice stays monophonic). */
+function trimOverlaps(notes: Note[]): Note[] {
+  const sorted = [...notes].sort(byStart)
+  for (let i = 0; i < sorted.length - 1; i++) {
+    if (end(sorted[i]) > sorted[i + 1].start) sorted[i] = { ...sorted[i], dur: sorted[i + 1].start - sorted[i].start }
+  }
+  return sorted.filter((n) => n.dur > 0)
+}
+
+/**
+ * "Meter from bar N": the bar and the ones after it, up to the next meter change, get `meter`. Bars stay bars (the
+ * sections and the lyrics on them do not move): each note keeps its place in its bar, and what no longer fits in a
+ * shorter bar goes (a note that starts there and goes on starts at the next bar); chords keep their place too.
+ * The bars after move in time by what the changed ones gained or lost.
+ */
+export function setMeterFrom(score: Score, bar: number, meter: Meter): Score {
+  if (score.bars <= 0) return setMeter(score, meter)
+  const b = Math.max(0, Math.min(score.bars - 1, Math.round(bar)))
+  const old = barMeters(score)
+  let to = b + 1
+  while (to < old.length && sameMeter(old[to], old[to - 1])) to++
+  if (sameMeter(old[b], meter)) return score
+  const per = old.map((m, i) => (i >= b && i < to ? meter : m))
+  const next: MeterMap = metersFromBars(per, score.meter)
+  const newLen = (x: number): number => barLength(next, x)
+  const move = (notes: Note[]): Note[] => {
+    const out: Note[] = []
+    for (const n of notes) {
+      const bs = barAt(score, n.start)
+      const off = n.start - barStart(score, bs)
+      const s0 = off < newLen(bs) ? barStart(next, bs) + off : barStart(next, bs + 1)
+      const be = barAt(score, end(n) - 1)
+      const e0 = barStart(next, be) + Math.min(end(n) - barStart(score, be), newLen(be))
+      if (e0 > s0) out.push({ ...n, start: s0, dur: e0 - s0 })
+    }
+    return trimOverlaps(out)
+  }
+  const chords: ChordSlot[] = []
+  for (const c of score.chords) {
+    const off = c.beat * ticksPerBeat(meterAt(score, c.bar))
+    if (off >= newLen(c.bar)) continue
+    chords.push({ ...c, beat: off / ticksPerBeat(meterAt(next, c.bar)) })
+  }
+  return { ...score, ...next, chords, voices: { vocal: move(score.voices.vocal), ins: move(score.voices.ins) } }
 }
 
 /** Cuts or extends the score at its end: notes past the new end go (a note across it is shortened), so do chords;
- *  sections are cut short or dropped. Growing adds empty bars. */
+ *  sections are cut short or dropped. Growing adds empty bars (in the last meter). */
 export function setBars(score: Score, bars: number): Score {
   const n = Math.max(0, Math.round(bars))
   if (n === score.bars) return score
   if (n > score.bars) return { ...score, bars: n }
-  const limit = n * ticksPerBar(score.meter)
+  const limit = barStart(score, n)
   const cut = (notes: Note[]): Note[] =>
     notes.filter((x) => x.start < limit).map((x) => (end(x) > limit ? { ...x, dur: limit - x.start } : x))
   return {
     ...score,
     bars: n,
+    ...(score.meters?.length ? { meters: score.meters.filter((c) => c.bar < n) } : {}),
     voices: { vocal: cut(score.voices.vocal), ins: cut(score.voices.ins) },
     chords: score.chords.filter((c) => c.bar < n),
     sections: score.sections.filter((s) => s.startBar < n).map((s) => (s.startBar + s.bars > n ? { ...s, bars: n - s.startBar } : s)),
@@ -353,13 +442,18 @@ export function setBars(score: Score, bars: number): Score {
  * Inserts `count` empty bars before bar `at`: everything from there on moves right. A note across the point is cut
  * there and its tail moves on with the bars; a section that runs through the point grows.
  */
-export function insertBars(score: Score, at: number, count: number): Score {
+export function insertBars(score: Score, at: number, count: number, meters?: Meter[]): Score {
   const n = Math.max(0, Math.round(count))
   if (!n) return score
   const a = Math.max(0, Math.min(score.bars, Math.round(at)))
-  const tpb = ticksPerBar(score.meter)
-  const point = a * tpb
-  const shift = n * tpb
+  // the new bars take the meter of the bar before them (of the first bar at the start), or the ones given
+  const per = barMeters(score)
+  const fill = per[Math.max(0, a - 1)] ?? score.meter
+  const added = Array.from({ length: n }, (_, i) => meters?.[i] ?? fill)
+  per.splice(a, 0, ...added)
+  const map = metersFromBars(per, score.meter)
+  const point = barStart(score, a)
+  const shift = added.reduce((t, m) => t + ticksPerBar(m), 0)
   const move = (notes: Note[]): Note[] => {
     const out: Note[] = []
     for (const x of notes) {
@@ -375,6 +469,7 @@ export function insertBars(score: Score, at: number, count: number): Score {
   }
   return {
     ...score,
+    ...map,
     bars: score.bars + n,
     voices: { vocal: move(score.voices.vocal), ins: move(score.voices.ins) },
     chords: score.chords.map((c) => (c.bar >= a ? { ...c, bar: c.bar + n } : c)),
@@ -389,10 +484,12 @@ export function deleteBars(score: Score, at: number, count: number): Score {
   const a = Math.max(0, Math.min(score.bars, Math.round(at)))
   const n = Math.max(0, Math.min(score.bars - a, Math.round(count)))
   if (!n) return score
-  const tpb = ticksPerBar(score.meter)
-  const from = a * tpb
-  const to = (a + n) * tpb
+  const from = barStart(score, a)
+  const to = barStart(score, a + n)
   const shift = to - from
+  const per = barMeters(score)
+  per.splice(a, n)
+  const map = metersFromBars(per, meterAt(score, a + n))
   const move = (notes: Note[]): Note[] => {
     const out: Note[] = []
     for (const x of notes) {
@@ -415,6 +512,7 @@ export function deleteBars(score: Score, at: number, count: number): Score {
   }
   return {
     ...score,
+    ...map,
     bars: score.bars - n,
     voices: { vocal: move(score.voices.vocal), ins: move(score.voices.ins) },
     chords: score.chords.filter((c) => c.bar < a || c.bar >= a + n).map((c) => (c.bar >= a + n ? { ...c, bar: c.bar - n } : c)),
@@ -548,11 +646,11 @@ export function markSection(score: Score, type: SectionType, startBar: number, b
 export function repeatSection(score: Score, id: string): { score: Score; id: string; ids: string[] } {
   const s = score.sections.find((x) => x.id === id)
   if (!s) return { score, id: '', ids: [] }
-  const tpb = ticksPerBar(score.meter)
-  const from = s.startBar * tpb
-  const to = (s.startBar + s.bars) * tpb
+  const from = barStart(score, s.startBar)
+  const to = barStart(score, s.startBar + s.bars)
   const at = s.startBar + s.bars
-  let out = insertBars(score, at, s.bars)
+  // the copy's bars have the section's own meters
+  let out = insertBars(score, at, s.bars, barMeters(score).slice(s.startBar, at))
   // the copy: notes that start inside the section (cut at its end), chords in its bars
   const copies: { voice: VoiceId; pitch: number; start: number; dur: number }[] = []
   for (const v of ['vocal', 'ins'] as const) {
@@ -586,6 +684,7 @@ export class History {
   future: Score[] = []
   cap: number
   private lastKey: string | null = null
+  private lastAt = 0
 
   constructor(initial: Score, cap = 100) {
     this.present = initial
@@ -595,9 +694,11 @@ export class History {
   get canUndo(): boolean { return this.past.length > 0 }
   get canRedo(): boolean { return this.future.length > 0 }
 
-  push(score: Score, coalesceKey?: string): Score {
+  /** `maxGapMs`: merge only when the previous push of this key was at most that long ago (repeated nudges, not a drag). */
+  push(score: Score, coalesceKey?: string, maxGapMs?: number): Score {
     if (score === this.present) return score
-    if (coalesceKey && coalesceKey === this.lastKey && this.past.length) {
+    const now = Date.now()
+    if (coalesceKey && coalesceKey === this.lastKey && this.past.length && (maxGapMs == null || now - this.lastAt <= maxGapMs)) {
       this.present = score
     } else {
       this.past.push(this.present)
@@ -606,6 +707,7 @@ export class History {
     }
     this.future = []
     this.lastKey = coalesceKey ?? null
+    this.lastAt = now
     return score
   }
 

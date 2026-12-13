@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano Roll",
         "sheet": "Noten",
-        "simple": "Einfach"
+        "simple": "Nach Worten"
       },
       "soon": "Melodie über dem Text: bald verfügbar",
       "soonShort": "bald"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "MIDI-Zugriff wurde nicht erlaubt: spiele mit der Maus"
     },
     "empty": {
-      "title": "Noch keine Melodie",
       "lead": "Die Noten sagen YuE2, wie gesungen wird: die Gesangsmelodie, die Pausen des Instruments und die Akkorde. Ohne sie erfindet das Modell die Melodie selbst.",
       "drawTitle": "Von Grund auf zeichnen",
       "drawLead": "Ein Gerüst aus dem Text: nur die Noten bleiben noch zu zeichnen",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "MIDI importieren",
       "midiLead": "Aus einer DAW, einer Notensatz-App oder von einer Website",
       "drop": "Eine .mid-Datei hierher ziehen",
-      "orPick": "oder eine Datei wählen",
       "midiNote": "Zwei Spuren bleiben erhalten: das Übrige (Schlagzeug, Bass) entfällt.",
       "or": "oder",
       "playPiano": "auf dem Klavier spielen",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Einen Punkt nach oben oder unten ziehen (oder ↑ ↓ drücken): die Note wandert entlang der Tonleiter. Auf eine Silbe klicken, um ihre Note zu hören. Der Rhythmus wird in der Piano Roll bearbeitet.",
       "hintFree": "Einen Punkt nach oben oder unten ziehen (oder ↑ ↓ drücken): die Note wandert in Halbtönen. Auf eine Silbe klicken, um ihre Note zu hören. Der Rhythmus wird in der Piano Roll bearbeitet.",
       "noLyricsTitle": "Erst der Text",
-      "noLyrics": "Schreibe den Text im Tab Song: jede Zeile bekommt über ihren Worten eine eigene Melodie.",
+      "noLyrics": "Schreibe den Text im Formular: jede Zeile bekommt über ihren Worten eine eigene Melodie.",
       "noVocalTitle": "In den Noten gibt es noch keine Gesangsnoten",
       "noVocal": "Nimm die Melodie eines fertigen Songs, spiele sie auf dem Klavier oder zeichne sie mit dem Stift in der Piano Roll.",
       "fromSong": "Aus einem Song…",

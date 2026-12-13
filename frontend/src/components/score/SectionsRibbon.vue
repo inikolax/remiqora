@@ -13,22 +13,19 @@ const ed = useScoreEditor()
 const { ui } = ed
 const { t } = useI18n()
 
-const barPx = computed(() => ed.tpb.value * ui.ppt)
+const xOfBar = (bar: number): number => ed.barStart(bar) * ui.ppt - ui.scrollX
 const visible = computed(() => {
   const s = ed.score.value
-  const b0 = ui.scrollX / barPx.value
-  const b1 = (ui.scrollX + ui.areaW) / barPx.value
-  return s.sections.filter((x) => x.startBar + x.bars > b0 - 1 && x.startBar < b1 + 1).map((x) => {
-    const l = x.startBar * barPx.value - ui.scrollX
-    const r = (x.startBar + x.bars) * barPx.value - ui.scrollX
+  return s.sections.filter((x) => xOfBar(x.startBar + x.bars) > -40 && xOfBar(x.startBar) < ui.areaW + 40).map((x) => {
+    const l = xOfBar(x.startBar)
+    const r = xOfBar(x.startBar + x.bars)
     return { s: x, left: l + 2, width: Math.max(4, r - l - 4), label: sectionLabel(s, x, t) }
   })
 })
 const endX = computed(() => {
   const s = ed.score.value
-  const last = s.sections[s.sections.length - 1]
-  const bar = last ? last.startBar + last.bars : s.bars
-  return bar * barPx.value - ui.scrollX
+  // the end of the score, not of the last section: bars without a section may follow it, and "+" adds after them
+  return xOfBar(s.bars)
 })
 
 // ---- edge drags ----
@@ -44,7 +41,10 @@ function onMove(e: PointerEvent): void {
   const r = area?.getBoundingClientRect()
   if (!r) return
   if (Math.abs(e.clientX - drag.x0) > 2) drag.moved = true
-  const bar = Math.round((e.clientX - r.left + ui.scrollX) / barPx.value)
+  // the nearest bar line
+  const tick = Math.max(0, (e.clientX - r.left + ui.scrollX) / ui.ppt)
+  const b = ed.barAt(tick)
+  const bar = tick - ed.barStart(b) > ed.barLen(b) / 2 ? b + 1 : b
   ed.preview(resizeSectionEdge(drag.base, drag.id, drag.edge, bar))
 }
 function onUp(): void {
@@ -141,7 +141,7 @@ function show(): void {
         <p class="se-h">{{ t('score.sections.add') }}</p>
         <p class="se-d mb-2">{{ t('score.sections.addHint') }}</p>
         <div class="flex flex-wrap gap-1.5">
-          <button v-for="ty in SECTION_TYPES" :key="ty" type="button" class="se-ssec" :style="{ background: SECTION_COLORS[ty][0], color: SECTION_COLORS[ty][1] }" @click="addAfter(ty, ed.score.value.sections[ed.score.value.sections.length - 1]?.id ?? null)">{{ t(`score.sectionTypes.${ty}`) }}</button>
+          <button v-for="ty in SECTION_TYPES" :key="ty" type="button" class="se-ssec" :style="{ background: SECTION_COLORS[ty][0], color: SECTION_COLORS[ty][1] }" @click="addAfter(ty, null)">{{ t(`score.sectionTypes.${ty}`) }}</button>
         </div>
       </div>
     </ScorePopover>

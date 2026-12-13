@@ -24,7 +24,7 @@ const QUIET = 'inline-flex min-h-8 items-center rounded-lg border border-border 
 <template>
   <section v-if="draft" class="overflow-hidden rounded-xl border border-border bg-panel" aria-labelledby="idea-prompt-title">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel-2/60 px-4 py-2.5">
-      <h2 id="idea-prompt-title" class="text-sm font-semibold text-text">{{ t('idea.promptTitle', { engine: MODEL_LABELS[engineInfo.model] }) }}</h2>
+      <h2 id="idea-prompt-title" class="text-sm font-semibold text-text">{{ t(draft.engine === 'sa3' ? 'idea.promptTitleSound' : 'idea.promptTitle', { engine: MODEL_LABELS[engineInfo.model] }) }}</h2>
       <span class="text-xs text-text-dim">{{ t(draft.writtenBy === 'ace' ? 'idea.writtenByAce' : 'idea.writtenByAssistant', { s: draft.seconds.toFixed(1) }) }}</span>
       <span class="ms-auto flex items-center gap-2">
         <button type="button" :class="QUIET" :disabled="writing" @click="write({ sound: draft.engine === 'sa3' && draft.sa3Kind === 'sfx' })">{{ t('idea.rewrite') }}</button>
@@ -81,6 +81,21 @@ const QUIET = 'inline-flex min-h-8 items-center rounded-lg border border-border 
           <span class="font-medium text-text">{{ t('idea.duration', { label: durationLabel }) }}</span>
           <input v-model.number="draft.duration" type="number" :min="sa3Kind === 'sfx' ? 0.5 : 5" :max="sa3Max" :step="sa3Kind === 'sfx' ? 0.5 : 5" class="min-w-0 px-2.5 py-2" :class="FIELD" />
           <span class="text-text-dim">{{ t('idea.sa3Max', { max: sa3Max }) }}</span>
+        </label>
+      </div>
+      <!-- ACE Music: the tempo and the length, both empty for its plan to choose (the length follows the lyrics);
+           the key, metre and the rest stay on its form -->
+      <div v-else-if="draft.engine === 'am'" class="grid grid-cols-2 gap-3">
+        <label class="flex min-w-0 flex-col gap-1 text-xs">
+          <span class="font-medium text-text">{{ t('idea.bpm') }}</span>
+          <input v-model.number="draft.bpm" type="number" min="30" max="300" class="min-w-0 px-2.5 py-2" :class="FIELD" />
+        </label>
+        <label class="flex min-w-0 flex-col gap-1 text-xs">
+          <span class="font-medium text-text">{{ t('idea.duration', { label: draft.duration > 0 ? durationLabel : t('aceMusic.autoLength') }) }}</span>
+          <input
+            :value="draft.duration > 0 ? draft.duration : ''" type="number" min="10" max="600" step="5" :placeholder="t('aceMusic.autoLength')"
+            class="min-w-0 px-2.5 py-2" :class="FIELD" @input="draft.duration = Number(($event.target as HTMLInputElement).value) || 0"
+          />
         </label>
       </div>
       <!-- YuE2: the length follows the lyrics, the tempo is a tag; only the precision to pick -->

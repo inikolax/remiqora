@@ -21,6 +21,7 @@ import CoverThumb from '../components/shared/CoverThumb.vue'
 import { useCoversStore } from '../stores/covers'
 import MicIcon from '../components/shared/icons/MicIcon.vue'
 import WaveIcon from '../components/shared/icons/WaveIcon.vue'
+import SparklesIcon from '../components/shared/icons/SparklesIcon.vue'
 import PulseIcon from '../components/shared/icons/PulseIcon.vue'
 import PlayIcon from '../components/shared/icons/PlayIcon.vue'
 import PauseIcon from '../components/shared/icons/PauseIcon.vue'
@@ -45,6 +46,7 @@ const ENGINES: { id: ModelId; icon: Component }[] = [
   { id: 'yue2', icon: MicIcon },
   { id: 'ace_step', icon: WaveIcon },
   { id: 'stable_audio', icon: PulseIcon },
+  { id: 'ace_music', icon: SparklesIcon },
 ]
 const statusOf = (id: ModelId): ModelRuntimeStatus => orchestrator.statuses[id]?.status ?? 'stopped'
 const installed = (id: ModelId): boolean => { const f = MODEL_FEATURE[id]; return !f || features.has(f) }
@@ -126,7 +128,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
       <!-- quieter: the engines, each a link to its form in Create -->
       <h2 class="mt-8 text-sm text-text-dim">{{ t('home.engines') }}</h2>
-      <ul class="mt-2 grid grid-cols-3 gap-2 sm:gap-3">
+      <ul class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <li v-for="e in ENGINES" :key="e.id" class="min-w-0">
           <router-link
             :to="{ name: 'create', query: { engine: e.id } }"

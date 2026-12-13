@@ -1,26 +1,27 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ENGINE_SHORT, useTakes } from '../../composables/useTakes'
-import type { Take } from '../../composables/useTakes'
+import type { Song, Take } from '../../composables/useTakes'
 import type { PlayerTrack } from '../../stores/player'
 import { formatDayTime } from '../../composables/formatCreated'
 import { songName } from '../../utils/trackTitle'
 import LibraryIcon from '../../components/shared/icons/LibraryIcon.vue'
-import TakeRow from './TakeRow.vue'
+import SongBlock from './SongBlock.vue'
 import TakeCompare from '../../components/shared/TakeCompare.vue'
 import type { CompareTake } from '../../composables/useTakeCompare'
 
 /**
- * The session as a track list: a take a row (TakeRow); the takes of one song stay together (newest first), the songs
- * by their newest take, as the library groups them. Takes of the same prompt carry their number so rows of one
- * name are told apart. Today by default; the period widens it to the week or to everything, and then the songs fall
- * under the day of their newest take (an older take of one says its own day on its row).
+ * The session as songs: a card a song (SongBlock) with its name and style once, its takes under it as short rows,
+ * newest first, what is being made on top. The songs by their newest take, as the library orders them. Today by
+ * default; the period widens it to the week or to everything, and then the songs fall under the day of their newest
+ * take (an older take of one says its own day on its row). The list comes a page of songs at a time; a song with
+ * many takes shows its newest few and a row that opens the rest.
  */
 const props = defineProps<{ loaded: boolean }>()
 const emit = defineEmits<{ reuse: [take: Take]; count: [n: number] }>()
 const { t } = useI18n()
-const { songs, loadAll } = useTakes()
+const { songs, takes, loadAll } = useTakes()
 
 type Period = 'today' | 'week' | 'all'
 const PERIODS: Period[] = ['today', 'week', 'all']
@@ -29,57 +30,75 @@ const readPeriod = (): Period => { try { const v = localStorage.getItem(PERIOD_K
 const period = ref<Period>(readPeriod())
 watch(period, (p) => { try { localStorage.setItem(PERIOD_KEY, p) } catch { /* private window */ } })
 
+/** Once, for a newcomer: a finished take is already in the Library (nothing to save by hand), and the star puts it in
+ *  Favourites. Shows while a saved take is in the list and until its ✕; the ✕ is remembered. */
+const SAVED_HINT_KEY = 'remiqora_hint_saved'
+const readSavedHint = (): boolean => { try { return localStorage.getItem(SAVED_HINT_KEY) === '1' } catch { return false } }
+const savedHintGone = ref(readSavedHint())
+const showSavedHint = computed(() => !savedHintGone.value && takes.value.some((x) => x.status === 'done' && x.dbId != null))
+function dismissSavedHint(): void {
+  savedHintGone.value = true
+  try { localStorage.setItem(SAVED_HINT_KEY, '1') } catch { /* private window: gone for this visit */ }
+}
+
 function since(p: Period): number {
   if (p === 'all') return 0
   const start = new Date()
   start.setHours(0, 0, 0, 0)
   return p === 'today' ? start.getTime() : start.getTime() - 6 * 86400000
 }
-/** A take a row; `n` is its number among the takes of the same prompt, when there are several; `song` the song's
- *  key; `day` the day heading it falls under (its song's newest take's). */
-interface Row { take: Take; n: number | null; song: string; day: string }
+/** A take on show and its number inside its song (counted over all its takes, oldest first, so it never changes
+ *  with the period). */
+interface Row { take: Take; n: number }
+/** A song in the period: its takes there (newest first, what is being made on top) and the day it falls under. */
+interface Block { song: Song; rows: Row[]; day: string }
 const isActive = (x: Take): boolean => x.status === 'queued' || x.status === 'running'
-const rows = computed<Row[]>(() => songs.value
-  .flatMap((s) => s.takes.map((take, i) => ({ take, n: s.takes.length > 1 ? i + 1 : null, song: s.key, day: '' }))))
 const byNewest = (a: Row, b: Row): number => Number(isActive(b.take)) - Number(isActive(a.take)) || b.take.createdAt - a.take.createdAt || b.take.key.localeCompare(a.take.key)
-/** The takes in the period, a song's together: what is being made now first, then by the song's newest take. */
-const inPeriod = computed<Row[]>(() => {
+const inPeriod = computed<Block[]>(() => {
   const from = since(period.value)
-  const bySong = new Map<string, Row[]>()
-  for (const r of rows.value) {
-    if (!isActive(r.take) && r.take.createdAt < from) continue
-    const list = bySong.get(r.song)
-    if (list) list.push(r)
-    else bySong.set(r.song, [r])
+  const out: Block[] = []
+  for (const song of songs.value) {
+    const rows = song.takes.map((take, i) => ({ take, n: i + 1 })).filter((r) => isActive(r.take) || r.take.createdAt >= from)
+    if (!rows.length) continue
+    rows.sort(byNewest)
+    out.push({ song, rows, day: formatDayTime(rows[0].take.createdAt).day })
   }
-  const lists = [...bySong.values()].map((list) => list.sort(byNewest))
-  lists.sort((a, b) => byNewest(a[0], b[0]))
-  return lists.flatMap((list) => {
-    const day = formatDayTime(list[0].take.createdAt).day
-    return list.map((r) => ({ ...r, day }))
-  })
+  return out.sort((a, b) => byNewest(a.rows[0], b.rows[0]))
 })
+const takesInPeriod = computed(() => inPeriod.value.reduce((n, b) => n + b.rows.length, 0))
 // Create's "Session N" button on a phone, where the list sits below the form
-watch(() => inPeriod.value.length, (n) => emit('count', n), { immediate: true })
-const counts = computed(() => Object.fromEntries(PERIODS.map((p) => [p, rows.value.filter((r) => r.take.createdAt >= since(p)).length])) as Record<Period, number>)
+watch(takesInPeriod, (n) => emit('count', n), { immediate: true })
+const counts = computed(() => Object.fromEntries(PERIODS.map((p) => [p, takes.value.filter((x) => x.createdAt >= since(p)).length])) as Record<Period, number>)
 
-// A long list comes a page at a time.
-const PAGE = 12
+// A long list comes a page of songs at a time.
+const PAGE = 8
 const shown = ref(PAGE)
 watch(period, () => { shown.value = PAGE })
-const visible = computed(() => inPeriod.value.slice(0, shown.value))
+/** A song shows its newest takes; the rest open on its "More takes" row (what is being made is always on show). */
+const TAKES_SHOWN = 4
+const expanded = reactive(new Set<string>())
+function toggleMore(key: string): void {
+  if (expanded.has(key)) expanded.delete(key)
+  else expanded.add(key)
+}
+const visible = computed(() => inPeriod.value.slice(0, shown.value).map((b) => {
+  const newest = b.rows.filter((r, i) => i < TAKES_SHOWN || isActive(r.take))
+  // one take is not worth a row that hides it
+  const rows = expanded.has(b.song.key) || b.rows.length - newest.length < 2 ? b.rows : newest
+  return { ...b, shownRows: rows, hidden: b.rows.length - rows.length }
+}))
 
-/** The takes on show under their day; "Today" alone needs no heading, the period already says it. */
+/** The songs on show under their day; "Today" alone needs no heading, the period already says it. */
 const groups = computed(() => {
-  const out: { day: string; rows: Row[] }[] = []
-  for (const row of visible.value) {
+  const out: { day: string; blocks: typeof visible.value }[] = []
+  for (const block of visible.value) {
     const last = out[out.length - 1]
-    if (last && last.day === row.day) last.rows.push(row)
-    else out.push({ day: row.day, rows: [row] })
+    if (last && last.day === block.day) last.blocks.push(block)
+    else out.push({ day: block.day, blocks: [block] })
   }
   return out
 })
-/** Over a week or everything the takes fall under day headings, "Today" included, so the first page says which day it is. */
+/** Over a week or everything the songs fall under day headings, "Today" included, so the first page says which day it is. */
 const showDays = computed(() => period.value !== 'today')
 
 const keyOf = (take: Take): string => (take.dbId != null ? `track:${take.dbId}` : take.key)
@@ -87,14 +106,17 @@ const keyOf = (take: Take): string => (take.dbId != null ? `track:${take.dbId}` 
 /** What the player gets for a take, and the queue: the takes on show, in the list's order. */
 const playerTracks = computed(() => {
   const map = new Map<string, PlayerTrack>()
-  for (const { take, n } of visible.value) {
-    if (!take.audioUrl) continue
-    const name = songName(take.title, take.style, take.lyrics).name || t('create.untitled')
-    map.set(take.key, {
-      key: keyOf(take), title: n != null ? t('create.takeTitle', { title: name, n }) : name,
-      sub: `${ENGINE_SHORT[take.engine]} · ${formatDayTime(take.createdAt).day}, ${formatDayTime(take.createdAt).time}`,
-      src: take.audioUrl, durationSec: take.durationSec, dbId: take.dbId, filename: take.filename,
-    })
+  for (const block of visible.value) {
+    for (const { take, n } of block.shownRows) {
+      if (!take.audioUrl) continue
+      const name = songName(take.title, take.style, take.lyrics).name || t('create.untitled')
+      const when = formatDayTime(take.createdAt)
+      map.set(take.key, {
+        key: keyOf(take), title: t('create.takeTitle', { title: name, n }),
+        sub: `${ENGINE_SHORT[take.engine]} · ${when.day}, ${when.time}`,
+        src: take.audioUrl, durationSec: take.durationSec, dbId: take.dbId, filename: take.filename,
+      })
+    }
   }
   return map
 })
@@ -102,23 +124,22 @@ const queue = computed(() => [...playerTracks.value.values()])
 
 // ---- compare takes: a song's saved takes on an A/B switch, the 4 newest ----
 const comparable = (x: Take): boolean => x.status === 'done' && x.audioUrl != null && x.dbId != null
-/** take key -> its song's saved takes (oldest first, numbered as the rows), for songs with two and more. */
+/** song key -> its saved takes (oldest first, numbered as the rows), for songs with two and more. */
 const compareSets = computed(() => {
-  const map = new Map<string, { takes: CompareTake[]; name: string; leadKey: string }>()
+  const map = new Map<string, { takes: CompareTake[]; name: string }>()
   for (const song of songs.value) {
     const saved = song.takes.map((x, i) => ({ x, n: i + 1 })).filter(({ x }) => comparable(x))
     if (saved.length < 2) continue
-    const set = {
+    map.set(song.key, {
       takes: saved.map(({ x, n }): CompareTake => ({ id: x.dbId!, src: x.audioUrl!, n, seed: x.seed, durationSec: x.durationSec, createdAt: x.createdAt })),
-      name: song.name || t('create.untitled'), leadKey: saved[saved.length - 1].x.key,
-    }
-    for (const { x } of saved) map.set(x.key, set)
+      name: song.name || t('create.untitled'),
+    })
   }
   return map
 })
 const comparing = ref<{ title: string; takes: CompareTake[]; total: number } | null>(null)
-function openCompare(take: Take): void {
-  const set = compareSets.value.get(take.key)
+function openCompare(songKey: string): void {
+  const set = compareSets.value.get(songKey)
   if (set) comparing.value = { title: set.name, takes: set.takes.slice(-4), total: set.takes.length }
 }
 </script>
@@ -143,6 +164,16 @@ function openCompare(take: Take): void {
       </router-link>
     </div>
 
+    <!-- one dim line, not an alert: the Library icon, the words, a small ✕ -->
+    <div v-if="showSavedHint" class="flex items-start gap-2 px-1 text-xs leading-relaxed text-text-dim" role="note">
+      <LibraryIcon class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <p class="min-w-0 flex-1">{{ t('create.savedHint.text') }}</p>
+      <button
+        type="button" class="-my-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+        :title="t('create.savedHint.close')" :aria-label="t('create.savedHint.close')" @click="dismissSavedHint"
+      ><svg viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+
     <p v-if="!props.loaded && !songs.length" class="rounded-xl border border-border bg-panel p-6 text-sm text-text-dim">{{ t('create.loading') }}</p>
 
     <!-- nothing in this period: say what to do, and offer the wider one when it has takes -->
@@ -155,18 +186,17 @@ function openCompare(take: Take): void {
     </div>
 
     <template v-else>
-      <div v-for="(group, gi) in groups" :key="`${gi}-${group.day}`" class="space-y-1.5">
+      <div v-for="(group, gi) in groups" :key="`${gi}-${group.day}`" class="space-y-2">
         <h3 v-if="showDays" class="px-1 pt-1 text-xs font-semibold text-text-dim">{{ group.day }}</h3>
-        <div class="divide-y divide-border/70 rounded-xl border border-border bg-panel">
-          <TakeRow
-            v-for="row in group.rows" :key="row.take.key" :take="row.take" :n="row.n" :tracks="playerTracks" :queue="queue"
-            :other-day="formatDayTime(row.take.createdAt).day !== row.day"
-            :compare="compareSets.get(row.take.key)?.takes.length ?? 0" :compare-lead="compareSets.get(row.take.key)?.leadKey === row.take.key"
-            @reuse="emit('reuse', $event)" @compare="openCompare(row.take)"
-          />
-        </div>
+        <SongBlock
+          v-for="block in group.blocks" :key="block.song.key" :song="block.song" :rows="block.shownRows" :hidden="block.hidden"
+          :expanded="expanded.has(block.song.key)" :day="block.day" :tracks="playerTracks" :queue="queue"
+          :compare="compareSets.get(block.song.key)?.takes.length ?? 0" :heading="showDays ? 'h4' : 'h3'"
+          @reuse="emit('reuse', $event)" @compare="openCompare(block.song.key)" @more="toggleMore(block.song.key)"
+        />
       </div>
-      <button v-if="inPeriod.length > shown" type="button" class="w-full rounded-xl border border-border py-2.5 text-sm text-text-dim hover:bg-panel hover:text-text" @click="shown += PAGE">
+      <!-- counts songs: a page is songs too -->
+      <button v-if="inPeriod.length > shown" type="button" class="w-full rounded-xl py-2.5 text-sm text-text-dim hover:bg-panel hover:text-text focus-visible:outline-2 focus-visible:outline-accent1" @click="shown += PAGE">
         {{ t('create.showMore', { n: inPeriod.length - shown }) }}
       </button>
     </template>

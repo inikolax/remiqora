@@ -13,22 +13,22 @@ const ed = useScoreEditor()
 const { ui } = ed
 const { t } = useI18n()
 
-const barPx = computed(() => ed.tpb.value * ui.ppt)
-const beatPx = computed(() => barPx.value / ed.score.value.meter[0])
 const chips = computed(() => {
   const s = ed.score.value
-  const b0 = Math.max(0, Math.floor(ui.scrollX / barPx.value))
-  const b1 = Math.min(s.bars, Math.ceil((ui.scrollX + ui.areaW) / barPx.value))
+  const b0 = ed.barAt(Math.max(0, ui.scrollX / ui.ppt))
+  const b1 = Math.min(s.bars, ed.barAt((ui.scrollX + ui.areaW) / ui.ppt) + 1)
   const byBar = new Map<number, { beat: number; name: string }[]>()
   for (const c of s.chords) if (c.bar >= b0 && c.bar < b1) (byBar.get(c.bar) ?? byBar.set(c.bar, []).get(c.bar)!).push(c)
   const out: { bar: number; beat: number; name: string; left: number; width: number }[] = []
   for (let b = b0; b < b1; b++) {
     const cs = byBar.get(b) ?? []
-    const x0 = b * barPx.value - ui.scrollX
-    if (!cs.length) { out.push({ bar: b, beat: 0, name: '', left: x0 + 4, width: barPx.value - 8 }); continue }
+    const x0 = ed.barStart(b) * ui.ppt - ui.scrollX
+    const barPx = ed.barLen(b) * ui.ppt
+    const beatPx = ed.beatTicks(b) * ui.ppt
+    if (!cs.length) { out.push({ bar: b, beat: 0, name: '', left: x0 + 4, width: barPx - 8 }); continue }
     cs.forEach((c, i) => {
-      const st = c.beat * beatPx.value
-      const en = i + 1 < cs.length ? cs[i + 1].beat * beatPx.value : barPx.value
+      const st = c.beat * beatPx
+      const en = i + 1 < cs.length ? cs[i + 1].beat * beatPx : barPx
       out.push({ bar: b, beat: c.beat, name: c.name, left: x0 + st + 3, width: Math.max(6, en - st - 6) })
     })
   }

@@ -426,7 +426,7 @@ export default {
         {
           "label": "Praca na utworze",
           "ace": "Cover, przemalowanie fragmentu, dodanie partii, wyciągnięcie partii, kontynuacja",
-          "yue": "Piosenka do melodii innego utworu: zakładka Melodia, z SheetSage2 lub plikiem MIDI",
+          "yue": "Piosenka do melodii innego utworu: Melodia, potem Moja w formularzu, z SheetSage2 lub plikiem MIDI",
           "sa3": "Przemalowanie zakresu, kontynuacja, cover w innym stylu (audio na audio); bez partii nad miksem"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "W zakładce Piosenka opisz muzykę prostymi słowami (Z opisu) albo podaj tagi stylu i tekst ze znacznikami [Verse] / [Chorus] (Własny tekst i styl), albo zaznacz Bez wokalu. W zakładce Z utworu utwór referencyjny pozwala zrobić cover, przemalować fragment, wyciągnąć lub dodać partię albo dokończyć kompozycję. Długość to 10-300 s, z 1, 2 lub 4 wersjami na przebieg. Ustawienia mają tryb Prosty (kroki, długość, tempo, tryb, format) i Ręczny (każdy parametr); wytrenowane LoRA włącza się tam, z siłą od 0 do 1."
       },
       "yue": {
-        "text": "YuE2-3B pisze całe piosenki z wokalem. Zakładka Piosenka zawiera tekst, styl, długość i jakość. Zakładka Melodia ustawia plan melodii: Bez planu idzie prosto do audio, Podążaj za melodią zachowuje podaną melodię i dopisuje akompaniament, Melodia i akordy najpierw pisze plan obu. SheetSage2 (Z utworu…) zapisuje melodię utworu jako zapis ABC, który można edytować i oddać z powrotem do YuE2."
+        "text": "YuE2-3B pisze całe piosenki z wokalem. Formularz zawiera tekst, styl, melodię i długość; jakość, seed i dokładne strojenie są w Ustawieniach. Melodia jest albo od YuE2, albo twoja: twoje nuty się rysuje, bierze z utworu lub z pliku MIDI albo pisze je YuE2, a ty je poprawiasz. W Ustawieniach jest też plan melodii: Bez planu idzie prosto do audio, Podążaj za melodią dopisuje akompaniament do melodii, Melodia i akordy najpierw pisze plan obu. SheetSage2 (Z utworu…) zapisuje melodię utworu jako zapis ABC, który można edytować i oddać z powrotem do YuE2."
       },
       "sa3": {
         "text": "Stable Audio 3 w kilka sekund tworzy muzykę instrumentalną i efekty dźwiękowe z opisu: wybierz Muzykę lub Dźwięk, opisz to tak, jak zrobiłaby to biblioteka sampli (gatunek, instrumenty, nastrój, tempo albo źródło dźwięku i sposób jego powstania), ustaw długość i liczbę wersji. Nie ma wokalu. Ten sam silnik obsługuje aranżer AI i Samples w edytorze, gdzie przemalowuje, kontynuuje i robi covery, słuchając audio po obu stronach zakresu. Główne wagi są objęte ograniczonym dostępem: zaakceptuj licencję na Hugging Face, zapisz token i pobierz model w Modele i ustawienia."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Jakość (zakładka Piosenka): Szkic to model q4_0, Normalna q8_0, Finalna bf16 z 32 krokami dekodowania i zgodnością ze stylem 1.2.",
-          "Długość (zakładka Piosenka): minuty zamieniają się w Nie krócej niż i Nie dłużej niż; model robi 25 tokenów na sekundę dźwięku.",
+          "Jakość (Ustawienia): Szkic to model q4_0, Normalna q8_0, Finalna bf16 z 32 krokami dekodowania i zgodnością ze stylem 1.2.",
+          "Długość: minuty zamieniają się w Nie krócej niż i Nie dłużej niż; model robi 25 tokenów na sekundę dźwięku.",
           "Śpiew: Stabilniej to Śmiałość 0.85, Śmielej 1.1.",
           "Powtórzenia: Mniej to Kara za powtórzenia 1.3 z Pamięcią powtórzeń 80.",
           "Zapis: Ostrożniej to Śmiałość zapisu 0.55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "Melodia jest niespójna",
-            "fix": "Jeśli plan jest wyłączony, przełącza się na Melodia i akordy (już wybrany plan zostaje), a Zapis przechodzi na Ostrożniej (Śmiałość zapisu 0.55), więc zapis jest pisany ostrożniej. Albo weź melodię z utworu w zakładce Melodia: podany zapis zastępuje plan i wtedy liczy się tylko wybór planu."
+            "fix": "Jeśli plan jest wyłączony, przełącza się na Melodia i akordy (już wybrany plan zostaje), a Zapis przechodzi na Ostrożniej (Śmiałość zapisu 0.55), więc zapis jest pisany ostrożniej. Albo weź melodię z utworu (Melodia, potem Moja): podany zapis zastępuje plan i wtedy liczy się tylko wybór planu."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Plan melodii",
-        "intro": "Plan melodii decyduje, czy model pisze plan muzyczny przed audio i jak używa zapisu ABC z zakładki Melodia.",
+        "intro": "Plan melodii decyduje, czy model pisze plan muzyczny przed audio i jak używa nut podanych w formularzu.",
         "melodyNote": "Podaj melodię w zapisie ABC pod planem: Z utworu… (SheetSage2), plik MIDI albo pianino. Bez zapisu model pisze własny plan samej melodii.",
-        "precisionNote": "Precyzja modelu (q8_0, q4_0, bf16) nie ma związku z planem: ustawia ją Jakość w zakładce Piosenka. q4_0 oszczędza pamięć wideo kosztem niewielkiej utraty jakości, niezależnie od planu.",
+        "precisionNote": "Precyzja modelu (q8_0, q4_0, bf16) nie ma związku z planem: ustawia ją Jakość w Ustawieniach. q4_0 oszczędza pamięć wideo kosztem niewielkiej utraty jakości, niezależnie od planu.",
         "abcFooter": "Najłatwiej nie pisać ABC od zera, tylko wziąć je z utworu przez Z utworu… (SheetSage2), a potem ręcznie poprawić potrzebne takty."
       }
     },
@@ -1031,7 +1031,7 @@ export default {
     "linesAbout": "Wersów: {n}, około {time}",
     "linesAboutHint": "Oszacowanie na podstawie Twoich wcześniejszych piosenek: około {s} s na wers. Dla długości Auto.",
     "manual": {
-      "abcGiven": "zapis z zakładki Melodia",
+      "abcGiven": "nuty z formularza",
       "changed": "Zmieniono {n} z {total}",
       "console": "Konsola: wszystkie grupy naraz",
       "consoleTitle": "Konsola YuE2",

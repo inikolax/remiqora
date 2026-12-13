@@ -3,12 +3,13 @@
 import { apiFetch, apiJson } from './http'
 import type { Sa3ModelId } from './stableAudio'
 
-export type EngineId = 'ace_step' | 'yue2' | 'stable_audio' | 'demucs' | 'cover'
+export type EngineId = 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music' | 'demucs' | 'cover'
 
 export interface EnginePart {
   id: string
-  /** main: ACE-Step's core bundle; dit / lm: ACE-Step checkpoints; common / precision: YuE2 weights. */
-  kind: 'main' | 'dit' | 'lm' | 'common' | 'precision' | 'server'
+  /** main: ACE-Step's core bundle; dit / lm: ACE-Step checkpoints; common / precision: YuE2 weights; adapter: YuE2's
+   *  instrumental LoRA. */
+  kind: 'main' | 'dit' | 'lm' | 'common' | 'precision' | 'server' | 'adapter'
   bytes: number
   required: boolean
   /** Can be removed again from the Models page (not while its engine runs). */
@@ -29,6 +30,8 @@ export interface EngineInfo {
   settings?: Record<string, string>
   /** What each setting may be (only downloaded checkpoints are listed). */
   choices?: Record<string, string[]>
+  /** ACE Music: the language-model runtimes (choices.lm) usable on this machine. */
+  runtimes?: string[]
   /** The settings the running engine was started with; they differ from `settings` until its next start. */
   started?: Record<string, string> | null
   parts?: EnginePart[]

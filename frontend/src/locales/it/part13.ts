@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Note",
       "draw": "Disegna",
-      "drawNote": "«Disegna» apre Note a destra con uno scheletro dal testo: sezioni dai tag [Verse], [Chorus], un accordo provvisorio per battuta.",
       "emptyLead": "Senza note YuE2 scrive da sé la melodia. Con le note canta la tua.",
-      "emptyTitle": "Ancora nessuna nota",
       "fromSong": "Da una canzone",
       "fromSongDots": "Da una canzone…",
       "hasScore": "il modulo ha una partitura",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Canzoni veloci e strumentali da una descrizione, tag e testo; con un brano di riferimento anche una cover, un intervallo ridipinto, una parte aggiunta o estratta, una continuazione.",
         "sa3": "Strumentali ed effetti sonori da una descrizione, in fretta. Nell’arrangiatore IA dell’editor ridipinge, continua e fa cover ascoltando l’audio attorno all’intervallo.",
-        "yue": "Scrive un’intera canzone con voce e può costruirla attorno a una melodia data (la scheda Melodia e lo spazio Note, con SheetSage2). Trasforma anche un brano in MIDI."
+        "yue": "Scrive un’intera canzone con voce e può costruirla attorno a una melodia data (la scelta Melodia nel modulo e lo spazio Note, con SheetSage2). Trasforma anche un brano in MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Descrivi la canzone",
-          "text": "Nella scheda Brano scrivi il testo e lo stile, oppure scrivi l’idea in una frase nella riga sopra il modulo e l’assistente compila i campi. Scegli la durata e quante take."
+          "text": "Nel modulo scrivi il testo e lo stile, oppure scrivi l’idea in una frase nella riga sopra il modulo e l’assistente compila i campi. Scegli la durata e quante take."
         },
         {
           "title": "Scegli la take migliore",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Altro sulle note",
-        "text": "Note è lo spazio di lavoro di YuE2: il pulsante Note sotto YuE2 nella barra di Crea. Mostra e modifica la melodia della canzone come partitura; la partitura può venire da un brano finito (Da una canzone…, SheetSage2) o da un file MIDI e va nel modulo di YuE2, nella scheda Melodia.",
+        "text": "Note è lo spazio di lavoro di YuE2: il pulsante Note sotto YuE2 nella barra di Crea. Mostra e modifica la melodia della canzone come partitura; la partitura può venire da un brano finito (Da una canzone…, SheetSage2) o da un file MIDI e va direttamente nel modulo di YuE2.",
         "title": "Note"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "Apri «Disegna da zero»",
       "musicianOff": "Nascondi i numeri romani",
       "musicianOn": "Mostra i numeri romani",
-      "simple": "Apri la vista semplice",
+      "simple": "Apri la vista «Per parole»",
       "snapIsOn": "«In tonalità» è attivo",
       "snapOn": "Attiva «In tonalità»"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Meno note che sillabe nel testo",
             "means": "Molte meno note che sillabe: YuE2 inventa il resto e può allontanarsi dalle tue note.",
-            "fix": "Aggiungi note (nella vista semplice, il pulsante «aggiungi») oppure usa «Da una canzone…»."
+            "fix": "Aggiungi note (nella vista «Per parole», il pulsante «aggiungi») oppure usa «Da una canzone…»."
           },
           {
             "check": "Note sopra o sotto la voce",
@@ -593,16 +591,16 @@ export default {
               "Mostra il ritornello: clicca la sezione Ritornello → «Mostra l’intera sezione».",
               "Con Selezione, disegna un riquadro attorno alle note del ritornello nella corsia Voce.",
               "Premi ↑: ogni pressione è un semitono su. 3–5 semitoni si sentono bene; Shift + ↑ salta di un’ottava.",
-              "Oppure nella vista semplice: i pulsanti «Alza di un grado della scala» a ogni riga del ritornello.",
+              "Oppure nella vista «Per parole»: i pulsanti «Alza di un grado della scala» a ogni riga del ritornello.",
               "Guarda il controllo: le note non devono uscire dall’estensione della voce."
             ]
           },
           {
             "title": "La canzone non segue le note",
             "steps": [
-              "Controlla il piano nella scheda Melodia: deve essere «Segui una melodia» o «Melodia e accordi», non «Nessun piano».",
+              "Controlla la scelta Melodia nel modulo: deve essere «La mia», non «La scrive YuE2».",
               "Apri il controllo. Cause comuni sono «Meno note che sillabe» e «Le sezioni non corrispondono al testo».",
-              "Una nota per sillaba: nella vista semplice il contatore di ogni riga deve combaciare.",
+              "Una nota per sillaba: nella vista «Per parole» il contatore di ogni riga deve combaciare.",
               "Una voce maschile canta un’ottava sotto le note scritte — confronta la forma della melodia, non la sua altezza.",
               "Crea 2–3 take: il modello improvvisa ancora un po’, e una take di solito è più vicina."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Le parole non ci stanno",
             "steps": [
-              "Apri «Semplice»: una riga affollata mostra «mancano note».",
+              "Apri «Per parole»: una riga affollata mostra «mancano note».",
               "Premi «aggiungi» — le note più lunghe vengono divise.",
               "Oppure dividi tu le note lunghe con lo strumento Dividi (C).",
               "Se la riga è ancora affollata, dalle più spazio: trascina il bordo della sezione o usa «Aggiungi una sezione dopo». Oppure accorcia la riga del testo."
@@ -633,7 +631,7 @@ export default {
               "Hai un MIDI — «Importa MIDI»: scegli la parte vocale come Voce, attiva «Adatta l’ottava alla voce» e inserisci il tempo reale della canzone.",
               "È già una take di YuE2 — «Apri le note» sulla take, poi «Nel modulo».",
               "Dopo l’importazione: «Segna le sezioni dal testo», poi il controllo.",
-              "Le tue parole probabilmente cadranno diversamente dall’originale — sistemale nella vista semplice."
+              "Le tue parole probabilmente cadranno diversamente dall’originale — sistemale nella vista «Per parole»."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano roll</b> — la vista principale, dove si disegna e si modifica.",
           "<b>Note</b> — le stesse note come in un libro di musica, per chi legge la musica: per guardare e ascoltare.",
-          "<b>Semplice</b> — la melodia come punti sopra il testo; vedi «Vista semplice»."
+          "<b>Per parole</b> — la melodia come punti sopra il testo; vedi «Per parole»."
         ],
         "viewsTitle": "Tre viste"
       },
       "simple": {
         "p": [
-          "«Semplice» è la vista per chi trova difficile il piano roll. Ogni riga del testo è una scheda: i punti stanno sopra le sillabe, e la linea tra di essi mostra dove va la melodia — su o giù.",
+          "«Per parole» è la vista per chi trova difficile il piano roll. Ogni riga del testo è una scheda: i punti stanno sopra le sillabe, e la linea tra di essi mostra dove va la melodia — su o giù.",
           "<b>Trascina un punto su o giù</b> (o selezionalo e premi ↑ ↓) per alzare o abbassare la nota. Con «In tonalità» il punto si muove solo tra le note della tonalità, mai fuori. Cliccando una sillaba si ascolta la sua nota.",
           "Il <b>contatore</b> «5 sill. · 5 note» mostra se ci sono abbastanza note per le parole. Il meglio è una nota per sillaba.",
           "<b>«+1 cantata come melisma»</b> — più note che sillabe: quelle in più vengono cantate allungate su una sillaba («a-a-amo-o-ore»). Va bene e spesso è bellissimo.",
           "<b>«Mancano note — aggiungi»</b> — più sillabe che note. Il pulsante «aggiungi» divide le note più lunghe della riga così che ogni sillaba abbia la sua.",
           "Il ritmo, cioè la durata delle note, non si cambia qui — usa il piano roll. I pulsanti su una riga la ascoltano e spostano l’intera riga su o giù."
         ],
-        "title": "Vista semplice: la melodia sulle parole",
-        "toc": "Vista semplice"
+        "title": "Per parole: la melodia sulle parole",
+        "toc": "Per parole"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Altri modi",
         "intro": "Ancora nessuna nota? Tutti e tre i modi sono nella schermata vuota di Note.",
-        "sparse": "YuE2 canta una nota per sillaba. Se una trascrizione MIDI ha molte meno note delle sillabe del testo (le trascrizioni automatiche spesso ne hanno), il modello deve inventare il resto, e la canzone smette di seguire le note. Il controllo lo segnala. Completa la melodia nel piano roll o nella vista semplice — oppure prendi le note «Da una canzone…».",
+        "sparse": "YuE2 canta una nota per sillaba. Se una trascrizione MIDI ha molte meno note delle sillabe del testo (le trascrizioni automatiche spesso ne hanno), il modello deve inventare il resto, e la canzone smette di seguire le note. Il controllo lo segnala. Completa la melodia nel piano roll o nella vista «Per parole» — oppure prendi le note «Da una canzone…».",
         "sparseTitle": "Perché un MIDI «scarno» dà risultati deboli",
         "title": "Tre avvii rapidi",
         "toc": "Tre avvii rapidi",
@@ -830,7 +828,7 @@ export default {
             "when": "Quando hai scelto gli accordi e vuoi proprio quell’armonia."
           }
         ],
-        "plansIntro": "Il piano si sceglie nel modulo, nella scheda Melodia. Dice a YuE2 cosa fare con le tue note.",
+        "plansIntro": "Il piano si sceglie nel modulo, sotto Impostazioni; con le tue note è sempre attivo. Dice a YuE2 cosa fare con le tue note.",
         "plansTitle": "I tre piani della melodia",
         "title": "Cosa sono le note e perché servono a YuE2",
         "toc": "Perché le note"

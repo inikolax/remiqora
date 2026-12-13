@@ -1,33 +1,54 @@
 import { ref, watch } from 'vue'
-import { sectionTypeFromTag } from '../../audio/score'
+import { T32, TICKS_PER_WHOLE, TPQ, sectionTypeFromTag } from '../../audio/score'
+import { i18n } from '../../i18n'
 import type { Score, Section, SectionType } from '../../audio/score'
 
 /** Shared bits of the note editor's UI: lengths, grids, section colours, labels, time. */
 
 export const DURATIONS: { ticks: number; label: string; key: string }[] = [
-  { ticks: 2, label: '1/16', key: '1' },
-  { ticks: 4, label: '1/8', key: '2' },
-  { ticks: 8, label: '1/4', key: '3' },
-  { ticks: 16, label: '1/2', key: '4' },
-  { ticks: 32, label: '1', key: '5' },
+  { ticks: 2 * T32, label: '1/16', key: '1' },
+  { ticks: 4 * T32, label: '1/8', key: '2' },
+  { ticks: 8 * T32, label: '1/4', key: '3' },
+  { ticks: 16 * T32, label: '1/2', key: '4' },
+  { ticks: 32 * T32, label: '1', key: '5' },
+]
+
+/** Triplet lengths (three in the time of two): an eighth and a sixteenth triplet. */
+export const TRIPLET_DURATIONS: { ticks: number; label: string }[] = [
+  { ticks: TPQ / 3, label: '1/8' },
+  { ticks: TPQ / 6, label: '1/16' },
 ]
 
 export const GRIDS: { ticks: number; label: string }[] = [
-  { ticks: 1, label: '1/32' },
-  { ticks: 2, label: '1/16' },
-  { ticks: 4, label: '1/8' },
-  { ticks: 8, label: '1/4' },
-  { ticks: 16, label: '1/2' },
-  { ticks: 32, label: '1' },
+  { ticks: T32, label: '1/32' },
+  { ticks: 2 * T32, label: '1/16' },
+  { ticks: 4 * T32, label: '1/8' },
+  { ticks: 8 * T32, label: '1/4' },
+  { ticks: 16 * T32, label: '1/2' },
+  { ticks: 32 * T32, label: '1' },
 ]
+
+/** Triplet grids: the beat cut in three eighths or six sixteenths (counted from each bar line). */
+export const TRIPLET_GRIDS: { ticks: number; label: string }[] = TRIPLET_DURATIONS
+
+/** "т" in Russian, "T" in English: the mark after a triplet length ("1/8т"). */
+export const tripletMark = (): string => i18n.global.t('score.tools.tripletMark')
 
 export function durLabel(ticks: number): string {
   const d = DURATIONS.find((x) => x.ticks === ticks)
   if (d) return d.label
-  // dotted and other lengths as a fraction of a whole (32 ticks)
+  // triplet lengths: a half, quarter, eighth, sixteenth, 32nd triplet
+  if (ticks % T32 !== 0) {
+    const whole = (32 * T32 * 2) / 3
+    for (const den of [2, 4, 8, 16, 32]) if (ticks * den === whole) return `1/${den}${tripletMark()}`
+  }
+  // dotted and other lengths as a fraction of a whole
   let n = ticks
-  let den = 32
-  while (n % 2 === 0 && den > 1) { n /= 2; den /= 2 }
+  let den = TICKS_PER_WHOLE
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+  const g = gcd(n, den)
+  n /= g
+  den /= g
   return den === 1 ? String(n) : `${n}/${den}`
 }
 

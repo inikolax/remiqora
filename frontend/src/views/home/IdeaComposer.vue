@@ -52,14 +52,28 @@ function engineWhy(id: IdeaEngine): string | undefined {
   if (!engineOff(id)) return undefined
   return isSound.value ? t('home.soundBySa3') : unavailableReason(id)
 }
+// The store's engine starts as ACE-Step and is saved with the idea whatever the reason, so a saved ACE-Step says nothing
+// about a choice. A pick by hand is kept apart: only that stops the preselection below. The first song with vocals is
+// YuE2's (the help says so), but only where it can really be composed: installed, and the assistant, which alone writes
+// YuE2's lyrics and style, is ready; otherwise ACE-Step stays (it can write its own).
+const PICKED_KEY = 'remiqora.home.enginePicked'
+const pickedByHand = ref(false)
+try { pickedByHand.value = localStorage.getItem(PICKED_KEY) === '1' } catch { /* blocked storage: not picked */ }
 function pickEngine(id: IdeaEngine): void {
-  if (!isSound.value && !engineOff(id)) engine.value = id
+  if (isSound.value || engineOff(id)) return
+  engine.value = id
+  pickedByHand.value = true
+  try { localStorage.setItem(PICKED_KEY, '1') } catch { /* not kept */ }
 }
+watch([assistantReady, writerKnown, () => features.has('yue2'), kind, () => !!draft.value], () => {
+  if (pickedByHand.value || !writerKnown.value || kind.value !== 'song' || draft.value) return
+  if (engine.value !== 'yue2' && assistantReady.value && engineAvailable('yue2')) engine.value = 'yue2'
+}, { immediate: true })
 const statusOf = (id: IdeaEngine) => {
   const model = IDEA_ENGINES.find((e) => e.id === id)!.model
   return orchestrator.statuses[model]?.status ?? 'stopped'
 }
-const installedEngine = (id: IdeaEngine): boolean => (id === 'yue2' ? features.has('yue2') : id === 'sa3' ? features.has('stableAudio') : true)
+const installedEngine = (id: IdeaEngine): boolean => (id === 'yue2' ? features.has('yue2') : id === 'sa3' ? features.has('stableAudio') : id === 'am' ? features.has('aceMusic') : true)
 
 // ---- the phrase ----
 const hasPhrase = computed(() => !!idea.value.trim())
@@ -72,6 +86,12 @@ const composeTitle = computed(() => {
   return noWriter.value ? t('idea.noWriter') : t('home.composeHere')
 })
 const composeOff = computed(() => !hasPhrase.value || writing.value || noWriter.value)
+/** The button names what it writes, so it does not read as "make the music": a song's lyrics and style, an ACE-Step
+ *  instrumental's style (with tempo and key, no lyrics), Stable Audio's description for a sound or its music. */
+const composeKey = computed(() => {
+  if (isSound.value || engine.value === 'sa3') return 'create.idea.writeSa'
+  return instrumental.value ? 'create.idea.writeStyle' : 'create.idea.write'
+})
 
 // grows from two lines to five, then scrolls
 const box = ref<HTMLTextAreaElement | null>(null)
@@ -142,7 +162,7 @@ watch(writing, (now, was) => {
   } else if (!was || !draft.value || draft.value === draftBefore || error.value) announce.value = ''
   else {
     const by = t(draft.value.writtenBy === 'ace' ? 'idea.writtenByAce' : 'idea.writtenByAssistant', { s: draft.value.seconds.toFixed(1) })
-    announce.value = `${t('idea.promptTitle', { engine: MODEL_LABELS[engineInfo.value.model] })}, ${by}`
+    announce.value = `${t(draft.value.engine === 'sa3' ? 'idea.promptTitleSound' : 'idea.promptTitle', { engine: MODEL_LABELS[engineInfo.value.model] })}, ${by}`
   }
 })
 
@@ -229,11 +249,11 @@ const SEG_OFF = 'text-text-dim hover:text-text'
           >
             <span class="grid">
               <span
-                v-for="k in ['home.compose', 'idea.writing']" :key="k"
-                class="col-start-1 row-start-1 text-center"
-                :class="k === (writing ? 'idea.writing' : 'home.compose') ? '' : 'invisible'"
-                :aria-hidden="k === (writing ? 'idea.writing' : 'home.compose') ? undefined : 'true'"
-              >{{ t(k) }}</span>
+                v-for="k in [composeKey, 'idea.writing']" :key="k"
+                class="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5"
+                :class="k === (writing ? 'idea.writing' : composeKey) ? '' : 'invisible'"
+                :aria-hidden="k === (writing ? 'idea.writing' : composeKey) ? undefined : 'true'"
+              ><SparklesIcon v-if="k === composeKey" class="h-4 w-4 shrink-0" aria-hidden="true" />{{ t(k) }}</span>
             </span>
           </button>
         </div>

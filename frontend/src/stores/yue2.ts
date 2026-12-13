@@ -1,4 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
+import { toRaw } from 'vue'
 import { useOrchestratorStore } from './orchestrator'
 import * as api from '../api/yue2'
 import type { CotMode, GenerateOptions } from '../api/yue2'
@@ -9,6 +10,7 @@ import type { JobBatchEntry, ServerJob } from '../api/jobs'
 import type { JobStatus } from '../types'
 import { useGenQueueStore } from './genQueue'
 import { useCoversStore } from './covers'
+import type { NotesFrom } from './scoreWorkspace'
 
 const HEALTH_MS = 5000
 
@@ -40,7 +42,35 @@ export interface Yue2Job {
   dbId?: number | null
   finalized: boolean
   params?: Record<string, any>
+  /** A saved take that kept its semantic tokens: it can be continued. */
+  canContinue?: boolean
 }
+
+/** The take the form continues ("Continue the song"): Create sends continue_from with it. */
+export interface Yue2Continuing {
+  trackId: number
+  title: string
+  durationSec: number | null
+}
+
+/** "Sing to these notes" into this form: a take's (or a track's) notes, words and style are in the form (one undoable
+ *  insert), the form says so in one line and the next Create sings them. Not kept over a reload. */
+export interface Yue2Resing {
+  /** The take's row key (or `track:<id>`) and its number as its row shows it ("Take N"; none from the library). */
+  takeKey: string
+  n: number | null
+  /** Where the notes came from, as the form's description says it (JSON): other notes end the flow. */
+  fromKey: string
+  /** The take's own title: the new take is saved under it, so it lands in the same song block. */
+  title: string
+  /** What the insert overwrote (the form hands its snapshot over): Cancel puts it back even after the idea line's
+   *  own "Put back" offer was dismissed. */
+  undo: Record<string, any> | null
+}
+
+/** How much a continuation adds, in seconds (the form's choice). */
+export const CONTINUE_LENGTHS = [30, 60, 120] as const
+export type ContinueLength = (typeof CONTINUE_LENGTHS)[number]
 
 /** A saved track as a row of the session. */
 function fromTrack(t: SavedTrack): Yue2Job {
@@ -63,6 +93,7 @@ function fromTrack(t: SavedTrack): Yue2Job {
     dbId: t.id,
     finalized: true,
     params: t.params,
+    canContinue: !!t.can_continue,
   }
 }
 
@@ -98,14 +129,36 @@ export const useYue2Store = defineStore('yue2', {
     // Set by a TrackCard's "insert into form" action; GenerateForm watches
     // this and copies it into its own local ABC textarea state.
     pendingAbcInsert: null as string | null,
+    /** The pending notes are for ACE Music (its "Sing with ACE Music", its workspace's "To the form"): YuE2's form only
+     *  takes them into the shared score, its own melody choice (notes set aside or sung) stays as it is. */
+    pendingAbcForAce: false,
+    /** Where the pending notes come from (a take, a track), for the line under Create; null = the user's own. */
+    pendingAbcFrom: null as NotesFrom | null,
     pendingParamsInsert: null as Record<string, any> | null,
     /** The pending insert asks for an undo snapshot / a flash on the fields it changes (the idea line). */
     pendingUndoable: false,
     pendingFlash: false,
+    /** The pending insert is the resing flow's own: the form hands its undo snapshot to `resing`. */
+    pendingResing: false,
+    /** The pending insert is a new song the assistant wrote (words and style): notes sung in the form are set aside,
+     *  not erased, and the undo snapshot brings back the choice. Said by the caller, never read from the keys: a
+     *  reused take and a preset bring words too. */
+    pendingNewSong: false,
     /** What the last undoable insert overwrote, as params: requestInsertParams(insertUndo) puts it back. */
     insertUndo: null as Record<string, any> | null,
     /** Kept by the form: it holds text an idea insert would replace. */
     formHasText: false,
+    /** Set by "Continue the song": the form makes continuations of this take until it is cancelled or another take
+     *  is reused. Not kept over a reload. */
+    continuing: null as Yue2Continuing | null,
+    continueSeconds: 60 as ContinueLength,
+    resing: null as Yue2Resing | null,
+    /** Bumped to ask the form to run its own Create. */
+    submitRequest: 0,
+    /** Bumped by Notes' "Create from the notes": the form sings its notes (not a continuation) and runs Create. */
+    submitByNotesRequest: 0,
+    /** The form's current error line, mirrored so the Notes banner can show it while the form is out of sight. */
+    formError: '',
     _healthTimer: null as ReturnType<typeof setTimeout> | null,
     /** Saved takes by row id: the library's tracks plus those the queue saved since. */
     _saved: {} as Record<string, Yue2Job>,
@@ -115,18 +168,47 @@ export const useYue2Store = defineStore('yue2', {
     _deleted: [] as number[],
   }),
   actions: {
-    requestInsertParams(params: Record<string, any>, opts?: { undoable?: boolean; flash?: boolean }) {
+    /** `resing`: the insert is the resing flow's own. `newSong`: the assistant's new song (see `pendingNewSong`). Any other insert replaces what that flow put into the form and
+     *  ends it, except one that only changes the style (a help example is a way to the new style). */
+    requestInsertParams(params: Record<string, any>, opts?: { undoable?: boolean; flash?: boolean; resing?: boolean; newSong?: boolean }) {
+      if (!opts?.resing && Object.keys(params).some((k) => k !== 'style')) this.endResing()
       this.pendingUndoable = !!opts?.undoable
       this.pendingFlash = !!opts?.flash
+      this.pendingResing = !!opts?.resing
+      this.pendingNewSong = !!opts?.newSong
       this.pendingParamsInsert = { ...params }
     },
     clearPendingParamsInsert() {
       this.pendingParamsInsert = null
       this.pendingUndoable = false
       this.pendingFlash = false
+      this.pendingResing = false
+      this.pendingNewSong = false
+    },
+    startResing(r: Omit<Yue2Resing, 'undo'>) {
+      this.resing = { ...r, undo: null }
+    },
+    endResing() {
+      this.resing = null
+    },
+    /** Cancel of the resing flow: what its insert overwrote goes back (the idea line's offer too, when it is the same
+     *  snapshot), and the mode ends. */
+    cancelResing() {
+      const undo = this.resing?.undo ?? null
+      if (undo && toRaw(this.insertUndo) === toRaw(undo)) this.insertUndo = null
+      this.endResing()
+      if (undo) this.requestInsertParams(undo, { flash: true })
     },
     clearInsertUndo() {
       this.insertUndo = null
+    },
+    startContinuing(source: Yue2Continuing) {
+      this.endResing()
+      this.continuing = { ...source }
+      this.continueSeconds = 60
+    },
+    cancelContinuing() {
+      this.continuing = null
     },
     _rebuild() {
       this.jobs = [...this._pending, ...Object.values(this._saved)].sort((a, b) => b.createdAt - a.createdAt)
@@ -191,19 +273,31 @@ export const useYue2Store = defineStore('yue2', {
      * Queues the takes on the backend, one job a seed; the backend starts YuE2, makes them one after another and
      * saves each into the library. `title` names the takes (the style when not given; "From an idea" passes the idea).
      */
-    async generateBatch(params: { lyrics: string; style: string; cot: CotMode; precision: Precision; baseSeed: number; randomSeed: boolean; batchSize: number; options: GenerateOptions; title?: string }) {
+    async generateBatch(params: {
+      lyrics: string; style: string; cot: CotMode; precision: Precision; baseSeed: number; randomSeed: boolean; batchSize: number; options: GenerateOptions; title?: string
+      /** A continuation: the backend forces this track's semantic tokens as the start and adds `continueSeconds`. */
+      continueFrom?: number; continueSeconds?: number
+      /** An instrumental: the backend loads YuE2 with the instrumental adapter; `lyrics` is the structure. */
+      instrumental?: boolean
+      /** Where the notes sung come from (the form's description): kept with the take only (never sent to the engine),
+       *  so its row can say by which notes it was sung. Only when notes go with the request. */
+      notesFrom?: NotesFrom | null
+    }) {
       const batch: JobBatchEntry[] = []
       const makeCover = useCoversStore().wantsCover
+      const cont = params.continueFrom != null ? { continue_from: params.continueFrom, continue_seconds: params.continueSeconds ?? 60 } : {}
+      const instr = params.instrumental ? { instrumental: true } : {}
+      const from = params.notesFrom && typeof params.options.abc === 'string' && params.options.abc.trim() ? { notes_from: { ...params.notesFrom } } : {}
       for (let i = 0; i < params.batchSize; i++) {
         const seed = params.randomSeed ? Math.floor(Math.random() * 2147483647) : params.baseSeed + i
         batch.push({
-          request: { lyrics: params.lyrics, seed, options: params.options, precision: params.precision, ...(makeCover ? { make_cover: true } : {}) },
+          request: { lyrics: params.lyrics, seed, options: params.options, precision: params.precision, ...cont, ...instr, ...(makeCover ? { make_cover: true } : {}) },
           takes: 1,
           save: {
             title: params.title || params.style,
             lyrics: params.lyrics,
             style: params.style,
-            params: { ...params.options, cot: params.cot, precision: params.precision, style: params.style, lyrics: params.lyrics },
+            params: { ...params.options, cot: params.cot, precision: params.precision, style: params.style, lyrics: params.lyrics, ...instr, ...from },
           },
         })
       }
@@ -213,11 +307,16 @@ export const useYue2Store = defineStore('yue2', {
       const job = this.jobs.find((j) => j.id === jobId)
       if (job?.serverJobId != null) await useGenQueueStore().cancel(job.serverJobId)
     },
-    requestInsertAbc(abc: string) {
+    requestInsertAbc(abc: string, opts?: { forAceMusic?: boolean; from?: NotesFrom | null }) {
+      this.endResing()
+      this.pendingAbcForAce = !!opts?.forAceMusic
+      this.pendingAbcFrom = opts?.from ?? null
       this.pendingAbcInsert = abc
     },
     clearPendingAbcInsert() {
       this.pendingAbcInsert = null
+      this.pendingAbcForAce = false
+      this.pendingAbcFrom = null
     },
     /** A saved take deletes its track; a failed or stopped one is taken off the queue's list. */
     async deleteJob(job: Yue2Job) {

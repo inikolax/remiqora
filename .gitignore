@@ -16,6 +16,8 @@ external/audio.cpp/
 external/Demucs/
 # stable-diffusion.cpp's sd-server + Z-Image-Turbo weights for covers (a junction to E:\ai\sdcpp on the dev box)
 external/sdcpp
+# ACE Music V1 Flash: bin/, src/ (+ .venv), models/ (a junction to E:\AI\ACEMusic on the dev box)
+external/acemusic
 
 # Editor/OS
 .DS_Store

@@ -5,20 +5,24 @@ import { chordAt, displayChord } from '../../audio/score'
 import { mapLyrics } from '../../audio/score/lyricsMap'
 import type { LineMap, SectionMap } from '../../audio/score/lyricsMap'
 import { useScoreEditor } from './useScoreEditor'
-import { SECTION_COLORS, SECTION_TAGS, sectionLabel } from './scoreUi'
+import { SECTION_COLORS, sectionLabel } from './scoreUi'
 import SimpleLine from './SimpleLine.vue'
 import ScoreIcon from './ScoreIcon.vue'
+import { NOTES_ENGINE_NAME, useNotesEngine } from './checksEngine'
 
 /**
- * Variant B, "simple": the melody over the lyrics. Every sung line is a card with its notes as a contour and its
- * syllables under them; dots move up and down along the scale. The same Score as the piano roll, so edits, undo and
- * the selection are shared. Cards are drawn only near the visible part of the list.
+ * "By words": the melody over the lyrics. Every sung line is a row with its notes as joined dots and its syllables
+ * under them; dots move up and down along the scale. Each section has a quiet head (name, bars, "Open in the piano
+ * roll"). The same Score as the piano roll, so edits, undo and the selection are shared. Lines are drawn only near
+ * the visible part of the list (each keeps its 144 px meanwhile). One quiet line on top says the syllables under the
+ * dots are the editor's guess (one per note, in order): the engine lays the words itself.
  */
 const props = withDefaults(defineProps<{ large?: boolean }>(), { large: false })
 const emit = defineEmits<{ fromSong: []; piano: []; draw: [] }>()
 const ed = useScoreEditor()
 const { ui } = ed
 const { t } = useI18n()
+const engine = useNotesEngine()
 
 const map = computed(() => mapLyrics(ed.score.value, ed.lyrics()))
 const hasVocal = computed(() => ed.score.value.voices.vocal.length > 0)
@@ -46,18 +50,30 @@ function secKey(s: SectionMap): string { return s.section?.id ?? 'all' }
 function title(s: SectionMap): string {
   return s.section ? sectionLabel(ed.score.value, s.section, t) : t('score.simple.noSection')
 }
-function sub(s: SectionMap): string {
-  const tag = `[${s.tag || SECTION_TAGS[s.type]}]`
+function barsText(s: SectionMap): string {
+  const a = s.startBar + 1
+  const b = s.startBar + Math.max(1, s.bars)
+  return a === b ? t('score.simple.bar', { n: a }) : t('score.simple.bars', { from: a, to: b })
+}
+/** The section's chords, bar by bar, for the head's tooltip. */
+function chords(s: SectionMap): string | undefined {
   const names: string[] = []
-  const max = 12
+  const max = 16
   for (let b = s.startBar; b < s.startBar + Math.min(s.bars, max); b++) {
     const c = chordAt(ed.score.value, b, 0)
     names.push(c ? displayChord(c.name) : '—')
   }
-  if (!names.some((n) => n !== '—')) return tag
-  return `${tag} · ${names.join(' — ')}${s.bars > max ? ' …' : ''}`
+  if (!names.some((n) => n !== '—')) return undefined
+  return `${names.join(' — ')}${s.bars > max ? ' …' : ''}`
 }
-const isActive = (s: SectionMap): boolean => !!s.section && s.section.id === ui.simpleSection
+/** "Open in the piano roll": the roll shows the section's bars, the cursor at its start. */
+function openInRoll(s: SectionMap): void {
+  if (s.section) ui.simpleSection = s.section.id
+  ui.cursorTick = ed.barStart(s.startBar)
+  // the grid fits these bars once it is up and has measured its width
+  ui.pendingBars = [s.startBar, s.startBar + Math.max(1, s.bars)]
+  ui.view = 'roll'
+}
 function touch(s: SectionMap, l?: LineMap): void {
   if (s.section) ui.simpleSection = s.section.id
   if (l) markLine(l)
@@ -80,9 +96,9 @@ let ro: ResizeObserver | null = null
 function measure(): void {
   const el = scroller.value
   if (!el) return
-  // padding 24, the side column 118 + gap 12, the card's padding 28 and border 2
+  // the list's padding 24, the line's padding 16, its three buttons on the end side (3 × 28 + gaps) unless compact
   compact.value = el.clientWidth < 620
-  drawW.value = Math.max(220, Math.floor(el.clientWidth - 24 - (compact.value ? 0 : 130) - 30))
+  drawW.value = Math.max(220, Math.floor(el.clientWidth - 24 - 16 - (compact.value ? 0 : 98)))
 }
 
 // ---- only the cards near the view are drawn (by scroll position: no IntersectionObserver, which stalls in a
@@ -119,8 +135,9 @@ onMounted(() => {
   if (scroller.value) { ro = new ResizeObserver(() => { measure(); onScroll() }); ro.observe(scroller.value) }
   void nextTick(updateVisible)
 })
-// the list changes (lyrics typed, a section added): recount after it is drawn
-watch(() => shown.value.map((x) => x.lines.length).join(','), () => void nextTick(updateVisible))
+// the list changes (lyrics typed, a section added, the whole score replaced: the same number of lines under new
+// keys): recount after it is drawn
+watch(() => shown.value.flatMap((x) => x.lines.map((l) => l.key)).join(','), () => void nextTick(updateVisible))
 watch(compact, () => void nextTick(updateVisible))
 onBeforeUnmount(() => { ro?.disconnect(); if (raf) cancelAnimationFrame(raf) })
 
@@ -147,39 +164,46 @@ watch(playingKey, (k) => {
 
 <template>
   <div
-    ref="scroller" class="relative overflow-y-auto rounded-[10px] border border-border bg-panel p-3" :class="props.large ? 'min-h-[200px] flex-1' : 'h-[480px]'"
+    ref="scroller" class="relative overflow-y-auto rounded-[10px] bg-panel p-3" :class="props.large ? 'min-h-[200px] flex-1' : 'h-[480px]'"
     role="region" :aria-label="t('score.simple.label')" @scroll.passive="onScroll"
   >
-    <div v-if="!map.hasLyrics" class="se-box mx-auto my-6 max-w-[460px] p-4 text-center">
-      <p class="se-h">{{ t('score.simple.noLyricsTitle') }}</p>
-      <p class="se-d mt-1.5">{{ t('score.simple.noLyrics') }}</p>
+    <div v-if="!map.hasLyrics" class="mx-auto my-10 flex max-w-[440px] flex-col items-center gap-1.5 text-center">
+      <ScoreIcon name="words" class="mb-1 h-5 w-5 text-text-dim" />
+      <p class="m-0 text-[13px] font-semibold text-text">{{ t('score.simple.noLyricsTitle') }}</p>
+      <p class="m-0 text-[12.5px] leading-relaxed text-text-dim">{{ t('score.simple.noLyrics') }}</p>
+      <button type="button" class="se-q mt-2" @click="ui.view = 'roll'"><ScoreIcon name="roll" />{{ t('score.layout.openRoll') }}</button>
     </div>
-    <div v-else-if="!hasVocal" class="se-box mx-auto my-6 flex max-w-[520px] flex-col items-center gap-3 p-4 text-center">
-      <div>
-        <p class="se-h">{{ t('score.simple.noVocalTitle') }}</p>
-        <p class="se-d mt-1.5">{{ t('score.simple.noVocal') }}</p>
-      </div>
-      <div class="flex flex-wrap justify-center gap-2">
-        <button type="button" class="se-btn" @click="emit('fromSong')"><ScoreIcon name="song" />{{ t('score.simple.fromSong') }}</button>
-        <button type="button" class="se-btn" @click="emit('piano')"><ScoreIcon name="piano" />{{ t('score.simple.piano') }}</button>
-        <button type="button" class="se-btn grad" @click="emit('draw')"><ScoreIcon name="pencil" />{{ t('score.simple.draw') }}</button>
+    <div v-else-if="!hasVocal" class="mx-auto my-10 flex max-w-[480px] flex-col items-center gap-1.5 text-center">
+      <ScoreIcon name="notes" class="mb-1 h-5 w-5 text-text-dim" />
+      <p class="m-0 text-[13px] font-semibold text-text">{{ t('score.simple.noVocalTitle') }}</p>
+      <p class="m-0 text-[12.5px] leading-relaxed text-text-dim">{{ t('score.simple.noVocal') }}</p>
+      <div class="mt-2 flex flex-wrap justify-center gap-1">
+        <button type="button" class="se-q" @click="emit('fromSong')"><ScoreIcon name="song" />{{ t('score.simple.fromSong') }}</button>
+        <button type="button" class="se-q" @click="emit('piano')"><ScoreIcon name="piano" />{{ t('score.simple.piano') }}</button>
+        <button type="button" class="se-q" @click="emit('draw')"><ScoreIcon name="pencil" />{{ t('score.simple.draw') }}</button>
       </div>
     </div>
     <template v-else>
-      <p class="mb-2.5 text-[11.5px] text-text-dim">{{ ui.snapKey ? t('score.simple.hintKey') : t('score.simple.hintFree') }}</p>
-      <section v-for="s in shown" :key="secKey(s)" class="mb-4 flex flex-col gap-2.5" @focusin="touch(s)">
-        <div class="sticky top-[-12px] z-10 -mx-3 flex items-center gap-2 bg-panel px-3 py-1.5">
-          <span class="se-ssec shrink-0 whitespace-nowrap" :style="{ background: SECTION_COLORS[s.type][0], color: SECTION_COLORS[s.type][1] }">{{ title(s) }}</span>
-          <span class="truncate text-[12px] text-text-dim">{{ sub(s) }}</span>
+      <p class="m-0 mb-2 flex items-start gap-1.5 text-[12px] leading-snug text-text-dim"><span class="shrink-0 font-semibold text-[#a9a9bb]" aria-hidden="true">≈</span><span>{{ t('score.layout.approxLine', { engine: NOTES_ENGINE_NAME[engine] }) }}</span></p>
+      <section v-for="s in shown" :key="secKey(s)" class="mb-3 flex flex-col gap-1" @focusin="touch(s)">
+        <div class="sticky top-[-12px] z-10 -mx-3 flex h-9 items-center gap-2 bg-panel px-3" :title="chords(s)">
+          <span class="ms-1 h-2 w-2 shrink-0 rounded-full" :style="{ background: SECTION_COLORS[s.type][1] }" aria-hidden="true"></span>
+          <h3 class="m-0 shrink-0 whitespace-nowrap text-[13px] font-semibold text-text">{{ title(s) }}</h3>
+          <span class="min-w-0 truncate text-[12px] text-text-dim">{{ barsText(s) }}</span>
+          <span class="flex-1"></span>
+          <button
+            type="button" class="se-q" :class="{ icon: compact }" :title="t('score.simple.openRoll')" :aria-label="t('score.simple.openRoll')"
+            @click="openInRoll(s)"
+          ><ScoreIcon name="roll" /><span v-if="!compact">{{ t('score.simple.openRoll') }}</span></button>
         </div>
-        <div v-for="l in s.lines" :key="l.key" :ref="(el) => observe(l.key, el)" :data-key="l.key" :class="[compact ? 'min-h-[150px]' : 'min-h-[128px]', ui.simpleLine?.key === l.key ? 'rounded-xl outline outline-1 outline-offset-2 outline-accent1/50' : '']" @focusin="markLine(l)" @pointerdown="markLine(l)">
+        <div v-for="l in s.lines" :key="l.key" :ref="(el) => observe(l.key, el)" :data-key="l.key" class="min-h-[144px]" @focusin="markLine(l)" @pointerdown="markLine(l)">
           <SimpleLine
             v-if="visible.has(l.key)" :line="l" :section-type="s.type" :lo="rangeOf(s)[0]" :hi="rangeOf(s)[1]" :width="drawW"
-            :active="isActive(s)" :compact="compact" @drag="onDrag" @touch="touch(s, l)"
+            :active="ui.simpleLine?.key === l.key" :compact="compact" @drag="onDrag" @touch="touch(s, l)"
           />
         </div>
       </section>
-      <p v-if="map.unmatchedLines" class="text-[11.5px] text-status-queued">{{ t('score.simple.unmatched', { n: map.unmatchedLines }) }}</p>
+      <p v-if="map.unmatchedLines" class="m-0 flex items-center gap-1.5 text-[12px] text-status-queued"><ScoreIcon name="warn" class="h-3.5 w-3.5 shrink-0" />{{ t('score.simple.unmatched', { n: map.unmatchedLines }) }}</p>
     </template>
   </div>
 </template>

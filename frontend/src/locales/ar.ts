@@ -14,6 +14,20 @@ import part10 from './ar/part10'
 import part11 from './ar/part11'
 import part12 from './ar/part12'
 import part13 from './ar/part13'
+import part14 from './ar/part14'
+import part15 from './ar/part15'
+import part16 from './ar/part16'
+import part17 from './ar/part17'
+import part18 from './ar/part18'
+import part19 from './ar/part19'
+import part20 from './ar/part20'
+import part21 from './ar/part21'
+import part22 from './ar/part22'
+import part23 from './ar/part23'
+import part24 from './ar/part24'
+import part25 from './ar/part25'
+import part26 from './ar/part26'
+import part27 from './ar/part27'
 import { mergeParts } from './mergeParts'
 
 const base = {
@@ -239,4 +253,4 @@ const base = {
   },
 }
 
-export default mergeParts(base, part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13)
+export default mergeParts(base, part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16, part17, part18, part19, part20, part21, part22, part23, part24, part25, part26, part27)

@@ -24,11 +24,14 @@ export const SHEETSAGE_MODEL: Yue2ModelSpec = {
 }
 
 let specsPromise: Promise<Record<string, Yue2ModelSpec>> | null = null
+/** Where YuE2's instrumental adapter lives (orchestrator config); empty until the config is read. */
+let instrumentalPath = ''
 
 export async function getYue2Specs(): Promise<Record<string, Yue2ModelSpec>> {
   if (!specsPromise) {
     specsPromise = getConfig()
       .then((cfg) => {
+        if (cfg?.yue2_instrumental?.path) instrumentalPath = cfg.yue2_instrumental.path
         if (cfg?.yue2_specs) {
           if (cfg.yue2_specs.yue2) Object.assign(YUE2_MODEL, cfg.yue2_specs.yue2)
           if (cfg.yue2_specs.sheetsage2) Object.assign(SHEETSAGE_MODEL, cfg.yue2_specs.sheetsage2)
@@ -155,6 +158,17 @@ export async function ensureLoaded(
 
 export function precisionSessionOptions(precision: 'q8_0' | 'q4_0' | 'bf16'): Record<string, string> {
   return modelSessionOptions(precision)
+}
+
+/**
+ * An instrumental's session options: the precision's plus the instrumental adapter merged at load, exactly as the
+ * backend's queue builds them (gen_queue.yue2_session_options), so a load from the form and the queue's next take do
+ * not reload the model.
+ */
+export async function instrumentalSessionOptions(precision: 'q8_0' | 'q4_0' | 'bf16'): Promise<Record<string, string>> {
+  await getYue2Specs()
+  if (!instrumentalPath) throw new Error('the instrumental adapter is not installed')
+  return { ...modelSessionOptions(precision), 'yue2.ar_lora': instrumentalPath.replace(/\\/g, '/'), 'yue2.ar_lora_scale': '1.0' }
 }
 
 export async function uploadFile(file: File): Promise<string> {

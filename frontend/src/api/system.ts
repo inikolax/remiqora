@@ -1,6 +1,6 @@
 import { apiFetch } from './http'
 
-export type MemoryHolder = 'ace_step' | 'yue2' | 'stable_audio' | 'demucs' | 'cover' | 'backend' | 'other'
+export type MemoryHolder = 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music' | 'demucs' | 'cover' | 'backend' | 'other'
 
 export interface Resources {
   ram: { used: number; total: number } | null
@@ -24,13 +24,19 @@ export interface Features {
   demucs: boolean
   ace_base: boolean
   ace_xl: boolean
+  /** YuE2's instrumental adapter is downloaded (the Models page); absent on an older backend. */
+  yue2_instrumental?: boolean
   /** The sa3-server environment plus at least one downloaded checkpoint. */
   stable_audio: boolean
+  /** ACE Music V1 Flash is installed; absent on an older backend. */
+  ace_music?: boolean
   /** The environment alone: the weights are gated and fetched by the user. */
   stable_audio_env: boolean
   /** The cover maker (Z-Image Turbo via sd-server) and its weights; absent on an older backend. */
   cover?: boolean
   stable_audio_models: ('medium' | 'small-music' | 'small-sfx' | 'medium-base' | 'small-music-base' | 'small-sfx-base')[]
+  /** The system the backend runs on (Python's sys.platform: win32, darwin, linux); absent on an older backend. */
+  platform?: string
 }
 
 export function getFeatures(): Promise<Features> {

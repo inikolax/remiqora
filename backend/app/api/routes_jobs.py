@@ -1,7 +1,7 @@
 """The server-side generation queue's API (app/gen_queue.py): submit, list, cancel and dismiss jobs.
 
 POST /api/jobs takes a multipart form: `spec` (JSON) and an optional `audio` file, the reference audio for the whole
-batch. spec = {"engine": "yue2" | "ace_step" | "stable_audio", "batch": [{"request", "takes", "save"}, ...]}: YuE2 one
+batch. spec = {"engine": "yue2" | "ace_step" | "stable_audio" | "ace_music", "batch": [{"request", "takes", "save"}, ...]}: YuE2 one
 entry per seed (the rows share a batch_id), ACE-Step and Stable Audio exactly one entry.
 Optional `make_cover: true` (on the spec, an entry or its request; default false): when the song is done, one cover
 job is queued for all its takes (gen_queue.enqueue_song_cover). It is kept as save.make_cover, never sent to the engine.
@@ -14,6 +14,7 @@ import time
 import uuid
 from typing import Any, Optional
 
+import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from .. import db, gen_queue
@@ -50,6 +51,8 @@ def _job_dict(row, marks: Optional[dict[int, list[int]]] = None, tags: Optional[
         "stage": row["stage"],
         "progress": row["progress"],
         "error": row["error"],
+        # the engine's own id of what it is making now (ACE Music: its song, for listening while it is made)
+        "engine_task_id": row["engine_task_id"],
         "created_at": row["created_at"],
         "started_at": row["started_at"],
         "finished_at": row["finished_at"],
@@ -124,6 +127,17 @@ def _parse_spec(raw: Optional[str]) -> tuple[str, list[dict[str, Any]]]:
             raise _bad(f"batch[{i}].request.audio_format must be one of {list(ACE_AUDIO_FORMATS)}")
         if engine == "yue2" and request.get("precision") not in (None, *gen_queue.YUE2_PRECISIONS):
             raise _bad(f"batch[{i}].request.precision must be one of {list(gen_queue.YUE2_PRECISIONS)}")
+        if engine == "yue2" and request.get("continue_from") is not None:
+            # "Continue the song": the backend reads that track's semantic tokens and score itself (gen_queue)
+            src = request["continue_from"]
+            if isinstance(src, bool) or not isinstance(src, int) or src < 1:
+                raise _bad(f"batch[{i}].request.continue_from must be a track id")
+            secs = request.get("continue_seconds", gen_queue.CONTINUE_DEFAULT_S)
+            if isinstance(secs, bool) or not isinstance(secs, (int, float)) or not 1 <= secs <= gen_queue.CONTINUE_MAX_S:
+                raise _bad(f"batch[{i}].request.continue_seconds must be a number from 1 to {gen_queue.CONTINUE_MAX_S}")
+        if engine == "yue2" and request.get("instrumental") is not None and not isinstance(request["instrumental"], bool):
+            # an instrumental: the queue loads YuE2 with the instrumental adapter (gen_queue)
+            raise _bad(f"batch[{i}].request.instrumental must be true or false")
         entries.append({"request": request, "save": save, "takes": takes, "title": title})
     return engine, entries
 
@@ -176,6 +190,32 @@ async def cancel_job(job_id: int):
     if row is None:
         raise HTTPException(status_code=404, detail="job not found")
     return _job_dict(row)
+
+
+async def _pause(job_id: int, resume: bool):
+    if db.get_job(job_id) is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    try:
+        await queue.pause(job_id, resume)
+    except gen_queue.JobError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        # the service did not answer (stopped, restarting, timed out): a message, not a bare 500
+        action = "resume" if resume else "pause"
+        raise HTTPException(status_code=502, detail=f"ACE Music did not answer the {action}: "
+                                                    f"{str(exc) or exc.__class__.__name__}") from exc
+    return _job_dict(db.get_job(job_id))
+
+
+@router.post("/{job_id}/pause")
+async def pause_job(job_id: int):
+    """ACE Music only: pause the song being made at its next safe point; its models stay loaded."""
+    return await _pause(job_id, False)
+
+
+@router.post("/{job_id}/resume")
+async def resume_job(job_id: int):
+    return await _pause(job_id, True)
 
 
 @router.delete("/{job_id}")

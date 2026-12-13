@@ -15,6 +15,7 @@ import { useEnginesStore } from '../../stores/engines'
 import { useOrchestratorStore } from '../../stores/orchestrator'
 import { useSa3WeightsStore } from '../../stores/sa3Weights'
 import { useCoversStore } from '../../stores/covers'
+import { useFeaturesStore } from '../../stores/features'
 import type { GpuModelId } from '../../types'
 import { gb } from '../../utils/bytes'
 import HfTokenField from '../../components/shared/HfTokenField.vue'
@@ -36,10 +37,11 @@ const store = useEnginesStore()
 const sa3 = useSa3WeightsStore()
 const orchestrator = useOrchestratorStore()
 const covers = useCoversStore()
+const features = useFeaturesStore()
 const route = useRoute()
 const router = useRouter()
 
-type SectionId = 'general' | 'ace-step' | 'yue2' | 'stable-audio' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant'
+type SectionId = 'general' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant'
 /** The same icons as the header's engine tabs, so the list reads as the same things. Colours: the disk bar. */
 /** `settings`: no engine and nothing on disk (General). The engines in the app's one order: YuE2, ACE-Step, Stable Audio. */
 const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string; sub?: boolean; settings?: boolean }[] = [
@@ -49,6 +51,7 @@ const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string;
   { id: 'ace-step', engine: 'ace_step', icon: WaveIcon, bar: 'bg-accent1' },
   { id: 'stable-audio', engine: 'stable_audio', icon: PulseIcon, bar: 'bg-accent' },
   { id: 'samples-cpu', engine: 'stable_audio', icon: SampleIcon, bar: '', sub: true },
+  { id: 'ace-music', engine: 'ace_music', icon: SparklesIcon, bar: 'bg-yellow-500' },
   { id: 'demucs', engine: 'demucs', icon: SplitStemsIcon, bar: 'bg-text-dim' },
   // album covers (Z-Image Turbo): an engine on the GPU like the others, but it makes pictures, not tracks
   { id: 'covers', engine: 'cover', icon: ImageIcon, bar: 'bg-pink-500' },
@@ -112,7 +115,7 @@ function navTitle(s: { id: SectionId; engine: EngineId }): string {
   if (s.id === 'assistant') return t('models.assistant.navTitle')
   if (s.id === 'general') return t('models.general.nav')
   if (s.id === 'covers') return t('covers.title')
-  return MODEL_LABELS[s.engine as 'ace_step' | 'yue2' | 'stable_audio']
+  return MODEL_LABELS[s.engine as 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music']
 }
 async function startEngine() {
   if (engineId.value === 'demucs') return
@@ -148,6 +151,15 @@ async function restart() {
 // ---- weights ----
 /** vue-i18n reads a dot as a path separator: "lm-0.6B" is kept as "lm-0_6B" in the texts. */
 const partKey = (id: string) => id.replace(/\./g, '_')
+/**
+ * ACE Music runs on MLX here (Apple silicon): its language model is fixed (4 bits, with the draft model), so the
+ * Transformers / vLLM choice and its precisions are not shown. Known from the backend's platform, or from the only
+ * runtime it offers.
+ */
+const aceMusicMlx = computed(() => features.features.platform === 'darwin'
+  || (!!engine.value?.choices?.lm?.length && engine.value.choices.lm.every((v) => v.startsWith('mlx-'))))
+// Depths 1 and 3 quote our measurements on Transformers and vLLM (an NVIDIA card): on MLX, the text without them
+const aceMusicDepthDesc = (v: string) => `models.aceMusic.depth${v}Desc${aceMusicMlx.value && v !== '2' ? 'Mlx' : ''}`
 /** Rarely wanted parts stay folded until one is downloaded or downloading. */
 const SECONDARY = new Set(['acestep-v15-xl-turbo', 'acestep-v15-xl-sft', 'acestep-v15-xl-base', 'acestep-5Hz-lm-0.6B', 'acestep-5Hz-lm-4B'])
 const showAll = ref(false)
@@ -332,7 +344,7 @@ onBeforeUnmount(() => store.unwatch())
             </template>
           </template>
 
-          <NotInstalled v-else-if="engine && !engine.ready" :feature="engineId === 'ace_step' ? 'aceBase' : engineId === 'yue2' ? 'yue2' : engineId === 'demucs' ? 'demucs' : 'stableAudio'" compact class="mt-4" />
+          <NotInstalled v-else-if="engine && !engine.ready" :feature="engineId === 'ace_step' ? 'aceBase' : engineId === 'yue2' ? 'yue2' : engineId === 'demucs' ? 'demucs' : engineId === 'ace_music' ? 'aceMusic' : 'stableAudio'" compact class="mt-4" />
 
           <!-- ================= ACE-Step / YuE2 ================= -->
           <template v-else-if="engine && (engineId === 'ace_step' || engineId === 'yue2') && !section.sub">
@@ -386,6 +398,81 @@ onBeforeUnmount(() => store.unwatch())
             <button v-if="hiddenCount" type="button" class="mt-2 rounded-lg px-2 py-1 text-xs text-text-dim hover:bg-panel-2 hover:text-text" :aria-expanded="showAll" @click="showAll = !showAll">
               {{ t(showAll ? 'models.showLess' : 'models.showMore', { n: hiddenCount, names: hiddenNames }) }}
             </button>
+          </template>
+
+          <!-- ================= ACE Music V1 Flash ================= -->
+          <template v-else-if="engine && engineId === 'ace_music'">
+            <h3 class="mt-4 text-[11px] font-semibold tracking-wider text-text-dim uppercase">{{ t('models.settings') }}</h3>
+            <div class="mt-2 grid gap-4 sm:grid-cols-2">
+              <label class="flex flex-col gap-1 text-xs">
+                <span class="font-medium text-text">{{ t('models.aceMusic.loopDepth') }}</span>
+                <select class="rounded-lg border border-border bg-panel-2 px-2.5 py-2 text-sm text-text focus:border-accent1 focus:outline-none" :value="engine.settings?.loop_depth" @change="setSetting('loop_depth', ($event.target as HTMLSelectElement).value)">
+                  <option v-for="v in engine.choices?.loop_depth ?? ['1', '2', '3']" :key="v" :value="v">{{ t(`models.aceMusic.depth${v}`) }}</option>
+                </select>
+                <span class="leading-relaxed text-text-dim">{{ t('models.aceMusic.loopDepthHint') }}</span>
+                <!-- every choice described, the chosen one brighter: what it costs and what was measured -->
+                <ul class="mt-1 flex flex-col gap-1.5">
+                  <li v-for="v in engine.choices?.loop_depth ?? ['1', '2', '3']" :key="v" class="leading-relaxed" :class="engine.settings?.loop_depth === v ? 'text-text' : 'text-text-dim'">
+                    <span class="font-medium">{{ t(`models.aceMusic.depth${v}`) }}.</span> {{ t(aceMusicDepthDesc(v)) }}
+                  </li>
+                </ul>
+              </label>
+              <!-- Apple silicon: MLX for all three models, one language model; nothing to choose -->
+              <div v-if="aceMusicMlx" class="flex flex-col gap-1 text-xs">
+                <span class="font-medium text-text">{{ t('models.aceMusic.lm') }}</span>
+                <span class="rounded-lg border border-border bg-panel-2 px-2.5 py-2 text-sm text-text">{{ t('models.aceMusic.lmMlx') }}</span>
+                <span class="leading-relaxed text-text-dim">{{ t('models.aceMusic.lmMlxDesc') }}</span>
+              </div>
+              <label v-else class="flex flex-col gap-1 text-xs">
+                <span class="font-medium text-text">{{ t('models.aceMusic.lm') }}</span>
+                <select class="rounded-lg border border-border bg-panel-2 px-2.5 py-2 text-sm text-text focus:border-accent1 focus:outline-none" :value="engine.settings?.lm" @change="setSetting('lm', ($event.target as HTMLSelectElement).value)">
+                  <option v-for="v in engine.choices?.lm ?? ['transformers-bf16', 'vllm-int4', 'vllm-fp8', 'vllm-bf16']" :key="v" :value="v" :disabled="!!engine.runtimes && !engine.runtimes.includes(v)">{{ t(`models.aceMusic.lm_${v.replace('-', '_')}`) }}{{ engine.runtimes && !engine.runtimes.includes(v) ? ` (${t('models.aceMusic.lmMissing')})` : '' }}</option>
+                </select>
+                <span class="leading-relaxed text-text-dim">{{ t('models.aceMusic.lmHint') }}</span>
+                <ul class="mt-1 flex flex-col gap-1.5">
+                  <li v-for="v in engine.choices?.lm ?? ['transformers-bf16', 'vllm-int4', 'vllm-fp8', 'vllm-bf16']" :key="v" class="leading-relaxed" :class="engine.settings?.lm === v ? 'text-text' : 'text-text-dim'">
+                    <span class="font-medium">{{ t(`models.aceMusic.lm_${v.replace('-', '_')}`) }}.</span> {{ t(`models.aceMusic.lm_${v.replace('-', '_')}_desc`) }}
+                  </li>
+                </ul>
+              </label>
+            </div>
+            <p v-if="pendingRestart" class="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-status-queued/10 px-3 py-2 text-xs text-status-queued">
+              {{ t('models.restartNote', { engine: sectionTitle }) }}
+              <button type="button" class="rounded-lg border border-status-queued/40 px-2.5 py-1 text-status-queued hover:bg-status-queued/10" @click="restart">{{ t('models.restart') }}</button>
+            </p>
+
+            <!-- its weights from Hugging Face (backend/app/engine_parts.py): the core models and the three language models -->
+            <div class="mt-5 flex items-baseline justify-between gap-3 border-t border-border pt-4">
+              <h3 class="text-[11px] font-semibold tracking-wider text-text-dim uppercase">{{ t('models.weights') }}</h3>
+              <span v-if="store.state?.downloading" class="text-xs text-status-queued">{{ t('models.downloadingNow') }}</span>
+            </div>
+            <ul class="mt-1">
+              <PartRow
+                v-for="p in parts"
+                :key="p.id"
+                :name="t(`models.parts.${partKey(p.id)}.name`)"
+                :hint="t(`models.parts.${partKey(p.id)}.text`)"
+                :bytes="p.bytes"
+                :on-disk="p.on_disk"
+                :installed="p.installed"
+                :download="p.download"
+                :required="p.required"
+                :deletable="p.deletable"
+                :verifiable="p.verifiable"
+                :checking="store.checking === p.id"
+                :check-note="checkText(p.id)?.text"
+                :check-bad="checkText(p.id)?.bad"
+                :blocked="!!store.state?.downloading"
+                :blocked-title="blockedTitle"
+                @verify="run(() => store.verify(p.id))"
+                @reinstall="run(() => store.reinstall(p.id))"
+                @download="run(() => store.download(p.id))"
+                @cancel="run(() => store.cancel(p.id))"
+                @delete="run(() => store.remove(p.id))"
+              >
+                <template v-if="p.required" #note>{{ t('models.required') }}</template>
+              </PartRow>
+            </ul>
           </template>
 
           <!-- ================= Stable Audio 3 ================= -->

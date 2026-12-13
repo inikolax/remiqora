@@ -213,7 +213,7 @@ class _FakeProc:
 def test_cancelled_start_stops_processes(monkeypatch):
     _FakeProc.instances = []
     monkeypatch.setattr(manager_mod, "ManagedProcess", _FakeProc)
-    monkeypatch.setattr(manager_mod.engine_settings, "processes_for", lambda mid: [object()])
+    monkeypatch.setattr(manager_mod.engine_settings, "processes_for", lambda mid, overrides=None: [object()])
     monkeypatch.setattr(manager_mod.engine_settings, "get", lambda mid: {})
 
     async def main():
@@ -249,7 +249,7 @@ def test_switch_refuses_start_when_stop_failed(monkeypatch):
 
         m._processes["yue2"] = [Survivor()]
 
-        async def fake_start(mid):
+        async def fake_start(mid, overrides=None):
             started.append(mid)
 
         m._start_model = fake_start  # type: ignore[method-assign]

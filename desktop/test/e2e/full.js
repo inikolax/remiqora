@@ -6,6 +6,8 @@
 //   set PHASE=generate   then: node test/e2e/full.js    YuE2 + MIDI + ACE-Step + Demucs, quit, restart
 //   set PHASE=add        then: node test/e2e/full.js    from the app: open "add components", go back, then add the base model
 //   set PHASE=repatch    then: node test/e2e/full.js    an update that brings a changed ACE-Step patch (after setup)
+//   set PHASE=acemusic   then: node test/e2e/full.js    an ACE Music song through the queue, quit (setup with E2E_PICKS=aceMusic)
+//   E2E_PICKS=aceMusic,cover   setup ticks these parts on the first-run screen besides the defaults (their pick ids)
 //
 // Everything runs against E2E_ROOT/home (data) and E2E_ROOT/user (Electron settings), never real profile data.
 // Report: results-<phase>.json and screenshots in E2E_REPORT (default: system temp).
@@ -123,6 +125,13 @@ async function setupPhase() {
   log('checks:', (await win.locator('.rows li').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ')).join(' | '));
   results.picked = await win.locator('.pick').evaluateAll((els) => els.map((e) => `${e.querySelector('.name').textContent}=${e.querySelector('input.box') ? e.querySelector('input.box').checked : 'fixed'}`).join(' | '));
   log('parts picked by default:', results.picked);
+  for (const id of (process.env.E2E_PICKS || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const box = win.locator(`#pick-${id}`);
+    if (!(await box.count())) throw new Error(`no part "${id}" on the first-run screen`);
+    if (!(await box.isChecked())) { await box.check(); await sleep(1500); }
+    log('picked', id);
+  }
+  results.pickedFinal = await win.locator('.pick').evaluateAll((els) => els.map((e) => `${e.querySelector('.name').textContent}=${e.querySelector('input.box') ? e.querySelector('input.box').checked : 'fixed'}`).join(' | '));
   await win.screenshot({ path: path.join(OUT, 'shots', 'setup-1-check.png') });
   await win.click('#start');
   await win.waitForSelector('#comps', { timeout: 15000 });
@@ -160,6 +169,7 @@ async function setupPhase() {
     uv: exists('tools/uv/uv.exe'), ffmpeg: exists('tools/ffmpeg'), engine: exists('engines/YuE2/build/windows-cuda-release/bin/audiocpp_server.exe'),
     aceCheckpoints: ['acestep-v15-turbo', 'acestep-5Hz-lm-1.7B', 'vae'].every((d) => exists('engines/ACE-Step-1.5/checkpoints/' + d)), demucsModelCached: exists('cache/huggingface') || exists('cache/torch'),
     aceStepPatched: exists('engines/ACE-Step-1.5/.remiqora-patched'), aceVenv: exists('engines/ACE-Step-1.5/.venv'), demucsVenv: exists('engines/Demucs/.venv'),
+    aceMusic: ['bin/acemusic.exe', 'src/.remiqora-patched', 'src/.venv', 'models/config.json', 'models/dit', 'models/decoder'].map((p) => `${p}:${exists('engines/ACEMusic/' + p)}`).join(' '),
     weights: ['Yue2-3B-GGUF', 'SheetSage2-GGUF', 'MuScriptor-Small-GGUF'].map((m) => `${m}:${exists('engines/YuE2/models/' + m)}`).join(' '),
   };
   results.sizes = { total: gb(dirSize(HOME)), models: gb(dirSize(path.join(HOME, 'engines/YuE2/models'))), aceStep: gb(dirSize(path.join(HOME, 'engines/ACE-Step-1.5'))), demucs: gb(dirSize(path.join(HOME, 'engines/Demucs'))), pythonAndCache: gb(dirSize(path.join(HOME, 'tools')) + dirSize(path.join(HOME, 'cache'))) };
@@ -484,9 +494,53 @@ async function repatchPhase() {
   });
 }
 
+// ---------------------------------------------------------------- phase 5
+async function aceMusicPhase() {
+  const { app, win } = await launch();
+  await win.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//, { timeout: 120000 });
+  const base = new URL(win.url()).origin;
+  log('app at', base);
+  await step('acemusic-installed', async () => {
+    const f = (await call('GET', base + '/api/system/features')).json();
+    const am = f.ace_music ?? f.aceMusic ?? f.engines?.ace_music;
+    if (!am) throw new Error('features do not report ACE Music: ' + JSON.stringify(f).slice(0, 400));
+    return JSON.stringify(am).slice(0, 300);
+  });
+  await step('acemusic-song', async () => {
+    const caption = 'An upbeat indie pop song with a bright female vocal, jangly electric guitar, bass and live drums, warm and clean production, around 120 BPM.';
+    const lyrics = '[Verse 1 - Bright Female Vocal, Guitar]\nMorning light on the window\nCoffee warm in my hands\n\n[Chorus - Full Band]\nWe are running into the sun\nEvery road is a song';
+    const form = new FormData();
+    form.append('spec', JSON.stringify({ engine: 'ace_music', batch: [{ request: { caption, lyrics, duration: 30, seed: 4242 }, takes: 1, save: { title: 'e2e ACE Music', lyrics, style: caption, params: { caption, seed: 4242 } } }] }));
+    let r = await call('POST', base + '/api/jobs', { form });
+    if (r.status !== 200) throw new Error(`submit ${r.status}: ${r.text}`);
+    const id = r.json().jobs[0].id;
+    let job = null;
+    for (let i = 0; i < 360; i++) { // up to 30 minutes: the first start loads the models
+      job = (await call('GET', `${base}/api/jobs/${id}`)).json();
+      if (['done', 'failed', 'cancelled'].includes(job.status)) break;
+      if (i % 6 === 0) log('ace music job', job.status, job.stage, job.progress);
+      await sleep(5000);
+    }
+    if (!job || job.status !== 'done') throw new Error(`job ${id}: ${job && job.status} ${job && job.error}`);
+    const t = job.tracks[0];
+    const audio = await call('GET', base + t.audio_url);
+    if (audio.status !== 200 || audio.buf.length < 100000) throw new Error('the take has no audio');
+    await win.screenshot({ path: path.join(OUT, 'shots', 'acemusic-done.png') });
+    return `track ${t.id}: ${(audio.buf.length / 1e6).toFixed(1)} MB, ${Math.round((Date.now() - Date.parse(job.started_at || job.created_at)) / 1000)} s from start`;
+  });
+  await step('acemusic-quit-clean', async () => {
+    await app.close();
+    await sleep(5000);
+    const left = procsUnder(NEEDLE);
+    if (left.length) throw new Error(`processes left: ${left.join(', ')}`);
+    if (!(await portFree(8006))) throw new Error(':8006 still busy');
+    return 'no processes left, :8006 free';
+  });
+}
+
 (async () => {
-  const PHASES = { setup: setupPhase, generate: generatePhase, add: addPhase, repatch: repatchPhase };
-  if (!EXE || !ROOT || !PHASES[PHASE]) { console.log('usage: set E2E_EXE, E2E_ROOT and PHASE=setup|generate|add|repatch, then: node test/e2e/full.js'); process.exit(2); }
+  const PHASES = { setup: setupPhase, generate: generatePhase, add: addPhase, repatch: repatchPhase, acemusic: aceMusicPhase };
+  if (!EXE || !ROOT || !PHASES[PHASE]) { console.log('usage: set E2E_EXE, E2E_ROOT and PHASE=setup|generate|add|repatch|acemusic, then: node test/e2e/full.js'); process.exit(2); }
   log(`phase ${PHASE} with ${EXE}`);
   await PHASES[PHASE]();
   save();

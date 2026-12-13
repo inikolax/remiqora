@@ -17,6 +17,12 @@ import { useFeaturesStore } from '../../stores/features'
 
 const { t, locale } = useI18n()
 
+/**
+ * `pick`: a form takes one track (or one stem) as a source, so the editor's words ("Add clip", "As stems", "split at
+ * once") give way to "Track from the library" and "Choose". The default is the editor's own picker.
+ */
+const props = defineProps<{ mode?: 'clip' | 'pick' }>()
+const picking = computed(() => props.mode === 'pick')
 /** asStems: add as stem lanes (the editor splits the new lane; Demucs runs if the track has no stems yet). */
 const emit = defineEmits<{
   pick: [payload: { sourceUrl: string; sourceLabel: string; asStems?: boolean }]
@@ -42,7 +48,7 @@ onMounted(async () => {
 
 // ---- Search and source filter ----
 type Filter = 'all' | SavedTrack['model'] | 'ai' | 'sfx'
-const FILTERS = ['all', 'ace_step', 'yue2', 'stable_audio', 'editor', 'ai', 'sfx', 'upload'] as const
+const FILTERS = ['all', 'ace_step', 'yue2', 'stable_audio', 'ace_music', 'editor', 'ai', 'sfx', 'upload'] as const
 /** A variant the AI arranger saved: a working file of a project, so it stays out of "All" and "Editor". */
 function isAiVariant(trk: SavedTrack): boolean {
   return trk.model === 'editor' && !!trk.params?.ai_part
@@ -204,7 +210,7 @@ function onDrop(e: DragEvent) {
         @keydown="onKeydown"
       >
         <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
-          <h2 id="library-picker-title" class="text-base font-semibold text-text">{{ t('library.title') }}</h2>
+          <h2 id="library-picker-title" class="text-base font-semibold text-text">{{ t(picking ? 'library.pickTitle' : 'library.title') }}</h2>
           <button type="button" class="rounded-full p-1 text-text-dim hover:bg-panel-2 hover:text-text" :aria-label="t('common.close')" :title="t('common.close')" @click="emit('close')">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
@@ -221,7 +227,7 @@ function onDrop(e: DragEvent) {
           >
             <UploadIcon class="h-5 w-5 shrink-0 text-accent1" />
             <p class="min-w-[12rem] flex-1 text-sm text-text-dim" role="status">{{ uploading ? t('library.uploading') : t('library.dropHint') }}</p>
-            <label class="flex items-center gap-1.5 text-xs text-text-dim">
+            <label v-if="!picking" class="flex items-center gap-1.5 text-xs text-text-dim">
               <input v-model="splitUpload" type="checkbox" class="accent-accent1" />
               {{ t('library.splitOnAdd') }}
             </label>
@@ -316,7 +322,7 @@ function onDrop(e: DragEvent) {
                 </div>
                 <div class="flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:pl-11">
                   <button
-                    v-if="hasStems(trk) || features.has('demucs')"
+                    v-if="!picking && (hasStems(trk) || features.has('demucs'))"
                     type="button"
                     class="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs text-text-dim transition-colors hover:border-accent1/60 hover:text-text"
                     :title="hasStems(trk) ? t('library.addStemsReady') : t('library.addStemsSplit')"
@@ -328,11 +334,11 @@ function onDrop(e: DragEvent) {
                   <button
                     type="button"
                     class="flex items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 py-1 text-xs font-medium text-text transition-colors hover:border-accent1 hover:bg-accent1/15"
-                    :title="t('library.addTitle')"
+                    :title="picking ? undefined : t('library.addTitle')"
                     @click="pick(trk.audio_url, labelOf(trk))"
                   >
-                    <PlusIcon class="h-3.5 w-3.5" />
-                    {{ t('library.add') }}
+                    <PlusIcon v-if="!picking" class="h-3.5 w-3.5" />
+                    {{ t(picking ? 'library.pick' : 'library.add') }}
                   </button>
                 </div>
               </div>

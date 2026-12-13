@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MODEL_LABELS, useModelSwitch } from '../../composables/useModelSwitch'
+import { describeTakeError } from '../../utils/takeError'
 import type { ModelId, ModelRuntimeStatus } from '../../types'
 
 const props = defineProps<{ modelId: ModelId; status: ModelRuntimeStatus; error: string | null }>()
 const { t } = useI18n()
+/** The start's error in words (the same reading as a failed take's); the engine's own text behind a fold. */
+const failure = computed(() => (props.status === 'error' && props.error ? describeTakeError(props.error, MODEL_LABELS[props.modelId]) : null))
+const rawOpen = ref(false)
 const { selectModel } = useModelSwitch()
 
 async function start() {
@@ -34,6 +39,19 @@ async function start() {
         <button type="button" class="accent-gradient rounded-lg px-3 py-1.5 text-sm font-medium text-white sm:ms-auto" @click="start">{{ t('offlineBanner.start', { model: MODEL_LABELS[modelId] }) }}</button>
       </template>
     </div>
-    <p v-if="status === 'error' && error" class="mt-2 whitespace-pre-line rounded-lg bg-status-failed/10 p-3 text-xs text-status-failed">{{ error }}</p>
+    <div v-if="failure" class="mt-2 rounded-lg bg-status-failed/10 p-3 text-xs text-status-failed">
+      <template v-if="failure.known">
+        <p class="font-medium">{{ t(failure.title, failure.params) }}</p>
+        <p class="mt-0.5 text-text-dim">
+          {{ t(failure.advice, failure.params) }}
+          <router-link v-if="failure.link" :to="failure.link.to" class="whitespace-nowrap text-accent1-text underline-offset-2 hover:underline">{{ t(failure.link.label) }}</router-link>
+        </p>
+        <button type="button" class="mt-1 rounded text-text-dim underline-offset-2 hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-accent1" :aria-expanded="rawOpen" @click="rawOpen = !rawOpen">
+          {{ rawOpen ? t('create.errors.hideRaw') : t('create.errors.showRaw') }}
+        </button>
+        <p v-if="rawOpen" class="mt-1 max-h-48 overflow-auto whitespace-pre-line break-words font-mono text-[11.5px] text-text-dim">{{ failure.raw }}</p>
+      </template>
+      <p v-else class="whitespace-pre-line break-words">{{ failure.raw }}</p>
+    </div>
   </div>
 </template>

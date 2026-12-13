@@ -2,52 +2,49 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import './score.css'
-import { abcToScore, listMidiParts, lyricsSections, midiToScore, readMidiFile, sectionsFromLyrics } from '../../audio/score'
+import { abcToScore, listMidiParts, lyricsSections, midiToScore, readMidiFile, scoreToMidiFile, sectionsFromLyrics } from '../../audio/score'
 import type { MidiFileInfo, MidiPart } from '../../audio/score'
-import { createScoreEditor, provideScoreEditor } from './useScoreEditor'
-import type { ScoreEditorCtx } from './useScoreEditor'
-import ScoreToolbar from './ScoreToolbar.vue'
+import { VIEW_KEY, createScoreEditor, provideScoreEditor } from './useScoreEditor'
+import type { ScoreEditorCtx, ViewMode } from './useScoreEditor'
 import ToolPalette from './ToolPalette.vue'
 import TransportBar from './TransportBar.vue'
 import ScoreGrid from './ScoreGrid.vue'
 import StatusBar from './StatusBar.vue'
-import ChecksPanel from './ChecksPanel.vue'
-import AbcTextPane from './AbcTextPane.vue'
+import PropertiesPanel from './PropertiesPanel.vue'
 import EmptyState from './EmptyState.vue'
 import MidiTrackPicker from './MidiTrackPicker.vue'
-import FullscreenEditor from './FullscreenEditor.vue'
 import SheetView from './SheetView.vue'
 import PianoInput from './PianoInput.vue'
 import SimpleView from './SimpleView.vue'
 import SimpleControls from './SimpleControls.vue'
 import SongChips from './SongChips.vue'
 import ImportMenu from './ImportMenu.vue'
-import OverviewStrip from './OverviewStrip.vue'
 import ScoreIcon from './ScoreIcon.vue'
 import { checkText } from './checkText'
 import { trackBpm } from './scoreUi'
 import type { MidiPick } from './scoreUi'
 import { listTracks } from '../../api/tracks'
+import { useChecksTitle, useEngineChecks, useNotesEngine } from './checksEngine'
 
 /**
- * The YuE2 melody editor (variant A): the form's ABC score as a piano roll with two voices, sections and chords,
- * drawn and edited with four tools, played on a small piano, checked for YuE2. v-model stays the ABC text, the only
- * thing the form and the backend know; the editor reads it and writes every committed edit back.
+ * The YuE2 melody editor: the form's ABC score as a piano roll with two voices, sections and chords, drawn and edited
+ * with four tools, played on a small piano, checked for the engine beside it (YuE2 or ACE Music, see checksEngine). v-model stays the ABC text, the only thing the form and
+ * the backend know; the editor reads it and writes every committed edit back.
  *
- * The views ("roll", "sheet", and "simple", the melody over the lyrics) all work on the one Score
- * of the shared editor state (useScoreEditor), so another view plugs in as one more component reading it.
+ * The views ("roll", "sheet", and "simple", the melody over the lyrics) all work on the one Score of the shared
+ * editor state (useScoreEditor), so another view plugs in as one more component reading it.
  *
- * Two layouts of the same parts: "panel" (a column of the form, its own editor over v-model) and "workspace" (Create's
- * wide "Notes" in the session's place: a header with the views, the song's chips, tools and transport, the overview,
- * a grid as tall as the room, the checks and the ABC text folded at the bottom). The workspace gets its editor from
- * the score workspace store (`editor`), so it is the form's own score, not a copy; slots put the page's parts into
- * its header (`lead`, `tools`) and under it (`banner`).
+ * One layout, in Create's "Notes" and, larger, over the whole window (the same DOM teleported to the body): a header
+ * ("where am I": the views, undo, Import, the panel and full screen), a tool row ("what am I doing": tools, transport,
+ * the song's values), the view, and a status row ("what about the result": the engine's check in short, which opens it,
+ * follow, metronome, zoom, keys). The side panel has three tabs (Properties, Check, ABC): beside the notes from 1100 px,
+ * over their end side below that, so it never takes the notes' height. Slots put the page's parts into the header
+ * (`lead`, `tools`) and under it (`banner`).
  */
 const props = withDefaults(defineProps<{
   modelValue?: string
-  /** An editor made elsewhere (the workspace store's); without it the panel makes its own over v-model. */
+  /** An editor made elsewhere (the workspace store's); without it the editor makes its own over v-model. */
   editor?: ScoreEditorCtx | null
-  layout?: 'panel' | 'workspace'
   /** The song's lyrics: its section tags shape a new score and are checked against the score's sections. */
   lyrics?: string
   /** The style text: a female singer named there picks the female range. */
@@ -56,10 +53,21 @@ const props = withDefaults(defineProps<{
   plan?: 'off' | 'melody' | 'full'
   /** "From a song..." is running in the form. */
   extracting?: boolean
-  /** For the full-screen header. */
+  /** An empty score offers "Let the engine write it" (the form's own score; YuE2: a song with vocals), and it is being
+   *  written. `writeOff`: why it cannot be done here now (shown with the button off), '' when it can. */
+  writable?: boolean
+  writing?: boolean
+  writeOff?: string
+  /** The song's title (the page's header shows it; kept for callers). */
   title?: string
-}>(), { modelValue: '', editor: null, layout: 'panel', lyrics: '', styleText: '', plan: 'full', extracting: false, title: '' })
-const emit = defineEmits<{ 'update:modelValue': [value: string]; fromSong: [] }>()
+  /** The form's "Sing with the chords of the notes", shown at the chords row; null when it has no say here. */
+  singChords?: boolean | null
+  /** 'manual': the plan is set by hand in the form's settings, the switch is shown but locked. */
+  chordsLock?: '' | 'manual'
+}>(), { modelValue: '', editor: null, lyrics: '', styleText: '', plan: 'full', extracting: false, writable: false, writing: false, writeOff: '', title: '', singChords: null, chordsLock: '' })
+const emit = defineEmits<{ 'update:modelValue': [value: string]; fromSong: []; fromLibrary: []; write: []; 'update:singChords': [on: boolean]; planAuto: [] }>()
+// the root is a Teleport (and the placeholder left behind in full screen): the parent's class goes to the editor
+defineOptions({ inheritAttrs: false })
 const { t } = useI18n()
 
 const own = !props.editor
@@ -71,60 +79,174 @@ const ed = props.editor ?? createScoreEditor({
 })
 provideScoreEditor(ed)
 const abc = computed(() => ed.abc.value)
-const wide = computed(() => props.layout === 'workspace')
-const VIEWS = ['roll', 'sheet', 'simple'] as const
 const { ui } = ed
+const VIEWS: { id: ViewMode; icon: string }[] = [{ id: 'simple', icon: 'words' }, { id: 'roll', icon: 'roll' }, { id: 'sheet', icon: 'staff' }]
 
-// ---- width: the form is 440-640 px wide, the full screen much more ----
+// ---- width: beside the form about 860 px, over the whole window much more ----
 const root = ref<HTMLDivElement | null>(null)
-const width = ref(600)
+const head = ref<HTMLDivElement | null>(null)
+const lead = ref<HTMLDivElement | null>(null)
+const grid = ref<InstanceType<typeof ScoreGrid> | null>(null)
+const fullBtn = ref<HTMLButtonElement | null>(null)
+const width = ref(860)
 const compact = computed(() => width.value < 760)
 let ro: ResizeObserver | null = null
+
+// ---- the header's view labels: all of them while they fit, else only the chosen view's (always so under 760) ----
+const viewLabels = ref(true)
+let collapsedAt = 0
+function fitHeader(): void {
+  const h = head.value
+  if (!h || compact.value) return
+  const over = h.scrollWidth > h.clientWidth + 1 || (!!lead.value && lead.value.scrollWidth > lead.value.clientWidth + 1)
+  if (viewLabels.value && over) { viewLabels.value = false; collapsedAt = h.clientWidth }
+  else if (!viewLabels.value && h.clientWidth > collapsedAt + 24) { viewLabels.value = true; void nextTick(fitHeader) }
+}
+const showLabel = (v: ViewMode): boolean => ui.view === v || (viewLabels.value && !compact.value)
+
+// ---- the side panel, tabs Properties · Check · ABC. "Docked" (1100 px and more: full screen or a large monitor) it stands
+// beside the notes, open as remembered (open at first); below that it slides over the notes' end side, closed at first
+// and not remembered, so the notes keep their whole width and height. An empty score has it only for the ABC text
+// asked for by hand (to paste notes into). ----
+type PanelTab = 'props' | 'checks' | 'abc'
+const PANEL_KEY = 'remiqora.score.panel.wide'
+function readPanel(): boolean {
+  try { return localStorage.getItem(PANEL_KEY) !== '0' } catch { return true }
+}
+const docked = computed(() => width.value >= 1100)
+const dockPref = ref(readPanel())
+const overlayOpen = ref(false)
+/** The ABC text opened over an empty score: the panel stays while the typed notes become a score. */
+const abcHand = ref(false)
+const panelOpen = computed(() => (docked.value ? dockPref.value : overlayOpen.value))
+const panelShown = computed(() => panelOpen.value && (!ed.isEmpty.value || abcHand.value))
+const panelOver = computed(() => panelShown.value && !docked.value)
+const panelId = `se-panel-${Math.random().toString(36).slice(2, 8)}`
+// a view-only score (a take's) has no Properties tab: its controls edit
+const panelTabs = computed<PanelTab[]>(() => (ed.isEmpty.value ? ['abc'] : ed.readOnly ? ['checks', 'abc'] : ['props', 'checks', 'abc']))
+const panelTab = ref<PanelTab>('props')
+const curTab = computed<PanelTab>(() => (panelTabs.value.includes(panelTab.value) ? panelTab.value : panelTabs.value[0]))
+/** The song's values and the selection's are in the panel: the tool row and the grid leave them out. */
+const propsShown = computed(() => panelShown.value && curTab.value === 'props')
+/** The status row has no room for the position readout: a narrow editor, or the work column beside the panel. */
+const statusTight = computed(() => compact.value || width.value - (panelShown.value && docked.value ? 300 + 12 : 0) < 640)
+function setPanel(open: boolean): void {
+  if (open && ed.isEmpty.value) abcHand.value = true
+  if (!open) abcHand.value = false
+  if (docked.value) {
+    dockPref.value = open
+    try { localStorage.setItem(PANEL_KEY, open ? '1' : '0') } catch { /* private window */ }
+  } else overlayOpen.value = open
+}
+const togglePanel = (): void => setPanel(!panelShown.value)
+const panel = ref<InstanceType<typeof PropertiesPanel> | null>(null)
+const panelBtn = ref<HTMLButtonElement | null>(null)
+/** The panel over the notes closed from inside it (its × or Escape): the focus goes to the button that opens it. */
+function closeOver(): void {
+  setPanel(false)
+  void nextTick(() => panelBtn.value?.focus())
+}
+function openPanel(tab: PanelTab): void {
+  panelTab.value = tab
+  setPanel(true)
+}
+// a narrower window closes the panel over the notes; a wider one shows it docked as remembered
+watch(docked, () => { overlayOpen.value = false })
+watch(() => ed.isEmpty.value, (empty) => { if (empty) abcHand.value = false })
+
+// ---- the status row's check in short: it opens the panel on the check (or, with no notes, on the ABC text) ----
+const checksTitle = useChecksTitle()
+const notesEngine = useNotesEngine()
+const engineChecks = useEngineChecks(ed, notesEngine)
+const warnCount = computed(() => engineChecks.value.filter((c) => c.level === 'warn').length)
+const remarkText = computed(() => engineChecks.value.filter((c) => c.level === 'warn').map((c) => checkText(c, ed.score.value.key, t, notesEngine.value).title).join(', '))
+const statusTab = computed<PanelTab>(() => (ed.isEmpty.value ? 'abc' : 'checks'))
+const statusOpen = computed(() => panelShown.value && curTab.value === statusTab.value)
+function onStatusLink(): void {
+  if (statusOpen.value) setPanel(false)
+  else openPanel(statusTab.value)
+}
+/** "Show" in the panel over the notes: notes under the panel come out from under it. */
+function onShown(tick: number): void {
+  if (!panelOver.value || ui.view !== 'roll') return
+  const x = tick * ui.ppt
+  if (x > ui.scrollX + ui.areaW - 320) ui.scrollX = Math.max(0, x - ui.areaW * 0.25)
+}
+/** The notes help's "Show the check": the panel opens on it; asked before this view was up (from the form's card), it
+ *  is taken on mounting, once the width is known. */
+function takeShowChecks(on: boolean): void {
+  if (!on) return
+  ui.showChecks = false
+  if (!ed.isEmpty.value) openPanel('checks')
+}
+
+// ---- the view: the one last picked is remembered (useScoreEditor reads it). "By words" stays only with lyrics in the
+// form and a voice in the notes; else the piano roll opens instead (on opening, when notes come, after an import).
+// Such a switch is the editor's, not the user's pick, and is not remembered. ----
+let autoView = false
+watch(() => ui.view, (v) => {
+  if (autoView) { autoView = false; return }
+  try { localStorage.setItem(VIEW_KEY, v) } catch { /* private window */ }
+}, { flush: 'sync' })
+const hasWords = (): boolean => lyricsSections(ed.lyrics()).some((s) => s.lines > 0)
+/** Moves "By words" without words or voice to the piano roll; true when it did. */
+function fitView(): boolean {
+  if (ed.isEmpty.value || ui.view !== 'simple') return false
+  if (hasWords() && ed.score.value.voices.vocal.length) return false
+  autoView = true
+  ui.view = 'roll'
+  return true
+}
+watch(() => ed.isEmpty.value, (empty) => { if (!empty) fitView() })
+
 onMounted(() => {
   if (root.value) {
-    width.value = root.value.clientWidth || 600
-    ro = new ResizeObserver(() => { width.value = root.value?.clientWidth || width.value })
+    width.value = root.value.clientWidth || width.value
+    ro = new ResizeObserver(() => {
+      width.value = root.value?.clientWidth || width.value
+      fitHeader()
+    })
     ro.observe(root.value)
   }
+  void nextTick(fitHeader)
+  fitView()
+  watch(() => ui.showChecks, takeShowChecks, { immediate: true })
 })
+// what the header holds changes its width
+watch(() => [ui.view, ed.isEmpty.value, ui.fullscreen, compact.value], () => void nextTick(fitHeader))
+
+// ---- full screen: the same editor teleported over the window; the body does not scroll, Escape clears a selection
+// first and then leaves, the focus goes back where it was ----
+let lastFocus: HTMLElement | null = null
+watch(() => ui.fullscreen, (on) => {
+  if (on) {
+    lastFocus = document.activeElement as HTMLElement | null
+    document.body.style.overflow = 'hidden'
+    void nextTick(() => { if (grid.value) grid.value.focusGrid(); else fullBtn.value?.focus() })
+  } else {
+    document.body.style.overflow = ''
+    const back = lastFocus
+    lastFocus = null
+    void nextTick(() => back?.focus?.())
+  }
+})
+function onRootKey(e: KeyboardEvent): void {
+  if (ui.fullscreen && e.key === 'Escape' && !e.defaultPrevented) {
+    if (ed.selection.value.size) ed.clearSelection()
+    else ui.fullscreen = false
+    e.preventDefault()
+    return
+  }
+  ed.onKey(e)
+}
+
 onBeforeUnmount(() => {
   ro?.disconnect()
-  mainRo?.disconnect()
+  if (ui.fullscreen) document.body.style.overflow = ''
   // an editor of the store outlives this view: only what plays stops
   if (own) ed.dispose()
   else { ed.stop(); ui.fullscreen = false }
 })
-
-// ---- the workspace's grid fills the room left: the Vocal lane takes what the other rows do not ----
-const main = ref<HTMLDivElement | null>(null)
-const vocalH = ref(360)
-let mainRo: ResizeObserver | null = null
-function fit(): void {
-  const el = main.value
-  if (!el) return
-  // the grid's other rows: sections, bars, chords (80), the instrument (110 + 6), the scroll bar (14), borders
-  vocalH.value = Math.max(140, el.clientHeight - (80 + 116 + 14 + 4))
-}
-watch(main, (el) => {
-  mainRo?.disconnect()
-  mainRo = null
-  if (el) { mainRo = new ResizeObserver(fit); mainRo.observe(el); fit() }
-})
-
-// ---- the workspace's bottom drawer: the checks and the ABC text, one summary line until opened ----
-const drawer = ref(false)
-const drawerId = `se-drawer-${Math.random().toString(36).slice(2, 8)}`
-const hasNotes = computed(() => ed.score.value.voices.vocal.length + ed.score.value.voices.ins.length > 0)
-const warnCount = computed(() => ed.checks.value.filter((c) => c.level === 'warn').length)
-const okCount = computed(() => ed.checks.value.filter((c) => c.level === 'ok').length)
-const remarkText = computed(() => ed.checks.value.filter((c) => c.level === 'warn').map((c) => checkText(c, ed.score.value.key, t).title).join(', '))
-// the notes help's "Show the check": the drawer opens (the panel shows its checks anyway); asked before this view
-// was up (from the form's card), it is taken on mounting
-watch(() => ui.showChecks, (on) => {
-  if (!on) return
-  ui.showChecks = false
-  if (wide.value) drawer.value = true
-}, { immediate: true })
 
 // ---- MIDI import ----
 const midi = shallowRef<{ info: MidiFileInfo; parts: MidiPart[]; name: string; track: { title: string; bpm: number } | null } | null>(null)
@@ -178,7 +300,8 @@ function onMidiConfirm(pick: MidiPick): void {
   const oct = Math.abs(r.octaveShift) / 12
   say(t('score.midi.done', { notes: r.score.voices.vocal.length + r.score.voices.ins.length, bars: r.score.bars })
     + (oct ? ' ' + t(r.octaveShift > 0 ? 'score.midi.movedUp' : 'score.midi.movedDown', { n: oct }, oct) : '')
-    + (r.dropped ? ' ' + t('score.midi.dropped', { n: r.dropped }) : ''))
+    + (r.dropped ? ' ' + t('score.midi.dropped', { n: r.dropped }) : '')
+    + (fitView() ? ' ' + t('score.layout.rollOpened') : ''))
   sectionsOffer.value = !r.score.sections.length && lyricTags.value.length > 0
 }
 function markSections(): void {
@@ -189,21 +312,52 @@ function markSections(): void {
 watch(() => ed.score.value.sections.length, (n) => { if (n) sectionsOffer.value = false })
 
 // ---- paste ABC ----
-const abcPane = ref<InstanceType<typeof AbcTextPane> | null>(null)
 async function onPasteAbc(): Promise<void> {
-  say('')
   let text = ''
   try { text = await navigator.clipboard.readText() } catch { /* not allowed: fall back to the text pane */ }
+  takeAbcText(text)
+}
+/** ABC text from the clipboard or a file becomes the score; anything else opens the ABC text to paste into by hand. */
+function takeAbcText(text: string): void {
+  say('')
   if (!text.trim() || !/(^|\n)\s*(K:|X:|V:|\|)/.test(text)) {
-    say(t('score.import.pasteFallback'))
-    drawer.value = true
-    void nextTick(() => abcPane.value?.focus())
+    say(t('score.layout.pasteFallback'))
+    openPanel('abc')
+    void nextTick(() => panel.value?.focusAbc())
     return
   }
   if (!ed.isEmpty.value && !window.confirm(t('score.import.replaceConfirm'))) return
   const r = abcToScore(text)
   ed.replaceScore(r.score)
   ed.warnings.value = r.warnings
+  if (fitView()) say(t('score.layout.rollOpened'))
+}
+
+// ---- export: the notes as an ABC or a MIDI file ----
+function fileBase(): string {
+  const raw = props.title.trim() || ed.score.value.title?.trim() || 'notes'
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80) || 'notes'
+}
+function saveFile(data: BlobPart, type: string, name: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function exportAbc(): void {
+  ed.flushTyping()
+  if (ed.isEmpty.value) return
+  saveFile(ed.abc.value, 'text/vnd.abc;charset=utf-8', `${fileBase()}.abc`)
+}
+function exportMidi(): void {
+  ed.flushTyping()
+  if (ed.isEmpty.value) return
+  saveFile(scoreToMidiFile(ed.score.value), 'audio/midi', `${fileBase()}.mid`)
 }
 
 // a message about the last import goes when the score is cleared
@@ -221,135 +375,127 @@ function drawInRoll(): void {
 function onKeyNote(p: number): void {
   if (ui.pianoOpen && ui.recording) ed.typeNote(p)
 }
-const setAbc = (v: string): void => ed.setAbc(v)
-
-defineExpose({ importMidi: onMidiFile })
+defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
 </script>
 
 <template>
-  <!-- the workspace: Create's wide "Notes" -->
-  <div v-if="wide" ref="root" class="se-root flex h-full min-h-0 flex-col gap-2.5" @keydown="ed.onKey">
-    <div class="flex flex-wrap items-center gap-2">
-      <slot name="lead" />
-      <span class="flex-1"></span>
-      <slot name="tools" />
-      <ImportMenu :extracting="extracting" @from-song="emit('fromSong')" @midi-file="onMidiFile" @piano="openPiano" @paste-abc="onPasteAbc" />
-      <button type="button" class="se-btn icon" :disabled="!ed.canUndo.value" :title="`${t('score.toolbar.undo')} · Ctrl+Z`" :aria-label="t('score.toolbar.undo')" @click="ed.undo()"><ScoreIcon name="undo" /></button>
-      <button type="button" class="se-btn icon" :disabled="!ed.canRedo.value" :title="`${t('score.toolbar.redo')} · Ctrl+Shift+Z`" :aria-label="t('score.toolbar.redo')" @click="ed.redo()"><ScoreIcon name="redo" /></button>
-      <div class="se-seg" role="radiogroup" :aria-label="t('score.toolbar.view')">
-        <button v-for="v in VIEWS" :key="v" type="button" role="radio" :aria-checked="ui.view === v" :class="{ on: ui.view === v }" :disabled="ed.isEmpty.value && !ui.pianoOpen" @click="ui.view = v">{{ t(`score.toolbar.views.${v}`) }}</button>
-      </div>
-      <button type="button" class="se-btn icon" :title="`${t('score.toolbar.fullscreen')} · F`" :aria-label="t('score.toolbar.fullscreen')" @click="ui.fullscreen = true"><ScoreIcon name="max" /></button>
-    </div>
-    <slot name="banner" />
-    <div v-if="notice" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg p-2 text-xs" :class="noticeError ? 'bg-status-failed/10 text-status-failed' : 'bg-panel-2 text-text-dim'">
-      <p class="m-0 w-full" role="status">{{ notice }}</p>
-      <template v-if="sectionsOffer">
-        <span class="min-w-0 flex-1 truncate text-text-dim">{{ t('score.midi.noSections', { tags: lyricTags.slice(0, 4).join(', ') + (lyricTags.length > 4 ? '…' : '') }) }}</span>
-        <button type="button" class="se-btn h-7" @click="markSections">{{ t('score.midi.markSections') }}</button>
-      </template>
-    </div>
-
-    <div v-if="ui.fullscreen" class="grid flex-1 place-items-center rounded-lg border border-dashed border-border p-4 text-center text-xs text-text-dim">{{ t('score.full.openNote') }}</div>
-    <div v-else-if="ed.isEmpty.value && !ui.pianoOpen" class="min-h-0 flex-1 overflow-y-auto">
-      <EmptyState :extracting="extracting" :compact="compact" @from-song="emit('fromSong')" @midi-file="onMidiFile" @piano="openPiano" />
-    </div>
-    <template v-else>
-      <div class="flex flex-wrap items-center gap-2">
-        <SongChips />
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <SimpleControls v-if="ui.view === 'simple'" />
-        <ToolPalette v-else-if="ui.view === 'roll'" :compact="compact" />
-        <span class="flex-1"></span>
-        <TransportBar full />
-      </div>
-      <p v-if="plan === 'melody'" class="text-[11.5px] text-text-dim">{{ t('score.chords.planHint') }}</p>
-      <template v-if="ui.view === 'roll'">
-        <OverviewStrip v-if="hasNotes" />
-        <div ref="main" class="min-h-0 flex-1 overflow-hidden">
-          <ScoreGrid size="full" :vocal-height="vocalH" :compact="compact" @key-note="onKeyNote" />
+  <!-- left in the page while the editor is over the whole window -->
+  <div v-if="ui.fullscreen" v-bind="$attrs" class="grid place-items-center rounded-lg border border-dashed border-border p-4 text-center text-xs text-text-dim">{{ t('score.full.openNote') }}</div>
+  <Teleport to="body" :disabled="!ui.fullscreen">
+    <div
+      ref="root" v-bind="ui.fullscreen ? {} : $attrs" class="se-root flex min-h-0 flex-col gap-2.5"
+      :class="ui.fullscreen ? 'fixed inset-0 z-50 bg-bg p-4 text-text' : 'h-full'"
+      :role="ui.fullscreen ? 'dialog' : undefined" :aria-modal="ui.fullscreen ? 'true' : undefined" :aria-label="ui.fullscreen ? t('create.notes.cardTitle') : undefined"
+      @keydown="onRootKey"
+    >
+      <!-- row 1, the header: where am I -->
+      <div ref="head" class="flex min-h-8 shrink-0 items-center gap-2" :class="compact ? 'flex-wrap' : 'flex-nowrap'">
+        <div ref="lead" class="flex min-w-0 items-center gap-2"><slot name="lead" :fullscreen="ui.fullscreen" :compact="compact" :tight="compact || !viewLabels" /></div>
+        <div class="se-tray" role="radiogroup" :aria-label="t('score.toolbar.view')">
+          <button
+            v-for="v in VIEWS" :key="v.id" type="button" role="radio" :aria-checked="ui.view === v.id" :class="{ on: ui.view === v.id }"
+            :disabled="ed.isEmpty.value && !ui.pianoOpen" :title="t(`score.toolbar.views.${v.id}`)"
+            :aria-label="showLabel(v.id) ? undefined : t(`score.toolbar.views.${v.id}`)" @click="ui.view = v.id"
+          ><ScoreIcon :name="v.icon" /><span v-if="showLabel(v.id)">{{ t(`score.toolbar.views.${v.id}`) }}</span></button>
         </div>
-        <StatusBar :compact="compact" :toggles="false" />
-      </template>
-      <SimpleView v-else-if="ui.view === 'simple'" large @from-song="emit('fromSong')" @piano="openPiano" @draw="drawInRoll" />
-      <div v-else class="flex min-h-0 flex-1 flex-col"><SheetView :abc="abc" large /></div>
-      <PianoInput v-if="ui.pianoOpen" large />
-    </template>
-
-    <!-- the checks and the ABC text: a drawer at the bottom, one summary line; opened, it rises over the grid
-         rather than squeezing it -->
-    <div v-if="!ui.fullscreen" class="relative shrink-0 rounded-[10px] border border-border bg-panel-2">
-      <button type="button" class="flex h-9 w-full min-w-0 items-center gap-2 overflow-hidden px-3 text-start text-[12px] hover:bg-white/[0.03]" :aria-expanded="drawer" :aria-controls="drawerId" @click="drawer = !drawer">
-        <ScoreIcon :name="drawer ? 'down' : 'up'" class="h-3.5 w-3.5 shrink-0 text-text-dim" />
-        <template v-if="!ed.isEmpty.value">
-          <b class="shrink-0 font-semibold">{{ t('score.checks.title') }}</b>
-          <span v-if="warnCount" class="shrink-0 rounded-md bg-[#eab308]/15 px-1.5 text-[11px] font-semibold text-[#facc15]">! {{ warnCount }}</span>
-          <span v-if="okCount" class="shrink-0 rounded-md bg-[#22c55e]/15 px-1.5 text-[11px] font-semibold text-[#4ade80]">✓ {{ okCount }}</span>
-          <span class="min-w-0 truncate text-[11.5px] text-[#8a8a9c]">{{ remarkText || t('score.checks.allOk') }}</span>
-          <span class="se-sep mx-1"></span>
+        <span class="min-w-0 flex-1"></span>
+        <div v-if="!ed.readOnly" class="flex shrink-0 items-center gap-0.5">
+          <button type="button" class="se-q icon" :disabled="!ed.canUndo.value" :title="`${t('score.toolbar.undo')} · Ctrl+Z`" :aria-label="t('score.toolbar.undo')" @click="ed.undo()"><ScoreIcon name="undo" /></button>
+          <button type="button" class="se-q icon" :disabled="!ed.canRedo.value" :title="`${t('score.toolbar.redo')} · Ctrl+Shift+Z`" :aria-label="t('score.toolbar.redo')" @click="ed.redo()"><ScoreIcon name="redo" /></button>
+        </div>
+        <ImportMenu
+          v-if="!ed.readOnly" :extracting="extracting" :compact="compact || !viewLabels" :empty="ed.isEmpty.value" @from-song="emit('fromSong')" @midi-file="onMidiFile"
+          @piano="openPiano" @paste-abc="onPasteAbc" @export-abc="exportAbc" @export-midi="exportMidi"
+        />
+        <slot name="tools" />
+        <button
+          v-if="!ed.isEmpty.value || panelShown" ref="panelBtn" type="button" class="se-q icon" :aria-pressed="panelShown" :aria-controls="panelShown ? panelId : undefined"
+          :title="t('score.layout.panel')" :aria-label="t('score.layout.panel')" @click="togglePanel"
+        ><ScoreIcon name="panel" /></button>
+        <button
+          ref="fullBtn" type="button" class="se-q icon"
+          :title="ui.fullscreen ? `${t('score.full.close')} · Esc` : `${t('score.toolbar.fullscreen')} · F`"
+          :aria-label="ui.fullscreen ? t('score.full.close') : t('score.toolbar.fullscreen')" @click="ui.fullscreen = !ui.fullscreen"
+        ><ScoreIcon :name="ui.fullscreen ? 'min' : 'max'" /></button>
+      </div>
+      <slot name="banner" />
+      <div v-if="notice" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg p-2 text-xs" :class="noticeError ? 'bg-status-failed/10 text-status-failed' : 'bg-panel-2 text-text-dim'">
+        <p class="m-0 w-full" role="status">{{ notice }}</p>
+        <template v-if="sectionsOffer">
+          <span class="min-w-0 flex-1 truncate text-text-dim">{{ t('score.midi.noSections', { tags: lyricTags.slice(0, 4).join(', ') + (lyricTags.length > 4 ? '…' : '') }) }}</span>
+          <button type="button" class="se-btn h-7" @click="markSections">{{ t('score.midi.markSections') }}</button>
         </template>
-        <b class="shrink-0 font-semibold">{{ t('score.abc.title') }}</b>
-        <span v-if="ui.abcTyping" class="shrink-0 text-[11px] text-text-dim">{{ t('score.abc.reading') }}</span>
-        <span v-else-if="ed.warnings.value.length" class="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#facc15]"><ScoreIcon name="warn" class="h-3 w-3" />{{ t('score.abc.warnings', { n: ed.warnings.value.length }, ed.warnings.value.length) }}</span>
-        <span v-else-if="abc.trim()" class="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#4ade80]"><ScoreIcon name="check" class="h-3 w-3" />{{ t('score.abc.synced') }}</span>
-      </button>
-      <div
-        v-show="drawer" :id="drawerId" class="absolute inset-x-0 bottom-full z-20 mb-1.5 grid h-[min(340px,45vh)] gap-2.5 rounded-[10px] border border-border bg-panel p-2.5 shadow-2xl"
-        :class="ed.isEmpty.value ? 'grid-cols-1' : compact ? 'grid-cols-1 grid-rows-2' : 'grid-cols-2'"
-        @keydown.esc.stop="drawer = false"
-      >
-        <ChecksPanel v-if="!ed.isEmpty.value" class="min-h-0 overflow-y-auto" />
-        <AbcTextPane ref="abcPane" fill :model-value="abc" class="min-h-0" @update:model-value="setAbc" />
       </div>
-    </div>
 
-    <MidiTrackPicker v-if="midi" :parts="midi.parts" :file-name="midi.name" :replacing="!ed.isEmpty.value" :src="midi.info" :voice="ui.rangePreset" :track="midi.track" @confirm="onMidiConfirm" @cancel="midi = null" />
-    <FullscreenEditor v-if="ui.fullscreen" :title="title" :abc="abc" :extracting="extracting" @from-song="emit('fromSong')" @midi-file="onMidiFile" @paste-abc="onPasteAbc" />
-  </div>
+      <!-- the body: the work on the start side, the side panel on the end side (docked) or over the notes' end side -->
+      <div class="flex min-h-0 flex-1 gap-3">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
+          <!-- row 2, the tools: what am I doing -->
+          <div v-if="!ed.isEmpty.value || ui.pianoOpen" class="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <template v-if="ui.view === 'roll'"><template v-if="!ed.readOnly"><ToolPalette /><span class="se-vsep mx-1"></span></template><TransportBar /></template>
+            <SimpleControls v-else-if="ui.view === 'simple'" :compact="compact" />
+            <TransportBar v-else />
+            <span class="flex-1"></span>
+            <SongChips v-if="!propsShown" :compact="width < 900" />
+          </div>
+          <!-- the stage: the view, the piano, and the panel when it comes over them -->
+          <div class="relative flex min-h-0 flex-1 flex-col gap-2.5">
+            <div v-if="ed.isEmpty.value && !ui.pianoOpen" class="min-h-0 flex-1 overflow-y-auto">
+              <EmptyState :extracting="extracting" :compact="compact" :writable="writable" :writing="writing" :write-off="writeOff" @from-song="emit('fromSong')" @from-library="emit('fromLibrary')" @write="emit('write')" @midi-file="onMidiFile" @piano="openPiano" @paste-abc="onPasteAbc" @abc-text="takeAbcText" />
+            </div>
+            <template v-else>
+              <div v-if="ui.view === 'roll'" class="min-h-0 flex-1">
+                <ScoreGrid ref="grid" size="full" fill :compact="compact" :chords-off="plan === 'melody'" :selection-bar="!propsShown && !ed.readOnly"
+                  :sing-chords="singChords" :chords-locked="chordsLock === 'manual'"
+                  @key-note="onKeyNote" @update:sing-chords="emit('update:singChords', $event)" @plan-auto="emit('planAuto')"
+                />
+              </div>
+              <SimpleView v-else-if="ui.view === 'simple'" large @from-song="emit('fromSong')" @piano="openPiano" @draw="drawInRoll" />
+              <div v-else class="flex min-h-0 flex-1 flex-col"><SheetView :abc="abc" large /></div>
+              <PianoInput v-if="ui.pianoOpen" large />
+            </template>
+            <PropertiesPanel
+              v-if="panelOver" :id="panelId" ref="panel" :tab="curTab" @update:tab="panelTab = $event" :tabs="panelTabs" overlay
+              class="absolute inset-y-0 end-0 z-20 w-[min(300px,calc(100%-40px))]" @close="closeOver" @shown="onShown"
+            />
+          </div>
 
-  <!-- the panel: a column of a form -->
-  <div v-else ref="root" class="se-root flex flex-col gap-2.5" @keydown="ed.onKey">
-    <ScoreToolbar
-      :extracting="extracting" :disabled="ed.isEmpty.value && !ui.pianoOpen"
-      @from-song="emit('fromSong')" @midi-file="onMidiFile" @piano="openPiano" @paste-abc="onPasteAbc"
-    />
-    <div v-if="notice" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg p-2 text-xs" :class="noticeError ? 'bg-status-failed/10 text-status-failed' : 'bg-panel-2 text-text-dim'">
-      <p class="m-0 w-full" role="status">{{ notice }}</p>
-      <template v-if="sectionsOffer">
-        <span class="min-w-0 flex-1 truncate text-text-dim">{{ t('score.midi.noSections', { tags: lyricTags.slice(0, 4).join(', ') + (lyricTags.length > 4 ? '…' : '') }) }}</span>
-        <button type="button" class="se-btn h-7" @click="markSections">{{ t('score.midi.markSections') }}</button>
-      </template>
-    </div>
-
-    <template v-if="ui.fullscreen">
-      <p class="rounded-lg border border-dashed border-border p-4 text-center text-xs text-text-dim">{{ t('score.full.openNote') }}</p>
-    </template>
-    <EmptyState v-else-if="ed.isEmpty.value && !ui.pianoOpen" :extracting="extracting" :compact="compact" @from-song="emit('fromSong')" @midi-file="onMidiFile" @piano="openPiano" />
-    <template v-else>
-      <div class="flex flex-wrap items-center gap-2">
-        <SimpleControls v-if="ui.view === 'simple'" />
-        <ToolPalette v-else :compact="compact" />
-        <span class="flex-1"></span>
-        <TransportBar />
+          <!-- the status row: what about the result; the check in short opens it in the side panel -->
+          <StatusBar
+            class="shrink-0"
+            :roll="ui.view === 'roll' && !ed.isEmpty.value" :compact="statusTight" :empty="ed.isEmpty.value"
+            :hint="ui.view === 'simple' && ed.score.value.voices.vocal.length ? t('score.simple.hintShort') : ''"
+            :hint-title="ui.snapKey ? t('score.simple.hintKey') : t('score.simple.hintFree')"
+          >
+            <template #start>
+              <button
+                type="button" class="se-q !shrink min-w-0 max-w-full" :aria-expanded="statusOpen" :aria-controls="statusOpen ? panelId : undefined"
+                :title="!ed.isEmpty.value && remarkText ? remarkText : undefined" @click="onStatusLink"
+              >
+                <template v-if="!ed.isEmpty.value">
+                  <ScoreIcon name="shield" />
+                  <b class="shrink-0">{{ checksTitle }}</b>
+                  <span v-if="warnCount" class="se-count warn shrink-0">{{ t('score.checks.warnCount', { n: warnCount }, warnCount) }}</span>
+                  <span v-else class="se-count ok shrink-0">{{ t('score.checks.allOk') }}</span>
+                  <span v-if="warnCount && !compact" class="dim min-w-0 truncate text-[12px]">{{ remarkText }}</span>
+                </template>
+                <template v-else>
+                  <ScoreIcon name="abc" />
+                  <b class="shrink-0">{{ t('score.abc.title') }}</b>
+                  <span v-if="ui.abcTyping" class="dim min-w-0 truncate text-[12px]">{{ t('score.abc.reading') }}</span>
+                  <span v-else-if="ed.warnings.value.length" class="se-count warn shrink-0">{{ t('score.abc.warnings', { n: ed.warnings.value.length }, ed.warnings.value.length) }}</span>
+                </template>
+              </button>
+            </template>
+          </StatusBar>
+        </div>
+        <PropertiesPanel
+          v-if="panelShown && docked" :id="panelId" ref="panel" :tab="curTab" @update:tab="panelTab = $event" :tabs="panelTabs"
+          class="w-[300px] shrink-0" @shown="onShown"
+        />
       </div>
-      <p v-if="plan === 'melody'" class="text-[11.5px] text-text-dim">{{ t('score.chords.planHint') }}</p>
-      <template v-if="ui.view === 'roll'">
-        <ScoreGrid size="panel" :compact="compact" @key-note="onKeyNote" />
-        <StatusBar :compact="compact" />
-      </template>
-      <SimpleView v-else-if="ui.view === 'simple'" @from-song="emit('fromSong')" @piano="openPiano" @draw="drawInRoll" />
-      <SheetView v-else :abc="abc" />
-      <PianoInput v-if="ui.pianoOpen" />
-    </template>
 
-    <div v-if="!ed.isEmpty.value || abc.trim()" class="grid gap-2.5" :class="compact ? 'grid-cols-1' : 'grid-cols-[minmax(0,400px)_minmax(0,1fr)]'">
-      <ChecksPanel v-if="!ed.isEmpty.value" />
-      <AbcTextPane ref="abcPane" :model-value="abc" :default-open="!compact" @update:model-value="setAbc" />
+      <MidiTrackPicker v-if="midi" :parts="midi.parts" :file-name="midi.name" :replacing="!ed.isEmpty.value" :src="midi.info" :voice="ui.rangePreset" :track="midi.track" @confirm="onMidiConfirm" @cancel="midi = null" />
     </div>
-    <AbcTextPane v-else ref="abcPane" :model-value="abc" :default-open="false" @update:model-value="setAbc" />
-
-    <MidiTrackPicker v-if="midi" :parts="midi.parts" :file-name="midi.name" :replacing="!ed.isEmpty.value" :src="midi.info" :voice="ui.rangePreset" :track="midi.track" @confirm="onMidiConfirm" @cancel="midi = null" />
-    <FullscreenEditor v-if="ui.fullscreen" :title="title" :abc="abc" :extracting="extracting" @from-song="emit('fromSong')" @midi-file="onMidiFile" @paste-abc="onPasteAbc" />
-  </div>
+  </Teleport>
 </template>

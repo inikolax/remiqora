@@ -426,7 +426,7 @@ export default {
         {
           "label": "Bekerja dari sebuah lagu",
           "ace": "Cover, repaint satu bagian, tambah bagian, ekstrak bagian, lanjutkan",
-          "yue": "Lagu mengikuti melodi lagu lain: tab Melodi, dengan SheetSage2 atau berkas MIDI",
+          "yue": "Lagu mengikuti melodi lagu lain: Melodi, lalu Milik saya di formulir, dengan SheetSage2 atau berkas MIDI",
           "sa3": "Repaint satu rentang, lanjutkan, cover dalam gaya lain (audio ke audio); tanpa bagian di atas mix"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Di tab Lagu, deskripsikan musik dengan kata biasa (Dari deskripsi) atau berikan tag gaya dan lirik dengan penanda [Verse] / [Chorus] (Lirik dan gaya sendiri), atau centang Tanpa vokal. Di tab Dari sebuah lagu, lagu referensi dipakai untuk membuat cover, repaint satu bagian, mengekstrak atau menambah bagian, atau menyelesaikan komposisi. Durasi 10-300 dtk, dengan 1, 2, atau 4 varian per proses. Penyetelan punya Sederhana (langkah, durasi, tempo, mode, format) dan Manual (setiap parameter); LoRA yang sudah dilatih diaktifkan di sana, dengan kekuatan 0 sampai 1."
       },
       "yue": {
-        "text": "YuE2-3B menulis lagu utuh dengan vokal. Tab Lagu berisi lirik, gaya, durasi, dan kualitas. Tab Melodi mengatur rencana melodi: Tanpa rencana langsung ke audio, Ikuti melodi mempertahankan melodi yang diberikan dan mengarang iringan, Melodi dan akor menulis dulu rencana untuk keduanya. SheetSage2 (Dari sebuah lagu…) menuliskan melodi sebuah lagu sebagai partitur ABC, yang bisa Anda edit dan berikan kembali ke YuE2."
+        "text": "YuE2-3B menulis lagu utuh dengan vokal. Formulir berisi lirik, gaya, melodi, dan durasi; kualitas, seed, dan penyetelan halus ada di Setelan. Melodinya ditulis YuE2 atau milik Anda: not Anda digambar, diambil dari sebuah lagu atau berkas MIDI, atau ditulis YuE2 untuk Anda perbaiki. Setelan juga berisi rencana melodi: Tanpa rencana langsung ke audio, Ikuti melodi mengarang iringan untuk sebuah melodi, Melodi dan akor menulis dulu rencana untuk keduanya. SheetSage2 (Dari sebuah lagu…) menuliskan melodi sebuah lagu sebagai partitur ABC, yang bisa Anda edit dan berikan kembali ke YuE2."
       },
       "sa3": {
         "text": "Stable Audio 3 membuat musik instrumental dan efek suara dari deskripsi dalam hitungan detik: pilih Musik atau Suara, deskripsikan seperti pustaka sampel (genre, instrumen, suasana, tempo, atau sumber suara dan cara terjadinya), atur durasi dan jumlah varian. Tidak ada vokal. Engine yang sama melayani arranger AI dan Sampel di editor, tempat ia melakukan repaint, melanjutkan, dan membuat cover dengan mendengarkan audio di kedua sisi rentang. Bobot utamanya bersyarat (gated): setujui lisensi di Hugging Face, simpan token Anda, dan unduh model di Model dan pengaturan."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Kualitas (tab Lagu): Draf adalah model q4_0, Normal q8_0, Akhir bf16 dengan 32 langkah dekode dan kedekatan dengan gaya 1,2.",
-          "Durasi (tab Lagu): menit berubah menjadi Tidak lebih pendek dari dan Tidak lebih panjang dari; model membuat 25 token per detik suara.",
+          "Kualitas (Setelan): Draf adalah model q4_0, Normal q8_0, Akhir bf16 dengan 32 langkah dekode dan kedekatan dengan gaya 1,2.",
+          "Durasi: menit berubah menjadi Tidak lebih pendek dari dan Tidak lebih panjang dari; model membuat 25 token per detik suara.",
           "Nyanyian: Lebih stabil adalah Keberanian 0,85, Lebih berani 1,1.",
           "Pengulangan: Lebih sedikit adalah Penalti pengulangan 1,3 dengan Memori pengulangan 80.",
           "Partitur: Lebih hati-hati adalah Keberanian partitur 0,55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "Melodi tidak koheren",
-            "fix": "Jika rencana nonaktif, ia beralih ke Melodi dan akor (rencana yang sudah Anda pilih tetap), dan Partitur menjadi Lebih hati-hati (Keberanian partitur 0,55), jadi partitur ditulis lebih cermat. Atau ambil melodi dari sebuah lagu di tab Melodi: partitur yang diberikan menggantikan rencana, dan saat itu hanya pilihan rencana yang berpengaruh."
+            "fix": "Jika rencana nonaktif, ia beralih ke Melodi dan akor (rencana yang sudah Anda pilih tetap), dan Partitur menjadi Lebih hati-hati (Keberanian partitur 0,55), jadi partitur ditulis lebih cermat. Atau ambil melodi dari sebuah lagu (Melodi, lalu Milik saya): partitur yang diberikan menggantikan rencana, dan saat itu hanya pilihan rencana yang berpengaruh."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Rencana melodi",
-        "intro": "Rencana melodi menentukan apakah model menulis rencana musik sebelum audio, dan bagaimana ia memakai partitur ABC di tab Melodi.",
+        "intro": "Rencana melodi menentukan apakah model menulis rencana musik sebelum audio, dan bagaimana ia memakai not yang diberikan di formulir.",
         "melodyNote": "Berikan melodi di partitur ABC di bawah rencana: Dari sebuah lagu… (SheetSage2), berkas MIDI, atau piano. Tanpa partitur, model menulis rencana khusus melodinya sendiri.",
-        "precisionNote": "Presisi model (q8_0, q4_0, bf16) tidak ada hubungannya dengan rencana: Kualitas di tab Lagu yang mengaturnya. q4_0 menghemat memori video dengan sedikit penurunan kualitas, apa pun rencananya.",
+        "precisionNote": "Presisi model (q8_0, q4_0, bf16) tidak ada hubungannya dengan rencana: Kualitas di Setelan yang mengaturnya. q4_0 menghemat memori video dengan sedikit penurunan kualitas, apa pun rencananya.",
         "abcFooter": "Cara termudah adalah tidak menulis ABC dari nol, tetapi mengambilnya dari lagu dengan Dari sebuah lagu… (SheetSage2), lalu merapikan manual birama yang perlu."
       }
     },
@@ -1025,13 +1025,13 @@ export default {
       "hint": "Sekitar {n} menit: lirik yang lebih pendek dinyanyikan dan dimainkan terus sampai durasi itu, yang lebih panjang dipotong di sana.",
       "label": "Durasi",
       "minutes": "{n} mnt",
-      "ownHint": "Diatur manual di Penyetelan (Min / Max token)."
+      "ownHint": "Diatur manual di Setelan (Min / Max token)."
     },
     "lines": "Baris: {n}",
     "linesAbout": "Baris: {n}, sekitar {time}",
     "linesAboutHint": "Perkiraan dari lagu-lagu Anda sebelumnya: sekitar {s} dtk per baris. Untuk durasi Otomatis.",
     "manual": {
-      "abcGiven": "partitur dari tab Melodi",
+      "abcGiven": "not dari formulir",
       "changed": "{n} dari {total} diubah",
       "console": "Konsol: semua grup sekaligus",
       "consoleTitle": "Konsol YuE2",

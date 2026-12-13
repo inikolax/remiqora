@@ -64,4 +64,56 @@
 .se-cchip:hover{border-color:rgba(236,72,153,.6)}
 .se-cchip.open{background:rgba(236,72,153,.28);border-color:#ec4899;color:#fff}
 .se-cchip.empty{color:#6e6e80;background:transparent;border-style:dashed;border-color:#3a3a48;justify-content:center;font-weight:500}
+/* The two-row workspace (variant A with B's side panel). A border only where a value is typed or picked: actions are
+   quiet and get a background on hover; tools sit in one borderless tray, the chosen one filled. Heights 28 in the
+   rows, radii 6 / 8, text 12 / 13. */
+.se-q{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:6px;font-size:12.5px;color:var(--color-text-dim);white-space:nowrap;flex-shrink:0}
+.se-q:hover:not(:disabled){background:rgba(255,255,255,.06);color:var(--color-text)}
+.se-q:disabled{opacity:.4;cursor:default}
+.se-q.icon{width:28px;padding:0;justify-content:center}
+.se-q.on,.se-q[aria-pressed=true],.se-q[aria-checked=true]{background:rgba(168,85,247,.2);color:var(--color-accent)}
+.se-q svg{width:15px;height:15px;flex:none}
+.se-q b{font-weight:600;color:var(--color-text)}
+.se-q .chev{width:11px;height:11px;opacity:.65}
+.se-q .dim{color:#8a8a9c}
+.se-tray{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:var(--color-panel-2);flex-shrink:0}
+.se-tray>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:26px;min-width:28px;padding:0 7px;border-radius:6px;font-size:12.5px;color:var(--color-text-dim);white-space:nowrap}
+.se-tray>button:hover:not(:disabled){background:rgba(255,255,255,.06);color:var(--color-text)}
+.se-tray>button:disabled{opacity:.45;cursor:default}
+.se-tray>button.on,.se-tray>button[aria-pressed=true],.se-tray>button[aria-checked=true]{background:rgba(168,85,247,.24);color:var(--color-text);font-weight:600}
+.se-tray>button.on svg,.se-tray>button[aria-pressed=true] svg,.se-tray>button[aria-checked=true] svg{color:var(--color-accent)}
+.se-tray>button svg{width:15px;height:15px;flex:none}
+.se-play{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:99px;background:linear-gradient(135deg,var(--color-accent1-strong),var(--color-accent2-strong));color:#fff;flex:none}
+.se-play:hover:not(:disabled){filter:brightness(1.1)}
+.se-play:disabled{opacity:.4;cursor:default}
+.se-play svg{width:13px;height:13px}
+.se-vsep{width:1px;height:18px;background:var(--color-border);flex:none;margin:0 2px}
+.se-count{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.se-count.warn{background:rgba(234,179,8,.15);color:#facc15}
+.se-count.ok{background:rgba(34,197,94,.14);color:#4ade80}
+.se-list{padding:5px;min-width:190px}
+.se-list .it{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 9px;border-radius:6px;font-size:12.5px;text-align:start;color:var(--color-text)}
+.se-list .it:hover,.se-list .it:focus-visible{background:rgba(255,255,255,.06);outline:none}
+.se-list .it[aria-checked=true]{background:rgba(168,85,247,.2)}
+.se-list .it:disabled{opacity:.45;cursor:default}
+.se-list .it:disabled:hover{background:transparent}
+.se-list .it svg{width:14px;height:14px;flex:none;color:var(--color-text-dim)}
+.se-list .it .k{margin-inline-start:auto}
+.se-list .hr{height:1px;background:#33333f;margin:5px 4px}
+.se-list .cap{padding:4px 9px 3px;font-size:12px;color:#8a8a9c}
+/* the side panel: labelled rows, the value on the right */
+.se-pan-h{display:flex;align-items:center;gap:7px;margin:0 0 6px;font-size:13px;font-weight:600}
+.se-pan-h svg{width:15px;height:15px;color:var(--color-text-dim)}
+.se-row{display:flex;align-items:center;gap:8px;min-height:30px;font-size:12.5px}
+.se-row>.l{flex:1;min-width:0;color:var(--color-text-dim)}
+.se-step{display:inline-flex;align-items:center;height:26px;border-radius:6px;background:var(--color-panel-2);flex:none}
+.se-step>button{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;color:var(--color-text-dim)}
+.se-step>button:hover:not(:disabled){background:rgba(255,255,255,.06);color:var(--color-text)}
+.se-step>button:disabled{opacity:.4;cursor:default}
+.se-step>button svg{width:12px;height:12px}
+.se-step>b{min-width:34px;padding:0 2px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.se-step>input{width:44px;height:26px;background:transparent;text-align:center;font-weight:600;font-size:12.5px;color:var(--color-text);font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+.se-step>input::-webkit-outer-spin-button,.se-step>input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 @media (prefers-reduced-motion: reduce){.se-toggle .sw::after{transition:none}}
+/* the quick tooltip of the icon buttons (quickTip.ts) */
+.se-tip{position:fixed;z-index:90;display:none;max-width:300px;padding:4px 9px;border-radius:6px;border:1px solid #3a3a48;background:#0b0b10;color:#e4e4ec;font-size:11.5px;line-height:1.4;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.45)}

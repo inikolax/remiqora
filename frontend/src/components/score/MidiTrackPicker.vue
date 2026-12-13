@@ -5,6 +5,7 @@ import { defaultMidiParts, midiToScore, noteName } from '../../audio/score'
 import type { MidiLike, MidiPart } from '../../audio/score'
 import { pianoKey } from '../../audio/pianoSynth'
 import type { MidiPick } from './scoreUi'
+import { useNotesEngine } from './checksEngine'
 
 /**
  * Which parts of a MIDI file become the Vocal and the Instrument (YuE2 takes two voices; drums and the rest are left
@@ -24,6 +25,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ confirm: [pick: MidiPick]; cancel: [] }>()
 const { t } = useI18n()
+/** The two voices and the octave are said for the engine beside the notes (YuE2's octave is its own finding). */
+const notesEngine = useNotesEngine()
+const ace = computed(() => notesEngine.value === 'ace_music')
 
 const defaults = defaultMidiParts(props.parts)
 const vocal = ref<number | null>(defaults.vocal)
@@ -79,7 +83,7 @@ function onKey(e: KeyboardEvent): void {
       <div ref="dialog" class="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-2xl" role="dialog" aria-modal="true" :aria-label="t('score.midi.title')">
         <div class="border-b border-border px-4 py-3">
           <p class="text-sm font-semibold text-text">{{ t('score.midi.title') }}</p>
-          <p class="mt-0.5 truncate text-xs text-text-dim">{{ fileName }} · {{ t('score.midi.lead') }}</p>
+          <p class="mt-0.5 truncate text-xs text-text-dim">{{ fileName }} · {{ ace ? t('score.midi.leadAce') : t('score.midi.lead') }}</p>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-2">
           <table class="w-full text-[12.5px]">
@@ -117,7 +121,7 @@ function onKey(e: KeyboardEvent): void {
               <option value="male" class="bg-panel">{{ t('score.lane.voiceMale') }}</option>
               <option value="female" class="bg-panel">{{ t('score.lane.voiceFemale') }}</option>
             </select>
-            <label class="inline-flex items-center gap-1.5 text-text" :title="t('score.midi.fitOctaveHint')">
+            <label class="inline-flex items-center gap-1.5 text-text" :title="ace ? t('score.midi.fitOctaveHintAce') : t('score.midi.fitOctaveHint')">
               <input v-model="fitOctave" type="checkbox" class="rounded border-border" :disabled="vocal == null" />{{ t('score.midi.fitOctave') }}
             </label>
             <span v-if="fitOctave && vocal != null" class="rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold" :class="shift ? 'bg-accent1/15 text-accent' : 'bg-panel-2 text-text-dim'">{{ shiftText }}</span>

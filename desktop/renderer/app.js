@@ -144,6 +144,7 @@
           children: `<div class="precs" role="group" aria-label="${esc(t('pick.prec'))}"><span class="lbl">${esc(t('pick.prec'))}</span>${precisions}</div>` })}
         ${pickRow({ id: 'demucs', checked: sel.demucs, fixed: inst.demucs && 'installed', size: f.sizes.demucs, title: t('pick.demucs'), text: t('pick.demucs.text') })}
         ${pickRow({ id: 'stableAudio', checked: sel.stableAudio, fixed: inst.stableAudio && 'installed', size: f.sizes.stableAudio, title: t('pick.stableAudio'), text: t('pick.stableAudio.text'), children: sa3Block() })}
+        ${f.aceMusicOffered ? pickRow({ id: 'aceMusic', checked: sel.aceMusic, fixed: inst.aceMusic && 'installed', size: f.sizes.aceMusic, title: t('pick.aceMusic'), text: t('pick.aceMusic.text'), children: aceMusicBlock() }) : ''}
         ${pickRow({ id: 'assistant', checked: sel.assistant, fixed: inst.assistant && 'installed', size: f.sizes.assistant, title: t('pick.assistant'), text: t('pick.assistant.text') })}
         ${f.coverOffered ? pickRow({ id: 'cover', checked: sel.cover, fixed: inst.cover && 'installed', size: f.sizes.cover, title: t('pick.cover'), text: t('pick.cover.text') }) : ''}
         ${pickRow({ id: 'aceBase', checked: sel.aceBase, fixed: inst.aceBase && 'installed', size: f.sizes.aceBase, title: t('pick.aceBase'), text: t('pick.aceBase.text') })}
@@ -258,22 +259,60 @@
     return `<p class="warnline${small ? ' bad' : ''}">${esc(text)}</p>`;
   }
 
+  /**
+   * ACE Music's language models (INT4 for vLLM ticked with it, BF16 for the Transformers runtime, FP8), the video
+   * memory it wants (louder on a smaller card), and its licence with a link. On Apple silicon it runs on MLX with one
+   * language model, so nothing is picked there: a note on the memory it was measured with instead (it does not block).
+   */
+  function aceMusicBlock() {
+    const f = ctx.features;
+    const sel = f.selection;
+    const licence = `<p class="licline">${esc(t('pick.aceMusic.licence'))} <button type="button" class="btn link" data-open="acemusic-license">${esc(t('pick.aceMusic.licenceLink'))}</button>, <button type="button" class="btn link" data-open="acemusic">acemusic.ai</button></p>`;
+    if (f.aceMusicMlx) {
+      const mem = f.aceMusicMemoryGB || {};
+      const gb = (n) => (typeof n === 'number' ? new Intl.NumberFormat(locale).format(n) : '?');
+      return `<p class="warnline">${esc(t('pick.aceMusic.mlx', { lm: gb(mem.languageModel), audio: gb(mem.audio) }))}</p>
+      ${licence}`;
+    }
+    const lms = f.aceMusicLms.map((m) => {
+      const has = f.installed.aceMusicLms.includes(m);
+      return `<label class="prec${has ? ' fixed' : ''}"><input type="checkbox" data-amlm="${m}"${sel.aceMusicLms.includes(m) ? ' checked' : ''}${has || !sel.aceMusic ? ' disabled' : ''}>
+        <span><b>${esc(t('pick.aceMusic.lm.' + m))}</b> ${esc(has ? t('pick.installed') : fmtBytes(f.sizes.aceMusicLms[m]))}<br><span class="text">${esc(t('pick.aceMusic.lm.' + m + '.text'))}</span></span></label>`;
+    }).join('');
+    const gpu = checkResult && checkResult.items.find((i) => i.id === 'gpu');
+    const vram = gpu && gpu.vramMiB && ctx.platform === 'win32-x64' ? gpu.vramMiB : 0;
+    const small = vram > 0 && vram < f.aceMusicVramMiB;
+    const warn = small
+      ? t('pick.aceMusic.small', { have: Math.round(vram / 1024), need: f.aceMusicVramGB })
+      : t('pick.aceMusic.warn', { need: f.aceMusicVramGB });
+    return `<div class="precs" role="group" aria-label="${esc(t('pick.aceMusic.lm'))}"><span class="lbl">${esc(t('pick.aceMusic.lm'))}</span>${lms}</div>
+      <p class="warnline${small ? ' bad' : ''}">${esc(warn)}</p>
+      ${licence}`;
+  }
+
   /** A change of parts: save it, get the new plan and sizes, re-render keeping the focus on the same box. */
   async function onPick(ev) {
     const el = ev.target;
     // the token field changes too; only the boxes are picks
-    if (!(el instanceof HTMLInputElement) || !(el.dataset.pick || el.dataset.prec || el.dataset.sa3)) return;
-    const sel = { ...ctx.features.selection, yue2Precisions: [...ctx.features.selection.yue2Precisions], sa3Models: [...ctx.features.selection.sa3Models] };
+    if (!(el instanceof HTMLInputElement) || !(el.dataset.pick || el.dataset.prec || el.dataset.sa3 || el.dataset.amlm)) return;
+    const sel = { ...ctx.features.selection, yue2Precisions: [...ctx.features.selection.yue2Precisions], sa3Models: [...ctx.features.selection.sa3Models], aceMusicLms: [...(ctx.features.selection.aceMusicLms || [])] };
     if (el.dataset.pick) sel[el.dataset.pick] = el.checked;
     // Stable Audio 3 ticked: its usual checkpoints with it, unless some are there already
     if (el.dataset.pick === 'stableAudio' && el.checked && sel.sa3Models.length === 0) sel.sa3Models = [...ctx.features.sa3Defaults];
+    // ACE Music ticked: its INT4 language model with it
+    if (el.dataset.pick === 'aceMusic' && el.checked && sel.aceMusicLms.length === 0) sel.aceMusicLms = [...ctx.features.aceMusicDefaultLms];
+    if (el.dataset.amlm) {
+      sel.aceMusicLms = el.checked ? [...sel.aceMusicLms, el.dataset.amlm] : sel.aceMusicLms.filter((m) => m !== el.dataset.amlm);
+      // ACE Music needs one language model at least: unticking the last one keeps it
+      if (sel.aceMusicLms.length === 0) { el.checked = true; return; }
+    }
     if (el.dataset.prec) {
       sel.yue2Precisions = el.checked ? [...sel.yue2Precisions, el.dataset.prec] : sel.yue2Precisions.filter((p) => p !== el.dataset.prec);
       // YuE2 needs one precision at least: unticking the last one keeps it
       if (sel.yue2Precisions.length === 0) { el.checked = true; return; }
     }
     if (el.dataset.sa3) sel.sa3Models = el.checked ? [...sel.sa3Models, el.dataset.sa3] : sel.sa3Models.filter((m) => m !== el.dataset.sa3);
-    const focusId = el.dataset.pick ? `[data-pick="${el.dataset.pick}"]` : el.dataset.prec ? `[data-prec="${el.dataset.prec}"]` : `[data-sa3="${el.dataset.sa3}"]`;
+    const focusId = el.dataset.pick ? `[data-pick="${el.dataset.pick}"]` : el.dataset.prec ? `[data-prec="${el.dataset.prec}"]` : el.dataset.amlm ? `[data-amlm="${el.dataset.amlm}"]` : `[data-sa3="${el.dataset.sa3}"]`;
     await api.setFeatures(sel);
     ctx = await api.context();
     showCheckResult();
@@ -441,13 +480,14 @@
   }
 
   // ---------- 3. done, failure, start ----------
-  function showDone(complete) {
+  function showDone(complete, aceMusicNoVllm) {
     setSteps(3);
     render(`
       <h1>${esc(t('done.title'))}</h1>
       <p class="lead">${esc(t('done.lead'))}</p>
       <ul class="rows">${ctx.plan.map((c) => `<li>${icon(rows[c.id] && rows[c.id].status === 'skipped' ? 'wait' : 'ok')}<span class="name">${esc(t('comp.' + c.id))}</span><span class="state">${esc(rows[c.id] && rows[c.id].status === 'skipped' ? t('status.skipped') : t('status.done'))}</span></li>`).join('')}</ul>
       ${complete ? '' : `<p class="note">${esc(t('done.partial'))}</p>`}
+      ${aceMusicNoVllm ? `<p class="note">${esc(t('done.aceMusicNoVllm'))}</p>` : ''}
       <p class="note">${esc(t('done.note'))}</p>
       <div class="actions"><button type="button" class="btn primary" id="open">${esc(t('btn.open'))}</button><button type="button" class="btn quiet" id="data">${esc(t('btn.showdata'))}</button></div>`, t('done.title'));
     bind('#open', () => api.launch());
@@ -493,7 +533,7 @@
       if (ev.status === 'done') { r.done = r.total = 1; r.note = ''; }
       renderRow(ev.id);
       renderOverall();
-    } else if (ev.type === 'finished') showDone(ev.complete);
+    } else if (ev.type === 'finished') showDone(ev.complete, ev.aceMusicNoVllm);
     else if (ev.type === 'paused') {
       paused = true;
       const btn = $('#pause');

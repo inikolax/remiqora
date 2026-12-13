@@ -36,12 +36,9 @@ since implemented the same thing natively (`Yue2RunResult::plan_abc_text` in
 generically (`frontend/src/api/yue2.ts`, `abcFromResult()`), so the patch
 was retired.
 
-Current pinned commit: `39f9013`, License: Apache-2.0.
-
-`dev` is a moving branch upstream and gets rebased/force-pushed occasionally
-(this pin has already needed bumping once after the previous commit
-disappeared from its history) — if `setup_models.ps1` fails to check it out,
-bump the ref in that script to a current `dev` commit.
+Current pinned commit: `04a37f2` (the release tag `v0.9.6`), License: Apache-2.0.
+The desktop installer and `setup_models.sh` on macOS download the prebuilt
+`v0.9.6` release instead of building; bump both together.
 
 ## Regenerating a patch
 
@@ -51,3 +48,22 @@ regenerate the corresponding patch with:
 ```sh
 git diff <base-commit> HEAD -- . ':(exclude)web-ui' > external/patches/<name>.patch
 ```
+
+## ace-music.patch
+
+- Upstream: https://github.com/ACE-Music/ACE-Music-V1-Flash
+- Base: tag `v0.1.1` (commit `bcd16f8`); the desktop installer fetches that commit's source archive
+  (`desktop/manifest.json`, `aceMusic`) and applies this patch with its own patcher, as for ACE-Step.
+- Code license: Apache-2.0 (the weights have their own ACE Music v1 Flash Community License)
+- Fixes, four files:
+  - `acemusic/backend/pytorch/lm_transformers.py`: the portable Transformers language model (`--lm-backend
+    transformers`, the one Remiqora falls back to without vLLM) passed its cache as `cache=`; Transformers 5.20 (the
+    version in upstream's `uv.lock`) takes `past_key_values=` and silently ignores the unknown keyword, so every decode
+    step saw one token without context and the plan came out as noise ("CoT is not valid YAML" / "did not close the
+    plan", warm-up failed). With the fix the plan, the music tokens and the warm-up are correct.
+  - `acemusic/lm/contract.py`: music tokens the model leaks into a text stage are stripped before the plan's YAML is
+    read (the fix of upstream PR #35).
+  - `acemusic/lm/stages.py`, `acemusic/options.py`: a `lock_caption` option (upstream issue #38) that keeps the user's
+    caption as the plan's caption and conditions the DiT on it.
+- Regenerate it from a patched checkout with `git -C <checkout> diff > external/patches/ace-music.patch`;
+  `ACE_MUSIC_SRC=<checkout> npm test` in `desktop/` checks that it applies to the pinned commit.

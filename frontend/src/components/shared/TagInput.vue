@@ -12,6 +12,8 @@ const props = defineProps<{
   id?: string
   /** The field's name for assistive tech: the placeholder is gone once a tag exists. */
   ariaLabel?: string
+  /** Ids of the hints that describe the field (put on the text field as aria-describedby). */
+  describedby?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -24,6 +26,9 @@ const inputEl = ref<HTMLInputElement | null>(null)
 const cleared = ref<string[] | null>(null)
 /** Polite announcement of what happened to the tags (Backspace removes a tag without a visible cue). */
 const announcement = ref('')
+/** All the tags are "selected", like text in a field: the first thing typed or pasted replaces them, Backspace or
+ *  Delete clears them; anything else (leaving, a click, Escape, an arrow) keeps them. Set by focusReplace(). */
+const replacing = ref(false)
 
 const tags = computed(() => props.modelValue.split(',').map((t) => t.trim()).filter(Boolean))
 
@@ -32,8 +37,9 @@ function setTags(next: string[]): void {
   emit('update:modelValue', next.join(', '))
 }
 
-function addTags(raw: string[]): void {
-  const next = [...tags.value]
+/** `base`: the tags to add to (the parent's value comes back only on its next render, so a replace passes []). */
+function addTags(raw: string[], base: string[] = tags.value): void {
+  const next = [...base]
   const existing = new Set(next.map((t) => t.toLowerCase()))
   for (const item of raw) {
     const tag = item.trim()
@@ -41,8 +47,23 @@ function addTags(raw: string[]): void {
     next.push(tag)
     existing.add(tag.toLowerCase())
   }
-  if (next.length !== tags.value.length) setTags(next)
+  if (next.length !== tags.value.length || base !== tags.value) setTags(next)
 }
+
+/** The selected tags give way to what is typed: they go (Undo brings them back), the typed text stays. */
+function dropSelected(): void {
+  const was = tags.value
+  replacing.value = false
+  setTags([])
+  cleared.value = was
+}
+
+/** Focus with every tag selected, so typing replaces the old ones while they stay in sight until then. */
+function focusReplace(): void {
+  replacing.value = tags.value.length > 0
+  inputEl.value?.focus()
+}
+defineExpose({ focusReplace })
 
 function addTag(raw: string): void {
   draft.value = ''
@@ -54,6 +75,7 @@ function addTag(raw: string): void {
  *  A suggestion is picked on mousedown with the default prevented, so it never blurs the field first. */
 function onBlur(): void {
   focused.value = false
+  replacing.value = false
   if (draft.value.trim()) {
     const raw = draft.value.split(',')
     draft.value = ''
@@ -62,6 +84,7 @@ function onBlur(): void {
 }
 
 function removeTag(tag: string, refocus = false): void {
+  replacing.value = false
   setTags(tags.value.filter((t) => t !== tag))
   announcement.value = t('tagInput.removed', { tag })
   // the ✕ that had the focus is gone with its tag: keep the keyboard in the field
@@ -87,6 +110,7 @@ function undoClear(): void {
 
 /** A click anywhere on the box (not on a tag's ✕ or a button) puts the caret in the field, as a label would. */
 function onBoxClick(e: MouseEvent): void {
+  replacing.value = false
   if ((e.target as HTMLElement).closest('button, input')) return
   inputEl.value?.focus()
 }
@@ -96,9 +120,16 @@ function onBoxClick(e: MouseEvent): void {
 // uncommitted blob until the user manually types a comma/Enter afterwards.
 function onPaste(e: ClipboardEvent): void {
   const text = e.clipboardData?.getData('text') ?? ''
-  if (!text.includes(',')) return // single value - let it land in the draft as usual
+  if (!text.includes(',')) return // single value - let it land in the draft as usual (onInput drops the selected tags)
   e.preventDefault()
   draft.value = ''
+  if (replacing.value) {
+    const was = tags.value
+    replacing.value = false
+    addTags(text.split(','), [])
+    cleared.value = was
+    return
+  }
   addTags(text.split(','))
 }
 
@@ -110,12 +141,18 @@ const suggestions = computed(() => {
 })
 
 function onInput(): void {
+  if (replacing.value && draft.value) { dropSelected(); suggestionsOpen.value = true; highlighted.value = -1; return }
   cleared.value = null
   suggestionsOpen.value = true
   highlighted.value = -1
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  if (replacing.value) {
+    if ((e.key === 'Backspace' || e.key === 'Delete') && !draft.value) { e.preventDefault(); replacing.value = false; clearAll(); return }
+    // a key that moves or leaves keeps the tags (a typed character is caught by onInput, Shift is no choice)
+    if (['Escape', 'Tab', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) replacing.value = false
+  }
   if (e.key === 'ArrowDown' && suggestions.value.length) {
     e.preventDefault()
     suggestionsOpen.value = true
@@ -154,7 +191,7 @@ function selectSuggestion(s: string): void {
       class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-panel-2 p-2 focus-within:border-accent1/60 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent1"
       @click="onBoxClick"
     >
-      <span v-for="tag in tags" :key="tag" class="flex items-center gap-0.5 rounded-full bg-panel py-0.5 ps-2 pe-0.5 text-xs text-text">
+      <span v-for="tag in tags" :key="tag" class="flex items-center gap-0.5 rounded-full py-0.5 ps-2 pe-0.5 text-xs text-text" :class="replacing ? 'bg-accent1/30' : 'bg-panel'">
         {{ tag }}
         <!-- 24px target inside a 20px chip: the negative margin keeps the chip's height -->
         <button
@@ -170,6 +207,7 @@ function selectSuggestion(s: string): void {
         class="min-w-[8rem] flex-1 bg-transparent text-sm text-text placeholder:text-text-dim focus:outline-none"
         :placeholder="tags.length ? '' : placeholder"
         :aria-label="ariaLabel || (id ? undefined : placeholder)"
+        :aria-describedby="describedby || undefined"
         @input="onInput"
         @keydown="onKeydown"
         @paste="onPaste"

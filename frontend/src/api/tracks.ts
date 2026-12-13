@@ -15,6 +15,8 @@ export interface SavedTrack {
   filename: string
   audio_url: string
   abc_url: string | null
+  /** A YuE2 take that kept its semantic tokens: "Continue the song" can start from it. Missing on an older backend. */
+  can_continue?: boolean
   stems: Record<string, string> | null
   midi: Record<string, string> | null
   /** Marked with the star. */

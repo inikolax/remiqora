@@ -24,6 +24,7 @@ function resourcePaths(isPackaged) {
       backend: path.join(base, 'backend'),
       frontendDist: path.join(base, 'frontend', 'dist'),
       acePatch: path.join(base, 'patches', 'ace-step.patch'),
+      aceMusicPatch: path.join(base, 'patches', 'ace-music.patch'),
       sa3Server: path.join(base, 'sa3-server'),
       promptAssistant: path.join(base, 'prompt-assistant'),
     };
@@ -33,6 +34,7 @@ function resourcePaths(isPackaged) {
     backend: path.join(root, 'backend'),
     frontendDist: path.join(root, 'frontend', 'dist'),
     acePatch: path.join(root, 'external', 'patches', 'ace-step.patch'),
+    aceMusicPatch: path.join(root, 'external', 'patches', 'ace-music.patch'),
     sa3Server: path.join(root, 'external', 'sa3-server'),
     promptAssistant: path.join(root, 'external', 'prompt-assistant'),
   };
@@ -76,6 +78,9 @@ function layout(root, platform = PLATFORM, manifest = null) {
     promptAssistant: path.join(root, 'engines', 'PromptAssistant'),
     // the cover engine (stable-diffusion.cpp): bin/ with sd-server and its libraries, models/ with the weights
     sdcpp: path.join(root, 'engines', 'sdcpp'),
+    // ACE Music V1 Flash: bin/ (the acemusic service), src/ (its source and .venv), models/, and the service's own
+    // library/ and config/ (backend/app/config.py, ACE_MUSIC_DIR)
+    aceMusic: path.join(root, 'engines', 'ACEMusic'),
     backendVenv,
     backendPython: path.join(backendVenv, IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python'),
     data: path.join(root, 'data'),

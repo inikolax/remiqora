@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Noten",
       "draw": "Zeichnen",
-      "drawNote": "„Zeichnen“ öffnet rechts die Noten mit einem Gerüst aus dem Text: Teile aus den Tags [Verse], [Chorus], ein Platzhalter-Akkord pro Takt.",
       "emptyLead": "Ohne Noten schreibt YuE2 die Melodie selbst. Mit Noten singt es deine.",
-      "emptyTitle": "Noch keine Noten",
       "fromSong": "Aus einem Song",
       "fromSongDots": "Aus einem Song…",
       "hasScore": "das Formular hat eine Partitur",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Schnelle Songs und Instrumentals aus einer Beschreibung, Tags und Lyrics; mit einem Referenztitel auch ein Cover, ein neu gemalter Abschnitt, ein ergänzter oder extrahierter Part, eine Fortsetzung.",
         "sa3": "Instrumentals und Soundeffekte aus einer Beschreibung, schnell. Im KI-Arrangeur des Editors malt es neu, setzt fort und macht Covers, indem es auf das Audio rund um den Bereich hört.",
-        "yue": "Schreibt einen ganzen Song mit Gesang und kann ihn um eine vorgegebene Melodie aufbauen (der Tab „Melodie“ und der Arbeitsbereich „Noten“, mit SheetSage2). Es macht auch aus einem Titel ein MIDI."
+        "yue": "Schreibt einen ganzen Song mit Gesang und kann ihn um eine vorgegebene Melodie aufbauen (die Wahl „Melodie“ im Formular und der Arbeitsbereich „Noten“, mit SheetSage2). Es macht auch aus einem Titel ein MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Den Song beschreiben",
-          "text": "Gib im Tab „Song“ die Lyrics und den Stil ein, oder schreib die Idee in einem Satz in die Zeile über dem Formular, und der Assistent füllt die Felder aus. Wähle die Länge und die Zahl der Varianten."
+          "text": "Gib im Formular die Lyrics und den Stil ein, oder schreib die Idee in einem Satz in die Zeile über dem Formular, und der Assistent füllt die Felder aus. Wähle die Länge und die Zahl der Varianten."
         },
         {
           "title": "Die beste Variante wählen",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Mehr zu den Noten",
-        "text": "„Noten“ ist der Arbeitsbereich von YuE2: die Schaltfläche „Noten“ unter YuE2 in der Leiste von „Erstellen“. Er zeigt und bearbeitet die Melodie des Songs als Partitur; die Partitur kann aus einem fertigen Titel (Aus einem Song…, SheetSage2) oder einer MIDI-Datei stammen und geht in das YuE2-Formular im Tab „Melodie“.",
+        "text": "„Noten“ ist der Arbeitsbereich von YuE2: die Schaltfläche „Noten“ unter YuE2 in der Leiste von „Erstellen“. Er zeigt und bearbeitet die Melodie des Songs als Partitur; die Partitur kann aus einem fertigen Titel (Aus einem Song…, SheetSage2) oder einer MIDI-Datei stammen und geht direkt in das YuE2-Formular.",
         "title": "Noten"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "„Von Grund auf zeichnen“ öffnen",
       "musicianOff": "Römische Stufenzahlen ausblenden",
       "musicianOn": "Römische Stufenzahlen anzeigen",
-      "simple": "Einfache Ansicht öffnen",
+      "simple": "Ansicht „Nach Worten“ öffnen",
       "snapIsOn": "„In der Tonart“ ist an",
       "snapOn": "„In der Tonart“ einschalten"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Weniger Noten als Silben im Text",
             "means": "Viel weniger Noten als Silben: YuE2 erfindet den Rest dazu und kann von deinen Noten abweichen.",
-            "fix": "Ergänze Noten (in der einfachen Ansicht mit der Schaltfläche „ergänzen“) oder nimm „Aus einem Song…“."
+            "fix": "Ergänze Noten (in der Ansicht „Nach Worten“ mit der Schaltfläche „ergänzen“) oder nimm „Aus einem Song…“."
           },
           {
             "check": "Noten über oder unter der Stimme",
@@ -593,16 +591,16 @@ export default {
               "Zeige den Refrain: Klick auf den Teil „Refrain“ → „Ganzen Abschnitt zeigen“.",
               "Zieh mit „Auswählen“ einen Rahmen um die Refrainnoten in der Gesangsspur.",
               "Drück ↑: Jeder Druck ist ein Halbton nach oben. 3–5 Halbtöne sind deutlich zu hören; Shift + ↑ springt eine Oktave.",
-              "Oder in der einfachen Ansicht: die Schaltflächen „Zeile eine Tonstufe höher“ bei jeder Refrainzeile.",
+              "Oder in der Ansicht „Nach Worten“: die Schaltflächen „Zeile eine Tonstufe höher“ bei jeder Refrainzeile.",
               "Wirf einen Blick auf die Prüfung: Die Noten sollten den Stimmumfang nicht verlassen."
             ]
           },
           {
             "title": "Der Song folgt den Noten nicht",
             "steps": [
-              "Prüfe den Plan im Tab „Melodie“: Er sollte „Einer Melodie folgen“ oder „Melodie und Akkorde“ sein, nicht „Kein Plan“.",
+              "Prüfe die Wahl „Melodie“ im Formular: Sie sollte „Eigene“ sein, nicht „YuE2 schreibt sie“.",
               "Öffne die Prüfung. Häufige Ursachen sind „Weniger Noten als Silben“ und „Die Teile passen nicht zum Text“.",
-              "Eine Note pro Silbe: In der einfachen Ansicht sollte der Zähler jeder Zeile stimmen.",
+              "Eine Note pro Silbe: In der Ansicht „Nach Worten“ sollte der Zähler jeder Zeile stimmen.",
               "Eine Männerstimme singt eine Oktave unter den notierten Noten — vergleiche die Form der Melodie, nicht ihre Höhe.",
               "Mach 2–3 Varianten: Das Modell improvisiert noch ein wenig, und eine Variante liegt meist näher dran."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Die Worte passen nicht",
             "steps": [
-              "Öffne „Einfach“: Eine überfüllte Zeile zeigt „Noten fehlen“.",
+              "Öffne „Nach Worten“: Eine überfüllte Zeile zeigt „Noten fehlen“.",
               "Klick auf „ergänzen“ — die längsten Noten werden geteilt.",
               "Oder teile lange Noten selbst mit dem Werkzeug „Teilen“ (C).",
               "Ist die Zeile noch immer überfüllt, gib ihr mehr Platz: zieh den Rand des Teils oder nimm „Abschnitt danach hinzufügen“. Oder kürze die Textzeile."
@@ -633,7 +631,7 @@ export default {
               "Du hast ein MIDI — „MIDI importieren“: Wähle die Gesangsspur als Gesang, schalte „Oktave an die Stimme anpassen“ ein und gib das echte Tempo des Songs ein.",
               "Es ist schon eine YuE2-Variante — „Noten öffnen“ bei der Variante, dann „Ins Formular“.",
               "Nach dem Import: „Teile nach dem Text markieren“, dann die Prüfung.",
-              "Deine Worte fallen wahrscheinlich anders als im Original — passe sie in der einfachen Ansicht an."
+              "Deine Worte fallen wahrscheinlich anders als im Original — passe sie in der Ansicht „Nach Worten“ an."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano Roll</b> — die Hauptansicht, in der du zeichnest und bearbeitest.",
           "<b>Notenblatt</b> — dieselben Noten wie im Notenbuch, für alle, die Noten lesen: zum Ansehen und Anhören.",
-          "<b>Einfach</b> — die Melodie als Punkte über dem Text; siehe „Einfache Ansicht“."
+          "<b>Nach Worten</b> — die Melodie als Punkte über dem Text; siehe „Nach Worten“."
         ],
         "viewsTitle": "Drei Ansichten"
       },
       "simple": {
         "p": [
-          "„Einfach“ ist die Ansicht für alle, denen die Piano Roll schwerfällt. Jede Textzeile ist eine Karte: Punkte stehen über den Silben, und die Linie dazwischen zeigt, wohin die Melodie geht — nach oben oder unten.",
+          "„Nach Worten“ ist die Ansicht für alle, denen die Piano Roll schwerfällt. Jede Textzeile ist eine Karte: Punkte stehen über den Silben, und die Linie dazwischen zeigt, wohin die Melodie geht — nach oben oder unten.",
           "<b>Zieh einen Punkt nach oben oder unten</b> (oder wähle ihn und drück ↑ ↓), um die Note zu erhöhen oder zu senken. Mit „In der Tonart“ springt der Punkt nur über die Töne der Tonart, nie daneben. Ein Klick auf eine Silbe spielt ihre Note ab.",
           "Der <b>Zähler</b> „5 Silb. · 5 Noten“ zeigt, ob es genug Noten für die Worte gibt. Am besten ist eine Note pro Silbe.",
           "<b>„+1 als Melisma gesungen“</b> — mehr Noten als Silben: Die überzähligen werden gedehnt auf einer Silbe gesungen („jeah-ea-eah“). Das ist in Ordnung und oft schön.",
           "<b>„Noten fehlen — ergänzen“</b> — mehr Silben als Noten. Die Schaltfläche „ergänzen“ teilt die längsten Noten der Zeile, sodass jede Silbe ihre eigene bekommt.",
           "Der Rhythmus, also die Notenlängen, wird hier nicht geändert — dafür nimm die Piano Roll. Die Schaltflächen an einer Zeile spielen sie ab und verschieben die ganze Zeile nach oben oder unten."
         ],
-        "title": "Einfache Ansicht: die Melodie über den Worten",
-        "toc": "Einfache Ansicht"
+        "title": "Nach Worten: die Melodie über den Worten",
+        "toc": "Nach Worten"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Weitere Wege",
         "intro": "Noch keine Noten? Alle drei Wege stehen auf dem leeren Noten-Bildschirm.",
-        "sparse": "YuE2 singt eine Note pro Silbe. Hat eine MIDI-Transkription weit weniger Noten, als der Text Silben hat (automatische Transkriptionen haben das oft), muss das Modell den Rest erfinden, und der Song folgt den Noten nicht mehr. Die Prüfung warnt davor. Ergänze die Melodie in der Piano Roll oder der einfachen Ansicht — oder nimm die Noten „Aus einem Song…“.",
+        "sparse": "YuE2 singt eine Note pro Silbe. Hat eine MIDI-Transkription weit weniger Noten, als der Text Silben hat (automatische Transkriptionen haben das oft), muss das Modell den Rest erfinden, und der Song folgt den Noten nicht mehr. Die Prüfung warnt davor. Ergänze die Melodie in der Piano Roll oder in der Ansicht „Nach Worten“ — oder nimm die Noten „Aus einem Song…“.",
         "sparseTitle": "Warum ein „dünnes“ MIDI schwache Ergebnisse liefert",
         "title": "Drei Schnellstarts",
         "toc": "Drei Schnellstarts",
@@ -830,7 +828,7 @@ export default {
             "when": "Wenn du Akkorde gewählt hast und genau diese Harmonie willst."
           }
         ],
-        "plansIntro": "Der Plan wird im Formular im Tab „Melodie“ gewählt. Er sagt YuE2, was es mit deinen Noten tun soll.",
+        "plansIntro": "Der Plan wird im Formular unter „Einstellungen“ gewählt; mit eigenen Noten ist er immer an. Er sagt YuE2, was es mit deinen Noten tun soll.",
         "plansTitle": "Die drei Melodiepläne",
         "title": "Was Noten sind und wozu YuE2 sie braucht",
         "toc": "Wozu Noten"

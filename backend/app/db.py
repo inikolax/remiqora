@@ -20,6 +20,8 @@ from .config import DATA_DIR
 
 DB_PATH = DATA_DIR / "aicollector.db"
 FILES_DIR = DATA_DIR / "files"
+# SheetSage2 transcriptions of tracks without notes, kept for their next ACE Music cover (gen_queue): track_<id>.abc
+SCORES_DIR = DATA_DIR / "scores"
 
 _db: Optional[sqlite3.Connection] = None
 # One connection serves every thread (FastAPI runs sync routes and asyncio.to_thread work in a pool), and a
@@ -95,6 +97,11 @@ def get_db() -> sqlite3.Connection:
         if "cover_caption" not in cols:
             # JSON of the text caption (artist, title, year) drawn over the cover by the browser; NULL: none.
             _db.execute("ALTER TABLE tracks ADD COLUMN cover_caption TEXT")
+            _db.commit()
+        if "semantic_path" not in cols:
+            # A YuE2 take's semantic tokens (<audio stem>.semantic.json next to its audio, a JSON array of codec
+            # indices, 25 a second): what "Continue the song" forces as the start of a continuation. NULL: none kept.
+            _db.execute("ALTER TABLE tracks ADD COLUMN semantic_path TEXT")
             _db.commit()
         _db.execute(
             """
@@ -199,11 +206,12 @@ def insert_track(
     params: dict[str, Any],
     audio_path: Path,
     abc_path: Optional[Path],
+    semantic_path: Optional[Path] = None,
 ) -> int:
     db = get_db()
     cur = db.execute(
-        "INSERT INTO tracks (model, created_at, title, lyrics, seed, duration_ms, wall_ms, params_json, audio_path, abc_path)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tracks (model, created_at, title, lyrics, seed, duration_ms, wall_ms, params_json, audio_path, abc_path,"
+        " semantic_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             model,
             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -215,6 +223,7 @@ def insert_track(
             json.dumps(params, ensure_ascii=False),
             str(audio_path),
             str(abc_path) if abc_path else None,
+            str(semantic_path) if semantic_path else None,
         ),
     )
     db.commit()
@@ -519,13 +528,13 @@ def _remove_path(path: Path, is_dir: bool) -> bool:
 
 
 def _remove_track_files(row: sqlite3.Row) -> list[tuple[Path, bool]]:
-    """Deletes a track's audio, ABC plan, stems, midi and cover from disk (not the row). Blocking; called without
+    """Deletes a track's audio, ABC plan, semantic tokens, stems, midi and cover from disk (not the row). Blocking; called without
     the DB lock. Returns what could not be removed, as (path, is_dir)."""
     track_id = row["id"]
     covers = FILES_DIR / "covers"
     targets: list[tuple[Path, bool]] = []
     for p in (row["cover_path"], covers / f"{track_id}.png", covers / f"{track_id}.thumb.jpg", covers / f"{track_id}_captioned.jpg",
-              row["audio_path"], row["abc_path"]):
+              row["audio_path"], row["abc_path"], row["semantic_path"], SCORES_DIR / f"track_{track_id}.abc"):
         if p:
             targets.append((Path(p), False))
     if row["stems_json"]:
@@ -539,8 +548,43 @@ def _remove_files_of(rows: list[sqlite3.Row]) -> None:
     """After the rows are committed away: their files go; what cannot be removed now is kept in pending_deletions
     and retried at the next start (retry_pending_deletions)."""
     failed = [f for row in rows for f in _remove_track_files(row)]
+    failed += _remove_ace_music_sessions(rows)
     if failed:
         _add_pending_deletions(failed)
+
+
+@_locked
+def _sessions_still_named(session_ids: set[str]) -> set[str]:
+    """Which of these ACE Music session ids a track still names (one in the trash too: it can be restored)."""
+    from . import ace_music_sessions
+
+    named: set[str] = set()
+    for sid in session_ids:
+        rows = get_db().execute("SELECT params_json FROM tracks WHERE model = 'ace_music' AND params_json LIKE ?",
+                                (f"%{sid}%",)).fetchall()
+        if any(ace_music_sessions.session_id_of(r["params_json"]) == sid for r in rows):
+            named.add(sid)
+    return named
+
+
+def _remove_ace_music_sessions(rows: list[sqlite3.Row]) -> list[tuple[Path, bool]]:
+    """The ACE Music service's own folder of each purged take (library/versions/<session_id>, kept for Retake), once
+    no other track names it. Removed now when no service runs on that library, else left to the next start
+    (returned as not removed, so they wait in pending_deletions). Never anything but a session folder there; see
+    app/ace_music_sessions.py."""
+    from . import ace_music_sessions
+
+    ids = {sid for row in rows if row["model"] == "ace_music" and (sid := ace_music_sessions.session_id_of(row["params_json"]))}
+    if not ids:
+        return []
+    ids -= _sessions_still_named(ids)
+    targets = [p for sid in sorted(ids) if (p := ace_music_sessions.session_dir(sid)) is not None
+               and ace_music_sessions.is_session_dir(p)]
+    if not targets:
+        return []
+    if ace_music_sessions.library_in_use():
+        return [(p, True) for p in targets]
+    return [(p, True) for p in targets if not _remove_path(p, True)]
 
 
 @_locked
@@ -568,10 +612,25 @@ def _drop_pending_deletions(paths: list[str]) -> None:
 
 def retry_pending_deletions() -> tuple[int, int]:
     """Startup: tries again to remove the files earlier deletions could not. Returns (removed, still left)."""
+    from . import ace_music_sessions
+
     done: list[str] = []
     left = 0
+    in_use: Optional[bool] = None
     for row in list_pending_deletions():
-        if _remove_path(Path(row["path"]), bool(row["is_dir"])):
+        path = Path(row["path"])
+        if ace_music_sessions.is_session_dir(path):
+            # an ACE Music session folder: only while no service runs on the library, and only when no track names
+            # it (one could not normally have come back since, but this is checked again rather than assumed)
+            if in_use is None:
+                in_use = ace_music_sessions.library_in_use()
+            if in_use:
+                left += 1
+                continue
+            if _sessions_still_named({path.name}):
+                done.append(row["path"])
+                continue
+        if _remove_path(path, bool(row["is_dir"])):
             done.append(row["path"])
         else:
             left += 1

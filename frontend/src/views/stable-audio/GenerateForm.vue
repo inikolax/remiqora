@@ -28,16 +28,23 @@ import SimpleChoices from '../../components/shared/params/SimpleChoices.vue'
 import type { SimpleChoice } from '../../components/shared/params/SimpleChoices.vue'
 import ParamConsole from '../../components/shared/params/ParamConsole.vue'
 import PresetMenu from '../../components/shared/PresetMenu.vue'
+import PopMenu from '../../components/shared/PopMenu.vue'
+import EngineStartNotice from '../../components/shared/EngineStartNotice.vue'
 import { useEngineStart } from '../../composables/useEngineStart'
 import { changedParts, resetRow, rowChanged } from '../../components/shared/params/types'
 import type { ParamGroupSpec } from '../../components/shared/params/types'
-import PulseIcon from '../../components/shared/icons/PulseIcon.vue'
-import CoverIcon from '../../components/shared/icons/CoverIcon.vue'
 import SlidersIcon from '../../components/shared/icons/SlidersIcon.vue'
-import ClockIcon from '../../components/shared/icons/ClockIcon.vue'
+import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
+import GearIcon from '../../components/shared/icons/GearIcon.vue'
+import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
+import PlusIcon from '../../components/shared/icons/PlusIcon.vue'
 import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
 import CheckIcon from '../../components/shared/icons/CheckIcon.vue'
 import UndoIcon from '../../components/shared/icons/UndoIcon.vue'
+import FormModeToggle from '../../components/shared/FormModeToggle.vue'
+import QualityRow from '../../components/shared/QualityRow.vue'
+import LengthRow from '../../components/shared/LengthRow.vue'
+import { useFormMode } from '../../composables/useFormMode'
 import { withLength } from '../../utils/sa3Length'
 import { defaultTitle } from '../../utils/songTitle'
 
@@ -45,7 +52,7 @@ const store = useStableAudioStore()
 const features = useFeaturesStore()
 const engines = useEnginesStore()
 const orchestrator = useOrchestratorStore()
-const { t, tm } = useI18n()
+const { t, tm, locale } = useI18n()
 
 const kind = ref<Sa3Kind>('music')
 const model = ref<Sa3ModelId>('medium')
@@ -545,17 +552,20 @@ function deletePreset(name: string) {
   if (selectedPresetName.value === name) selectedPresetName.value = ''
 }
 
-// A failed check knows its tab and its field: the form switches to it, focuses it and points aria-describedby at the message.
+// A failed check knows where its field lives and which one it is: the form brings that place into view (the
+// description, the reference pill's panel or Settings), focuses the field and points aria-describedby at the message.
 const errField = ref('')
 const FORM_ERROR_ID = 'sa3-form-error'
 const invalid = (id: string): boolean => !!formError.value && errField.value === id
 const describedBy = (id: string): string | undefined => (invalid(id) ? FORM_ERROR_ID : undefined)
-async function fail(message: string, tab: (typeof FORM_TABS)[number], selector: string, id = '') {
+async function fail(message: string, area: FormArea, selector: string, id = '') {
   formError.value = message
   errField.value = id
-  formTab.value = tab
-  if (tab === 'tuning') tuningMode.value = 'manual'
-  await nextTick() // the tab's panel is hidden until now
+  showArea(area)
+  if (area === 'tuning') tuningMode.value = 'manual'
+  // twice: a pill's panel moves the focus to its chosen option on the tick it opens, the field must come after that
+  await nextTick()
+  await nextTick()
   document.querySelector<HTMLElement>(selector)?.focus()
 }
 // the message goes away once the user edits what it was about
@@ -574,7 +584,7 @@ async function submit() {
   const perVariantTexts = perVariant.value && count.value > 1 ? variantPrompts.value.slice(0, count.value).map((s) => s.trim()) : null
   if (perVariantTexts ? perVariantTexts.some((s) => !s) : !text) {
     const id = perVariantTexts ? `sa3-variant-${perVariantTexts.findIndex((s) => !s) + 1}` : 'sa3-prompt'
-    await fail(t(perVariantTexts ? 'sa3Gen.needPrompts' : 'sa3Gen.needPrompt'), 'sound', `#${id}`, id)
+    await fail(t(perVariantTexts ? 'sa3Gen.needPrompts' : 'sa3Gen.needPrompt'), 'prompt', `#${id}`, id)
     return
   }
   if (useRef.value) {
@@ -642,16 +652,116 @@ function applyExample(text: string) {
   prompt.value = text
   helpOpen.value = false
 }
-// ---- The form's tabs: the description first, a reference track, the tuning; a dot marks a tab that is in use ----
-const FORM_TABS = ['sound', 'ref', 'tuning'] as const
-const TAB_ICONS = { sound: PulseIcon, ref: CoverIcon, tuning: SlidersIcon } as const
-const formTab = ref<(typeof FORM_TABS)[number]>('sound')
-const tabChanged = computed<Record<(typeof FORM_TABS)[number], boolean>>(() => ({ sound: false, ref: useRef.value, tuning: manualChanged.value > 0 }))
+// ---- One skeleton with the other engines' forms: the description takes the height, a row of pills under it (the
+// reference track, the length, the model), and "Settings", a panel that drops from the header over the description
+// (the seed, the cover, the tuning). A field's area says where it lives. ----
+type FormArea = 'prompt' | 'ref' | 'tuning'
+const PILL = 'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 text-xs transition-colors hover:border-text-dim/60 focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-40'
+const refMenu = ref(false)
+const modelMenu = ref(false)
+const moreOpen = ref(false)
+const moreBtn = ref<HTMLButtonElement | null>(null)
+const morePanel = ref<HTMLElement | null>(null)
+function toggleMore(): void {
+  moreOpen.value = !moreOpen.value
+  if (moreOpen.value) void nextTick(() => morePanel.value?.focus({ preventScroll: true }))
+}
+function closeMore(): void {
+  moreOpen.value = false
+  moreBtn.value?.focus({ preventScroll: true })
+}
+/** Brings a field's area into view: the description with nothing over it, the reference pill's panel, or Settings
+ *  (the last two are the detailed form's). */
+function showArea(area: FormArea): void {
+  if (area !== 'prompt') toDetailed()
+  modelMenu.value = false
+  refMenu.value = area === 'ref'
+  moreOpen.value = area === 'tuning'
+}
+/** From the length row's note to the reference pill's panel (the detailed form's: shown first, then opened). */
+function openRefMenu(): void {
+  toDetailed()
+  void nextTick(() => { refMenu.value = true })
+}
+/** Something in Settings is not the usual: a dot on the button, so the closed panel hides no surprise. */
+const moreChanged = computed(() => manualChanged.value > 0 || seed.value !== -1)
+/** Stopped: Create starts the engine, and one dim line under it says what that costs. */
+const engineStatus = computed(() => orchestrator.statuses.stable_audio?.status ?? 'stopped')
+/** The Stable Audio 3 checkpoints downloaded here; the rest are on the Models page. */
+const modelCount = computed(() => features.features.stable_audio_models.length)
+/** "What to avoid" under the description: a quiet link until it is opened, open while it has text. */
+const negOpen = ref(false)
+const negShown = computed(() => negOpen.value || !!negativePrompt.value.trim())
+async function openNegative(): Promise<void> {
+  negOpen.value = true
+  await nextTick()
+  document.getElementById('sa3-negative')?.focus()
+}
+// the pills say their value
+const refValue = computed(() => {
+  if (refLoading.value) return t('sa3Gen.ref.loading')
+  if (!useRef.value) return t('sa3Gen.ref.pillNone')
+  return refFile.value ? refName.value : t('sa3Gen.ref.pillEmpty')
+})
+const hasReference = computed(() => useRef.value && !!refFile.value)
+const lengthValue = computed(() => {
+  if (!useRef.value) return durationLabel.value
+  return refFile.value ? formatClockShort(Math.round(resultSeconds.value * 10) / 10) : t('sa3Gen.lengthByRef')
+})
+const modelValue = computed(() => (selected.value && modelOptions.value.some((m) => m.id === selected.value?.id) ? modelLabel(selected.value) : '—'))
 
-// ---- Length as a choice; any other value is set with the slider in the tuning ----
+// ---- Length: a row of common lengths and a seconds field (LengthRow), in the model's range ----
 const LENGTHS = computed(() => (kind.value === 'sfx' ? [1, 5, 15, 30] : [15, 30, 60, 120, 180]).filter((s) => s >= minSeconds.value && s <= maxSeconds.value))
-const lengthLabel = (s: number): string => (s < 60 ? t('sa3Gen.lengthSeconds', { n: s }) : t('yueGen.length.minutes', { n: s / 60 }))
 const modelLabel = (m: { base: boolean; label: string }): string => (m.base ? t('sa3Gen.baseLabel', { label: m.label.replace(/ Base$/, '') }) : m.label)
+/** Who makes the take, for the length row's lines: the checkpoint's name. */
+const lengthWho = computed(() => (selected.value ? modelLabel(selected.value) : 'Stable Audio'))
+const fmtNum = (n: number): string => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1, useGrouping: false }).format(n)
+/** The range in words: music up to the model's limit, sounds in halves of a second. */
+const lengthRowHint = computed(() => (kind.value === 'sfx'
+  ? t('formMode.length.rangeStep', { min: fmtNum(minSeconds.value), max: fmtNum(maxSeconds.value), step: fmtNum(stepSeconds.value) })
+  : t('formMode.length.rangeModel', { min: fmtNum(minSeconds.value), max: fmtNum(maxSeconds.value), model: lengthWho.value })))
+
+// ---- The simple form ("Simple | Detailed" in the header, shared by the engines): a quality step is a checkpoint
+// with its steps; "What to avoid", the reference track, the model, Settings and the presets are the detailed form's.
+// Their values stay and are still sent. ----
+const { simple: simpleForm, toDetailed } = useFormMode()
+// the simple form has none of these: nothing of the detailed form stays open over it
+watch(simpleForm, (on) => { if (on) { moreOpen.value = false; refMenu.value = false; modelMenu.value = false } })
+type SaQuality = 'draft' | 'normal' | 'final'
+/** A checkpoint's own steps (the defaults the model watch sets). */
+const defaultStepsOf = (id: string): number => (id.endsWith('-base') ? 50 : 8)
+/** Each step among the checkpoints that can make this kind here: Small to try, Medium for most takes, Medium with
+ *  twice the steps to finish. Without Medium, Small takes its place (and Draft, equal to Normal then, goes). */
+const saSteps = computed<Record<SaQuality, { model: Sa3ModelId; steps: number } | null>>(() => {
+  const has = (id: Sa3ModelId): boolean => modelOptions.value.some((m) => m.id === id)
+  const small: Sa3ModelId = kind.value === 'sfx' ? 'small-sfx' : 'small-music'
+  const normal: Sa3ModelId | null = has('medium') ? 'medium' : has(small) ? small : null
+  const draft: Sa3ModelId | null = has(small) ? small : normal
+  return {
+    draft: draft && { model: draft, steps: defaultStepsOf(draft) },
+    normal: normal && { model: normal, steps: defaultStepsOf(normal) },
+    final: normal && { model: normal, steps: defaultStepsOf(normal) * 2 },
+  }
+})
+const saQualityOptions = computed(() => (['draft', 'normal', 'final'] as const)
+  .filter((q) => saSteps.value[q] && (q !== 'draft' || saSteps.value.draft?.model !== saSteps.value.normal?.model))
+  .map((q) => ({ id: q, label: t(`yueGen.qualityNames.${q}`) })))
+/** The step the form holds now (its checkpoint and steps); null ("Own") for anything else. */
+const saQuality = computed<SaQuality | null>(() => saQualityOptions.value.map((o) => o.id)
+  .find((q) => saSteps.value[q]?.model === model.value && saSteps.value[q]?.steps === steps.value) ?? null)
+function setSaQuality(q: SaQuality): void {
+  const step = saSteps.value[q]
+  if (!step) return
+  model.value = step.model
+  steps.value = step.steps
+  // more steps than the checkpoint's own are a choice the model watch must keep
+  stepsTouched.value = step.steps !== defaultStepsOf(step.model)
+}
+const saQualityHint = computed(() => {
+  const q = saQuality.value
+  const m = q ? knownModels.value.find((x) => x.id === saSteps.value[q]?.model) : null
+  return q && m ? t(`formMode.saQuality.${q}`, { model: modelLabel(m) }) : ''
+})
 
 // ---- Seed: -1 lets the engine pick one for each take ----
 const seedRandom = computed(() => seed.value === -1)
@@ -801,7 +911,8 @@ const consoleOpen = ref(false)
 const moreSteps = computed(() => stepsDefault.value * 2)
 const simpleRows = computed<SimpleChoice[]>(() => [
   {
-    id: 'steps', label: t('params.simple.steps'), hint: t('params.simple.stepsHint'),
+    // first, under a plain name: how long each take is drawn
+    id: 'steps', label: t('yueGen.qualityLabel'), hint: t('sa3Gen.qualityHint'),
     options: [{ id: 'normal', label: t('params.simple.normal', { n: stepsDefault.value }) }, { id: 'more', label: t('params.simple.more', { n: moreSteps.value }) }],
     active: steps.value === stepsDefault.value ? 'normal' : steps.value === moreSteps.value ? 'more' : null,
     pick: (id) => { steps.value = id === 'more' ? moreSteps.value : stepsDefault.value; stepsTouched.value = id === 'more' },
@@ -823,263 +934,357 @@ const requestLine = computed(() => [
 <template>
   <div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
     <div class="flex flex-col rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1">
-      <!-- Tabs: what is changed every time first; a dot marks a tab that is in use -->
-      <div v-roving class="flex shrink-0 gap-1 border-b border-border px-3 pt-2.5" role="tablist" :aria-label="t('sa3Gen.formTabs')">
-        <button
-          v-for="tab in FORM_TABS" :id="`sa3-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="formTab === tab" :aria-controls="`sa3-panel-${tab}`"
-          class="relative -mb-px inline-flex items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2.5 text-[13px] transition-colors"
-          :class="formTab === tab ? 'border-accent1 font-medium text-text' : 'border-transparent text-text-dim hover:text-text'"
-          @click="formTab = tab"
-        >
-          <component :is="TAB_ICONS[tab]" class="hidden h-4 w-4 sm:block" />{{ t(`sa3Gen.tabs.${tab}`) }}
-          <template v-if="tabChanged[tab]">
-            <span class="h-1.5 w-1.5 rounded-full bg-accent2" aria-hidden="true"></span>
-            <span class="sr-only">{{ t('sa3Gen.tabChanged') }}</span>
-          </template>
-        </button>
-        <!-- the presets: a menu at the end of the row of tabs -->
-        <PresetMenu
-          class="mb-1.5 ms-auto self-center" :presets="presets" :selected="selectedPresetName"
-          @apply="(name) => { selectedPresetName = name; applyPreset(name) }" @save="(name) => { newPresetName = name; saveCurrentPreset() }" @remove="deletePreset"
-        />
-      </div>
-
-      <div class="min-h-0 flex-1 overflow-y-auto p-4">
-        <!-- What should sound: the kind, the description, the length and the checkpoint -->
-        <div v-show="formTab === 'sound'" id="sa3-panel-sound" role="tabpanel" aria-labelledby="sa3-tab-sound" class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <ChipGroup v-model="kind" :options="kindOptions" :aria-label="t('sa3Gen.kindLabel')" :class="{ 'idea-flash': flash.kind }" />
-            <HelpIconButton :title="t('sa3Gen.help.title')" :topic="t('sa3Gen.promptLabel')" @click="helpOpen = 'prompt'" />
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="block text-[13px] font-medium text-text" :for="perVariant && count > 1 ? 'sa3-variant-1' : 'sa3-prompt'">{{ t('sa3Gen.promptLabel') }}</label>
-            <!-- one text for the run, or one per variant (an A/B in one go) -->
-            <template v-if="perVariant && count > 1">
-              <div v-for="i in count" :key="i" class="space-y-0.5">
-                <label class="block text-xs text-text-dim" :for="`sa3-variant-${i}`">{{ t('sa3Gen.variantPrompt', { n: i }) }}</label>
-                <textarea
-                  :id="`sa3-variant-${i}`"
-                  v-model="variantPrompts[i - 1]"
-                  rows="2"
-                  :aria-invalid="invalid(`sa3-variant-${i}`) || undefined"
-                  :aria-describedby="describedBy(`sa3-variant-${i}`)"
-                  class="w-full resize-y rounded-lg border border-border bg-panel-2 px-3 py-2 text-sm text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none"
-                  :placeholder="t(`sa3Gen.promptPlaceholder.${kind}`)"
-                ></textarea>
-              </div>
-            </template>
-            <textarea
-              v-else
-              id="sa3-prompt"
-              v-model="prompt"
-              rows="8"
-              :aria-invalid="invalid('sa3-prompt') || undefined"
-              :aria-describedby="describedBy('sa3-prompt')"
-              :class="{ 'idea-flash': flash.prompt }"
-              class="w-full resize-y rounded-lg border border-border bg-panel-2 px-3 py-2 text-sm text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none"
-              :placeholder="t(`sa3Gen.promptPlaceholder.${kind}`)"
-            ></textarea>
-            <!-- one hint: in another language, what to do about it; in English, how to describe -->
-            <p class="text-xs leading-relaxed text-text-dim">{{ hasNonLatin && !(perVariant && count > 1) ? t('sa3Gen.translateHint') : t('sa3Gen.promptHint') }}</p>
-            <!-- the assistant: words in any language in, a Stable Audio prompt out -->
-            <div
-              v-if="!(perVariant && count > 1) && (prompt.trim() || translating || translatedFrom !== null || translateError)"
-              class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent1/25 bg-accent1/[0.06] px-2.5 py-2 text-xs"
+      <!-- What is made, music or a sound; at the right the form's mode, and in the detailed form Settings and the presets,
+           as icons so the row stays one -->
+      <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-3 py-2.5">
+        <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" :class="{ 'idea-flash': flash.kind }" role="radiogroup" :aria-label="t('sa3Gen.kindLabel')">
+          <button
+            v-for="o in kindOptions" :key="o.value" type="button" role="radio" :aria-checked="kind === o.value"
+            class="px-3 py-1.5 transition-colors" :class="kind === o.value ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+            @click="kind = o.value as Sa3Kind"
+          >{{ o.label }}</button>
+        </div>
+        <div class="ms-auto flex items-center gap-1">
+          <template v-if="!simpleForm">
+            <button
+              ref="moreBtn" type="button" class="relative inline-flex h-[1.875rem] w-[1.875rem] items-center justify-center rounded-lg border text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
+              :class="moreOpen ? 'border-accent1/60 bg-accent1/10 text-text' : 'border-border text-text-dim hover:text-text'" :aria-expanded="moreOpen" aria-controls="sa3-more" :title="t('yueGen.more')"
+              :aria-label="moreChanged ? `${t('yueGen.more')}, ${t('yueGen.tabs.changed')}` : t('yueGen.more')" @click="toggleMore"
             >
-              <template v-if="!translating">
+              <SlidersIcon class="h-3.5 w-3.5 shrink-0" />
+              <span v-if="moreChanged" class="absolute -end-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent2" aria-hidden="true"></span>
+            </button>
+            <PresetMenu
+              compact :presets="presets" :selected="selectedPresetName"
+              @apply="(name) => { selectedPresetName = name; applyPreset(name) }" @save="(name) => { newPresetName = name; saveCurrentPreset() }" @remove="deletePreset"
+            />
+          </template>
+          <FormModeToggle />
+        </div>
+      </div>
+      <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- The description takes the height that is left; one row of choices sits under it.
+           It scrolls only when the window is too low for both -->
+      <div id="sa3-panel-sound" class="flex min-h-0 flex-1 flex-col gap-3 p-4 lg:overflow-y-auto">
+        <div class="flex flex-col gap-1.5 lg:min-h-48 lg:flex-1">
+          <div class="flex items-center gap-2">
+            <label class="shrink-0 text-[13px] font-medium text-text" :for="perVariant && count > 1 ? 'sa3-variant-1' : 'sa3-prompt'">{{ t('sa3Gen.descLabel') }}</label>
+            <!-- a short word of advice; the whole of it on hover and read with the field. In another language it warns -->
+            <span
+              class="ms-auto min-w-0 truncate text-xs" :class="hasNonLatin && !(perVariant && count > 1) ? 'text-status-queued' : 'text-text-dim'"
+              :title="hasNonLatin && !(perVariant && count > 1) ? t('sa3Gen.translateHint') : t('sa3Gen.promptHint')" aria-hidden="true"
+            >{{ t('sa3Gen.englishBest') }}</span>
+            <HelpIconButton :title="t('sa3Gen.help.title')" :topic="t('sa3Gen.descLabel')" @click="helpOpen = 'prompt'" />
+          </div>
+          <p id="sa3-prompt-hint" class="sr-only">{{ hasNonLatin && !(perVariant && count > 1) ? t('sa3Gen.translateHint') : t('sa3Gen.promptHint') }}</p>
+          <!-- one text for the run, or one per variant (an A/B in one go): the variants share the height and scroll in it -->
+          <div v-if="perVariant && count > 1" class="flex min-h-40 flex-col gap-2 overflow-y-auto lg:min-h-0 lg:flex-1">
+            <div v-for="i in count" :key="i" class="space-y-0.5">
+              <label class="block text-xs text-text-dim" :for="`sa3-variant-${i}`">{{ t('sa3Gen.variantPrompt', { n: i }) }}</label>
+              <textarea
+                :id="`sa3-variant-${i}`"
+                v-model="variantPrompts[i - 1]"
+                rows="3"
+                :aria-invalid="invalid(`sa3-variant-${i}`) || undefined"
+                :aria-describedby="[describedBy(`sa3-variant-${i}`), 'sa3-prompt-hint'].filter(Boolean).join(' ')"
+                class="w-full resize-none rounded-lg border border-border bg-panel-2 px-3 py-2 text-[13px] leading-relaxed text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none"
+                :placeholder="t(`sa3Gen.promptPlaceholder.${kind}`)"
+              ></textarea>
+            </div>
+          </div>
+          <template v-else>
+            <!-- the assistant, quiet in the field's corner: words in any language in, a Stable Audio prompt out -->
+            <div class="relative flex min-h-40 flex-col lg:min-h-0 lg:flex-1">
+              <textarea
+                id="sa3-prompt"
+                v-model="prompt"
+                :aria-invalid="invalid('sa3-prompt') || undefined"
+                :aria-describedby="[describedBy('sa3-prompt'), 'sa3-prompt-hint', 'sa3-assist-note'].filter(Boolean).join(' ')"
+                :class="{ 'idea-flash': flash.prompt }"
+                :readonly="translating"
+                class="min-h-40 w-full flex-1 resize-none rounded-lg border border-border bg-panel-2 px-3 pb-12 pt-2.5 text-[13px] leading-relaxed text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none lg:min-h-0"
+                :placeholder="t(`sa3Gen.promptPlaceholder.${kind}`)"
+              ></textarea>
+              <div class="absolute bottom-2 end-2 flex flex-wrap items-center justify-end gap-1.5 text-xs">
+                <template v-if="!translating">
+                  <button
+                    v-if="hasNonLatin"
+                    type="button"
+                    :disabled="!assistantReady"
+                    :title="assistantReady ? undefined : t('sa3Gen.translateNoAssistant')"
+                    class="min-h-7 rounded-md px-1.5 py-1 text-text-dim underline-offset-2 transition-colors hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-accent1 disabled:cursor-default disabled:opacity-50"
+                    @click="assistPrompt('translate')"
+                  >{{ t('sa3Gen.translateBtn') }}</button>
+                  <button
+                    type="button"
+                    :disabled="!prompt.trim() || !assistantReady"
+                    :title="!assistantReady && engines.assistant ? t('sa3Gen.translateNoAssistant') : !prompt.trim() ? t('sa3Gen.needPrompt') : t('sa3Gen.composeTitle')"
+                    class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-accent1/40 bg-accent1/10 px-2.5 py-1 font-medium text-accent1-text transition-colors hover:bg-accent1/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 disabled:cursor-default disabled:border-border disabled:bg-transparent disabled:text-text-dim disabled:opacity-60"
+                    @click="assistPrompt('compose')"
+                  ><SparklesIcon class="h-3.5 w-3.5" />{{ t('create.idea.writeSa') }}</button>
+                </template>
                 <button
-                  type="button"
-                  :disabled="!prompt.trim() || !assistantReady"
-                  :title="assistantReady ? t('sa3Gen.composeTitle') : t('sa3Gen.translateNoAssistant')"
-                  class="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-accent1-strong px-2.5 py-1 font-medium text-white transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
-                  @click="assistPrompt('compose')"
-                ><SparklesIcon class="h-3.5 w-3.5" />{{ t('sa3Gen.composeBtn') }}</button>
-                <button
-                  v-if="hasNonLatin"
-                  type="button"
-                  :disabled="!assistantReady"
-                  :title="assistantReady ? undefined : t('sa3Gen.translateNoAssistant')"
-                  class="min-h-7 rounded-md px-1.5 py-1 text-text-dim underline-offset-2 transition-colors hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-accent1 disabled:cursor-not-allowed disabled:opacity-50"
-                  @click="assistPrompt('translate')"
-                >{{ t('sa3Gen.translateBtn') }}</button>
-              </template>
-              <template v-else>
-                <span class="inline-flex items-center gap-1.5 text-text">
-                  <SparklesIcon class="h-3.5 w-3.5 animate-pulse text-accent1-text motion-reduce:animate-none" />
-                </span>
-                <button
+                  v-else
                   type="button"
                   :disabled="translateStopping"
-                  class="min-h-7 rounded-md border border-border bg-panel px-2.5 py-1 text-text transition-colors hover:border-status-failed/60 hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-50"
+                  class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-panel px-2.5 py-1 text-text-dim transition-colors hover:border-status-failed/60 hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-50"
                   @click="stopTranslate"
-                >{{ t('sa3Gen.translateStop') }}</button>
-              </template>
-              <span
-                aria-live="polite"
+                ><SparklesIcon class="h-3.5 w-3.5 animate-pulse text-accent1-text motion-reduce:animate-none" />{{ t('sa3Gen.translateStop') }}</button>
+              </div>
+            </div>
+            <!-- under the field: what the ✦ does, or how its run goes (the stage, the error, done with Put back) -->
+            <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-relaxed">
+              <p
+                id="sa3-assist-note" role="status" aria-live="polite"
                 class="inline-flex min-w-0 items-center gap-1.5"
                 :class="translateError ? 'text-status-failed' : translatedFrom !== null && !translating ? 'text-status-done' : 'text-text-dim'"
               >
                 <CheckIcon v-if="translatedFrom !== null && !translating && !translateError" class="h-3.5 w-3.5 shrink-0" />
-                <span class="min-w-0">{{ translateStatus }}</span>
-              </span>
+                <span v-if="translateStatus" class="min-w-0 tabular-nums">{{ translateStatus }}</span>
+                <span v-else-if="engines.assistant && !assistantReady" class="min-w-0">
+                  {{ t('sa3Gen.assistNote') }} {{ t('create.idea.noAssistantNote') }}
+                  <router-link to="/models" class="rounded text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1">{{ t('create.idea.noAssistantLink') }}</router-link>
+                </span>
+                <span v-else class="min-w-0">{{ t('sa3Gen.assistNote') }}</span>
+              </p>
               <button
                 v-if="translatedFrom !== null && !translating"
                 type="button"
-                class="ms-auto inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 py-1 text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+                class="ms-auto inline-flex min-h-6 items-center gap-1 rounded-md px-1.5 py-0.5 text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
                 @click="putBackPrompt"
               ><UndoIcon class="h-3.5 w-3.5" />{{ t('sa3Gen.translateUndo') }}</button>
             </div>
-            <!-- one description per variant; the service tags are a setting of the Tuning tab (Simple and Manual) -->
-            <div v-if="count > 1" class="grid gap-x-4 gap-y-2 pt-1 text-xs">
-              <label v-if="count > 1" class="flex cursor-pointer items-start gap-2.5 rounded-lg px-1 py-1">
-                <input v-model="perVariant" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-accent1" aria-describedby="sa3-per-variant-hint" />
-                <span class="min-w-0">
-                  <span class="block font-medium text-text">{{ t('sa3Gen.perVariant') }}</span>
-                  <span id="sa3-per-variant-hint" class="mt-0.5 block leading-relaxed text-text-dim">{{ t('sa3Gen.perVariantHint') }}</span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <!-- with a reference track the length comes from it -->
-          <div v-if="!useRef" class="space-y-1.5">
-            <div class="flex items-baseline justify-between">
-              <span class="inline-flex items-center gap-1.5 text-[13px] font-medium text-text"><ClockIcon class="h-4 w-4 text-text-dim" />{{ t('sa3Gen.duration') }}</span>
-              <span v-if="!LENGTHS.includes(duration)" class="text-xs tabular-nums text-text-dim">{{ t('sa3Gen.lengthOwn', { v: durationLabel }) }}</span>
-            </div>
-            <div v-roving class="flex overflow-hidden rounded-lg border border-border text-xs" :class="{ 'idea-flash': flash.duration }" role="radiogroup" :aria-label="t('sa3Gen.duration')">
+          </template>
+          <!-- "What to avoid", opened in place (the detailed form's: in the simple one it stays as it is and is sent);
+               one description per variant when there are two takes or more -->
+          <div v-if="negShown && !simpleForm" class="shrink-0 space-y-1">
+            <div class="flex items-center gap-2">
+              <label for="sa3-negative" class="text-xs text-text-dim">{{ t('sa3Gen.manual.negative') }}</label>
               <button
-                v-for="s in LENGTHS" :key="s" type="button" role="radio" :aria-checked="duration === s"
-                class="flex-1 px-1 py-2 tabular-nums transition-colors" :class="duration === s ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                @click="duration = s"
-              >{{ lengthLabel(s) }}</button>
+                v-if="!negativePrompt.trim()" type="button"
+                class="ms-auto flex h-6 w-6 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+                :title="t('sa3Gen.negativeHide')" :aria-label="t('sa3Gen.negativeHide')" @click="negOpen = false"
+              ><span aria-hidden="true">✕</span></button>
             </div>
-            <p class="text-xs text-text-dim">{{ t(`sa3Gen.durationHint.${kind}`) }}</p>
+            <input
+              id="sa3-negative" v-model="negativePrompt" type="text" :placeholder="t('sa3Gen.negativePlaceholder')" :aria-describedby="guided ? undefined : 'sa3-negative-off'"
+              class="w-full rounded-lg border border-border bg-panel-2 px-3 py-1.5 text-[13px] text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none"
+            />
+            <p v-if="!guided" id="sa3-negative-off" class="text-xs text-text-dim">{{ t('sa3Gen.negativeOff') }}</p>
           </div>
-          <p v-else class="rounded-lg border border-border bg-panel-2/50 px-3 py-2 text-xs text-text-dim">
-            {{ t('sa3Gen.lengthFromRef') }}
-            <button type="button" class="min-h-6 py-1 text-accent1 hover:underline" @click="formTab = 'ref'">{{ t('sa3Gen.tabs.ref') }}</button>
-          </p>
-
-          <div class="space-y-1.5">
-            <span class="block text-[13px] font-medium text-text">{{ t('sa3Gen.model') }}</span>
-            <div v-if="modelOptions.length" v-roving class="flex flex-wrap overflow-hidden rounded-lg border border-border text-xs" :class="{ 'idea-flash': flash.model }" role="radiogroup" :aria-label="t('sa3Gen.model')" aria-describedby="sa3-model-info">
-              <button
-                v-for="m in modelOptions" :key="m.id" type="button" role="radio" :aria-checked="model === m.id"
-                class="flex-1 whitespace-nowrap px-2.5 py-2 transition-colors" :class="model === m.id ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                @click="model = m.id"
-              >{{ modelLabel(m) }}</button>
-            </div>
-            <!-- the size of the chosen checkpoint, visible (it was only a tooltip) -->
-            <p v-if="modelOptions.length && selected && modelOptions.some((m) => m.id === selected?.id)" id="sa3-model-info" class="text-xs text-text-dim">{{ modelLabel(selected) }} · {{ selected.params }}</p>
-            <p v-else-if="!modelOptions.length" class="text-xs" :class="engineRunning ? 'text-status-failed' : 'text-text-dim'">{{ engineRunning ? t('sa3Gen.noModel') : t('sa3Gen.modelsAfterStart') }}</p>
-            <p v-if="base" class="text-xs text-text-dim">{{ t('sa3Gen.baseNote') }}</p>
-            <p v-else-if="selected && !selected.loaded" class="text-xs text-text-dim">{{ selected.loading ? t('sa3Gen.modelLoading') : t('sa3Gen.modelCold') }}</p>
-          </div>
-        </div>
-
-        <!-- A reference track: remade, partly redone or carried on -->
-        <div v-show="formTab === 'ref'" id="sa3-panel-ref" role="tabpanel" aria-labelledby="sa3-tab-ref" class="space-y-3">
-          <label class="flex items-center justify-between text-sm">
-            <span class="flex items-center gap-2 font-medium text-text">
-              <input v-model="useRef" type="checkbox" class="rounded border-border" />
-              {{ t('sa3Gen.ref.toggle') }}
-            </span>
-            <HelpIconButton :topic="t('sa3Gen.ref.toggle')" @click="helpOpen = 'ref'" />
-          </label>
-          <p v-if="!useRef" class="text-xs text-text-dim">{{ t('sa3Gen.ref.off') }}</p>
-          <div v-else class="space-y-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <!-- the real input is sr-only: the label shows where the keyboard focus is -->
-              <label class="cursor-pointer rounded-md border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent1">
-                {{ t('sa3Gen.ref.chooseFile') }}
-                <input
-                  id="sa3-ref-file" type="file" accept="audio/*" class="sr-only" :aria-invalid="invalid('sa3-ref-file') || undefined"
-                  :aria-describedby="describedBy('sa3-ref-file')" @change="onRefFileChange"
-                />
-              </label>
-              <button type="button" class="rounded-md border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2" @click="pickerOpen = true">{{ t('sa3Gen.ref.fromLibrary') }}</button>
-              <span v-if="refLoading" class="text-xs text-text-dim">{{ t('sa3Gen.ref.loading') }}</span>
-              <span v-else-if="refFile" class="min-w-0 truncate text-xs text-text" :title="refName">{{ t('sa3Gen.ref.source', { name: refName, dur: formatClockShort(refDurationSec) }) }}</span>
-              <span v-else class="text-xs text-text-dim">{{ t('sa3Gen.ref.none') }}</span>
-            </div>
-            <ChipGroup v-model="refMode" :options="refModeOptions" :aria-label="t('sa3Gen.ref.modeLabel')" />
-            <p class="text-xs text-text-dim">{{ t(`sa3Gen.ref.modeHints.${refMode}`) }}</p>
-            <template v-if="refMode === 'cover'">
-              <label class="block space-y-1">
-                <span class="text-xs text-text">{{ t('sa3Gen.ref.closeness', { v: closeness.toFixed(2) }) }}</span>
-                <input v-model.number="closeness" type="range" min="0" max="1" step="0.05" class="w-full accent-accent1" />
-                <span class="flex justify-between text-xs text-text-dim"><span>{{ t('sa3Gen.ref.closenessLow') }}</span><span>{{ t('sa3Gen.ref.closenessHigh') }}</span></span>
-              </label>
-              <p class="text-xs" :class="closenessBand === 'variation' ? 'text-status-queued' : 'text-text-dim'">{{ t(`sa3Gen.ref.closenessBands.${closenessBand}`) }}</p>
-              <!-- the result's length: the source's, or one of your own (shorter covers the start, longer carries on) -->
-              <div class="space-y-1">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs text-text">{{ t('sa3Gen.ref.lengthMode') }}</span>
-                  <div class="inline-flex rounded-lg border border-border bg-panel-2 p-0.5" role="group" :aria-label="t('sa3Gen.ref.lengthMode')">
-                    <button type="button" class="rounded-md px-2.5 py-1 text-xs transition-colors" :class="lengthMode === 'source' ? 'bg-panel text-text shadow-sm ring-1 ring-border' : 'text-text-dim hover:text-text'" :aria-pressed="lengthMode === 'source'" @click="lengthMode = 'source'">{{ t('sa3Gen.ref.lengthSource') }}</button>
-                    <button type="button" class="rounded-md px-2.5 py-1 text-xs transition-colors" :class="lengthMode === 'custom' ? 'bg-panel text-text shadow-sm ring-1 ring-border' : 'text-text-dim hover:text-text'" :aria-pressed="lengthMode === 'custom'" @click="lengthMode = 'custom'">{{ t('sa3Gen.ref.lengthCustom') }}</button>
-                  </div>
-                  <span v-if="lengthMode === 'custom'" class="text-xs tabular-nums text-text-dim">{{ formatClockShort(customSec) }}</span>
-                </div>
-                <input v-if="lengthMode === 'custom'" id="sa3-custom-sec" v-model.number="customSec" type="range" :aria-invalid="invalid('sa3-custom-sec') || undefined" :aria-describedby="describedBy('sa3-custom-sec')" :min="minSeconds" :max="maxSeconds" :step="stepSeconds" class="w-full accent-accent1" />
-                <p v-if="lengthMode === 'custom'" class="text-xs text-text-dim">{{ t('sa3Gen.ref.lengthCustomHint') }}</p>
-              </div>
-            </template>
-            <div v-else-if="refMode === 'repaint'" class="space-y-2">
-              <span class="block text-xs text-text">{{ t('sa3Gen.ref.ranges') }}</span>
-              <!-- several ranges are redone in one pass; each is from/to seconds into the reference -->
-              <div v-for="(r, i) in ranges" :key="i" class="flex items-end gap-2">
-                <label class="flex-1 space-y-1">
-                  <span class="block text-xs text-text-dim">{{ t('sa3Gen.ref.rangeFrom') }}</span>
-                  <input :id="`sa3-range-${i}-start`" v-model.number="r.start" type="number" min="0" :aria-invalid="(i === 0 && invalid('sa3-range-0-start')) || undefined" :aria-describedby="i === 0 ? describedBy('sa3-range-0-start') : undefined" :max="refDurationSec" step="0.5" class="w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-sm text-text" />
-                </label>
-                <label class="flex-1 space-y-1">
-                  <span class="block text-xs text-text-dim">{{ t('sa3Gen.ref.rangeTo') }}</span>
-                  <input v-model.number="r.end" type="number" min="0" :max="refDurationSec" step="0.5" class="w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-sm text-text" />
-                </label>
-                <button type="button" class="h-9 w-9 shrink-0 rounded-lg border border-border text-text-dim hover:text-status-failed disabled:opacity-40" :disabled="ranges.length === 1" :aria-label="t('sa3Gen.ref.removeRange')" :title="t('sa3Gen.ref.removeRange')" @click="removeRange(i)">✕</button>
-              </div>
-              <button type="button" class="min-h-6 py-1 text-xs text-accent1 hover:underline" @click="addRange">{{ t('sa3Gen.ref.addRange') }}</button>
-              <p v-if="!rangesValid" class="text-xs text-status-failed">{{ t('sa3Gen.ref.badRanges') }}</p>
-            </div>
-            <label v-else class="block space-y-1">
-              <span class="text-xs text-text">{{ t('sa3Gen.ref.extend', { v: formatClockShort(extendSec) }) }}</span>
-              <input id="sa3-extend-sec" v-model.number="extendSec" type="range" :aria-invalid="invalid('sa3-extend-sec') || undefined" :aria-describedby="describedBy('sa3-extend-sec')" min="2" :max="Math.max(2, maxSeconds - Math.ceil(refDurationSec))" step="1" class="w-full accent-accent1" />
+          <div v-if="(!negShown && !simpleForm) || count > 1" class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <button v-if="!negShown && !simpleForm" type="button" class="inline-flex min-h-6 items-center gap-1 text-text-dim transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-accent1" @click="openNegative">
+              <PlusIcon class="h-3.5 w-3.5" />{{ t('sa3Gen.manual.negative') }}
+            </button>
+            <label v-if="count > 1" class="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-text-dim hover:text-text" :title="t('sa3Gen.perVariantHint')">
+              <input v-model="perVariant" type="checkbox" class="h-3.5 w-3.5 rounded border-border accent-accent1" aria-describedby="sa3-per-variant-hint" />
+              {{ t('sa3Gen.perVariant') }}
+              <span id="sa3-per-variant-hint" class="sr-only">{{ t('sa3Gen.perVariantHint') }}</span>
             </label>
-            <p v-if="refFile" class="text-xs tabular-nums text-text-dim">{{ t('sa3Gen.ref.length', { v: formatClockShort(resultSeconds) }) }}</p>
           </div>
         </div>
 
-        <!-- The tuning: every parameter, in groups -->
-        <div v-show="formTab === 'tuning'" id="sa3-panel-tuning" role="tabpanel" aria-labelledby="sa3-tab-tuning" class="space-y-5">
-          <div class="flex flex-wrap items-center gap-2">
-            <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.tuningTitle')">
-              <button
-                v-for="m in (['simple', 'manual'] as const)" :key="m" type="button" role="radio" :aria-checked="tuningMode === m"
-                class="px-3 py-1.5 transition-colors" :class="tuningMode === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                @click="tuningMode = m"
-              >{{ t(`yueGen.manual.${m}`) }}</button>
-            </div>
-            <template v-if="tuningMode === 'manual'">
-              <span class="ms-auto text-xs text-text-dim">{{ t('yueGen.manual.changed', { n: manualChanged, total: manualRows.length }) }}</span>
-              <button type="button" class="rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text disabled:opacity-40" :disabled="!manualChanged" @click="resetManual">{{ t('yueGen.manual.reset') }}</button>
-              <button type="button" class="min-w-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text" :title="t('yueGen.manual.console')" :aria-label="t('yueGen.manual.console')" @click="consoleOpen = true"><span aria-hidden="true">⤢</span></button>
+        <!-- the simple form: the quality step (a checkpoint and its steps) in place of the model and Settings -->
+        <QualityRow
+          v-if="simpleForm && saQualityOptions.length" id="sa3-quality" class="shrink-0"
+          :options="saQualityOptions" :value="saQuality" :hint="saQualityHint"
+          @pick="(q) => setSaQuality(q as SaQuality)" @normal="setSaQuality('normal')"
+        />
+
+        <!-- the reference track and the model: buttons that say the choice, each opens a panel above (the detailed form) -->
+        <div v-show="!simpleForm" class="relative flex shrink-0 flex-wrap gap-2">
+          <PopMenu
+            v-model:open="refMenu" :label="t('sa3Gen.ref.pill')" :button-label="`${t('sa3Gen.ref.pill')}: ${refValue}`"
+            :button-class="[PILL, 'grow basis-40', hasReference && 'border-accent1/50 bg-accent1/15']"
+          >
+            <template #button>
+              <WaveIcon class="h-4 w-4 shrink-0" :class="hasReference ? 'text-accent1-text' : 'text-text-dim'" />
+              <span class="shrink-0 text-text-dim">{{ t('sa3Gen.ref.pill') }}</span>
+              <span class="min-w-0 truncate font-semibold text-text" :title="hasReference ? refName : undefined">{{ refValue }}</span>
+              <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
             </template>
-          </div>
-          <SimpleChoices v-if="tuningMode === 'simple'" :rows="simpleRows" />
-          <ParamGroups v-else :groups="manualGroups"></ParamGroups>
-          <p class="text-xs text-text-dim">{{ base ? t('sa3Gen.advancedHintBase') : t('sa3Gen.advancedHint') }}</p>
+            <!-- A reference track: remade, partly redone or carried on -->
+            <div id="sa3-panel-ref" class="space-y-3 p-1.5">
+              <div class="flex items-center justify-between gap-2 text-[13px]">
+                <label class="flex cursor-pointer items-center gap-2 font-medium text-text">
+                  <input v-model="useRef" type="checkbox" class="rounded border-border" />
+                  {{ t('sa3Gen.ref.toggle') }}
+                </label>
+                <HelpIconButton :topic="t('sa3Gen.ref.toggle')" @click="refMenu = false; helpOpen = 'ref'" />
+              </div>
+              <p v-if="!useRef" class="text-xs text-text-dim">{{ t('sa3Gen.ref.off') }}</p>
+              <div v-else class="space-y-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <!-- the real input is sr-only: the label shows where the keyboard focus is -->
+                  <label class="cursor-pointer rounded-md border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent1">
+                    {{ t('sa3Gen.ref.chooseFile') }}
+                    <input
+                      id="sa3-ref-file" type="file" accept="audio/*" class="sr-only" :aria-invalid="invalid('sa3-ref-file') || undefined"
+                      :aria-describedby="describedBy('sa3-ref-file')" @change="onRefFileChange"
+                    />
+                  </label>
+                  <button type="button" class="rounded-md border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2" @click="refMenu = false; pickerOpen = true">{{ t('sa3Gen.ref.fromLibrary') }}</button>
+                  <span v-if="refLoading" class="text-xs text-text-dim">{{ t('sa3Gen.ref.loading') }}</span>
+                  <span v-else-if="refFile" class="min-w-0 truncate text-xs text-text" :title="refName">{{ t('sa3Gen.ref.source', { name: refName, dur: formatClockShort(refDurationSec) }) }}</span>
+                  <span v-else class="text-xs text-text-dim">{{ t('sa3Gen.ref.none') }}</span>
+                </div>
+                <ChipGroup v-model="refMode" :options="refModeOptions" :aria-label="t('sa3Gen.ref.modeLabel')" />
+                <p class="text-xs text-text-dim">{{ t(`sa3Gen.ref.modeHints.${refMode}`) }}</p>
+                <template v-if="refMode === 'cover'">
+                  <label class="block space-y-1">
+                    <span class="text-xs text-text">{{ t('sa3Gen.ref.closeness', { v: closeness.toFixed(2) }) }}</span>
+                    <input v-model.number="closeness" type="range" min="0" max="1" step="0.05" class="w-full accent-accent1" />
+                    <span class="flex justify-between text-xs text-text-dim"><span>{{ t('sa3Gen.ref.closenessLow') }}</span><span>{{ t('sa3Gen.ref.closenessHigh') }}</span></span>
+                  </label>
+                  <p class="text-xs" :class="closenessBand === 'variation' ? 'text-status-queued' : 'text-text-dim'">{{ t(`sa3Gen.ref.closenessBands.${closenessBand}`) }}</p>
+                  <!-- the result's length: the source's, or one of your own (shorter covers the start, longer carries on) -->
+                  <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-text">{{ t('sa3Gen.ref.lengthMode') }}</span>
+                      <div class="inline-flex rounded-lg border border-border bg-panel-2 p-0.5" role="group" :aria-label="t('sa3Gen.ref.lengthMode')">
+                        <button type="button" class="rounded-md px-2.5 py-1 text-xs transition-colors" :class="lengthMode === 'source' ? 'bg-panel text-text shadow-sm ring-1 ring-border' : 'text-text-dim hover:text-text'" :aria-pressed="lengthMode === 'source'" @click="lengthMode = 'source'">{{ t('sa3Gen.ref.lengthSource') }}</button>
+                        <button type="button" class="rounded-md px-2.5 py-1 text-xs transition-colors" :class="lengthMode === 'custom' ? 'bg-panel text-text shadow-sm ring-1 ring-border' : 'text-text-dim hover:text-text'" :aria-pressed="lengthMode === 'custom'" @click="lengthMode = 'custom'">{{ t('sa3Gen.ref.lengthCustom') }}</button>
+                      </div>
+                      <span v-if="lengthMode === 'custom'" class="text-xs tabular-nums text-text-dim">{{ formatClockShort(customSec) }}</span>
+                    </div>
+                    <input v-if="lengthMode === 'custom'" id="sa3-custom-sec" v-model.number="customSec" type="range" :aria-invalid="invalid('sa3-custom-sec') || undefined" :aria-describedby="describedBy('sa3-custom-sec')" :min="minSeconds" :max="maxSeconds" :step="stepSeconds" class="w-full accent-accent1" />
+                    <p v-if="lengthMode === 'custom'" class="text-xs text-text-dim">{{ t('sa3Gen.ref.lengthCustomHint') }}</p>
+                  </div>
+                </template>
+                <div v-else-if="refMode === 'repaint'" class="space-y-2">
+                  <span class="block text-xs text-text">{{ t('sa3Gen.ref.ranges') }}</span>
+                  <!-- several ranges are redone in one pass; each is from/to seconds into the reference -->
+                  <div v-for="(r, i) in ranges" :key="i" class="flex items-end gap-2">
+                    <label class="flex-1 space-y-1">
+                      <span class="block text-xs text-text-dim">{{ t('sa3Gen.ref.rangeFrom') }}</span>
+                      <input :id="`sa3-range-${i}-start`" v-model.number="r.start" type="number" min="0" :aria-invalid="(i === 0 && invalid('sa3-range-0-start')) || undefined" :aria-describedby="i === 0 ? describedBy('sa3-range-0-start') : undefined" :max="refDurationSec" step="0.5" class="w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-sm text-text" />
+                    </label>
+                    <label class="flex-1 space-y-1">
+                      <span class="block text-xs text-text-dim">{{ t('sa3Gen.ref.rangeTo') }}</span>
+                      <input v-model.number="r.end" type="number" min="0" :max="refDurationSec" step="0.5" class="w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-sm text-text" />
+                    </label>
+                    <button type="button" class="h-9 w-9 shrink-0 rounded-lg border border-border text-text-dim hover:text-status-failed disabled:opacity-40" :disabled="ranges.length === 1" :aria-label="t('sa3Gen.ref.removeRange')" :title="t('sa3Gen.ref.removeRange')" @click="removeRange(i)">✕</button>
+                  </div>
+                  <button type="button" class="min-h-6 py-1 text-xs text-accent1 hover:underline" @click="addRange">{{ t('sa3Gen.ref.addRange') }}</button>
+                  <p v-if="!rangesValid" class="text-xs text-status-failed">{{ t('sa3Gen.ref.badRanges') }}</p>
+                </div>
+                <label v-else class="block space-y-1">
+                  <span class="text-xs text-text">{{ t('sa3Gen.ref.extend', { v: formatClockShort(extendSec) }) }}</span>
+                  <input id="sa3-extend-sec" v-model.number="extendSec" type="range" :aria-invalid="invalid('sa3-extend-sec') || undefined" :aria-describedby="describedBy('sa3-extend-sec')" min="2" :max="Math.max(2, maxSeconds - Math.ceil(refDurationSec))" step="1" class="w-full accent-accent1" />
+                </label>
+                <p v-if="refFile" class="text-xs tabular-nums text-text-dim">{{ t('sa3Gen.ref.length', { v: formatClockShort(resultSeconds) }) }}</p>
+              </div>
+            </div>
+          </PopMenu>
+          <PopMenu v-model:open="modelMenu" :label="t('sa3Gen.model')" :button-label="`${t('sa3Gen.model')}: ${modelValue}`" :button-class="[PILL, 'grow', flash.model && 'idea-flash']" :title="t('sa3Gen.model')">
+            <template #button>
+              <GearIcon class="h-4 w-4 shrink-0 text-text-dim" />
+              <span class="sr-only">{{ t('sa3Gen.model') }}</span>
+              <span class="min-w-0 truncate font-semibold text-text">{{ modelValue }}</span>
+              <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
+            </template>
+            <div class="space-y-1.5">
+              <div v-if="modelOptions.length" v-roving class="flex flex-wrap overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('sa3Gen.model')" aria-describedby="sa3-model-info">
+                <button
+                  v-for="m in modelOptions" :key="m.id" type="button" role="radio" :aria-checked="model === m.id"
+                  class="flex-1 whitespace-nowrap px-2.5 py-2 transition-colors" :class="model === m.id ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+                  @click="model = m.id"
+                >{{ modelLabel(m) }}</button>
+              </div>
+              <div class="space-y-1 px-1">
+                <!-- the size of the chosen checkpoint -->
+                <p v-if="modelOptions.length && selected && modelOptions.some((m) => m.id === selected?.id)" id="sa3-model-info" class="text-xs text-text-dim">{{ modelLabel(selected) }} · {{ selected.params }}</p>
+                <p v-else-if="!modelOptions.length" class="text-xs" :class="engineRunning ? 'text-status-failed' : 'text-text-dim'">{{ engineRunning ? t('sa3Gen.noModel') : t('sa3Gen.modelsAfterStart') }}</p>
+                <p v-if="base" class="text-xs text-text-dim">{{ t('sa3Gen.baseNote') }}</p>
+                <p v-else-if="selected && !selected.loaded" class="text-xs text-text-dim">{{ selected.loading ? t('sa3Gen.modelLoading') : t('sa3Gen.modelCold') }}</p>
+                <!-- the other checkpoints and the settings live on the Models page -->
+                <RouterLink to="/models#stable-audio" class="inline-flex min-h-6 items-center text-xs text-accent1-text underline-offset-2 hover:underline">
+                  {{ t('sa3Weights.toggle', { n: modelCount }) }}&nbsp;<span class="inline-block rtl:-scale-x-100" aria-hidden="true">→</span>
+                </RouterLink>
+              </div>
+            </div>
+          </PopMenu>
+        </div>
+
+        <!-- the length in seconds, in both forms: common lengths, or the seconds themselves, in the model's range -->
+        <LengthRow
+          v-if="!useRef" class="shrink-0" :class="{ 'idea-flash': flash.duration }" input-id="sa3-length-seconds"
+          :model-value="duration" :presets="LENGTHS" :min="minSeconds" :max="maxSeconds" :step="stepSeconds"
+          :hint="lengthRowHint" :who="lengthWho" @update:model-value="(v) => { duration = v }"
+        />
+        <!-- with a reference track the length comes from it -->
+        <div v-else class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span class="w-12 shrink-0 text-[13px] font-medium text-text">{{ t('yueGen.length.label') }}</span>
+          <span class="font-semibold tabular-nums text-text">{{ lengthValue }}</span>
+          <span class="text-text-dim">{{ t('sa3Gen.lengthFromRef') }}</span>
+          <button type="button" class="-my-1 inline-flex min-h-6 items-center rounded-md px-1 text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1" @click="openRefMenu">{{ t('sa3Gen.ref.toggle') }}</button>
         </div>
       </div>
 
-      <!-- Always in view: how many takes, the seed, and Create -->
-      <!-- sticky on a phone too (the form is long there), with room for the home indicator -->
-      <div class="sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:bg-panel-2/60">
+      <!-- Settings: what a take does not need to be made. The panel drops from the header over the description and
+           scrolls inside itself; the form keeps its height, Create stays in reach -->
+      <div v-show="moreOpen" class="absolute inset-0 z-30 bg-bg/60" aria-hidden="true" @click="closeMore"></div>
+      <div
+        v-show="moreOpen" id="sa3-more" ref="morePanel" role="dialog" :aria-label="t('yueGen.more')" tabindex="-1"
+        class="absolute inset-x-0 top-0 z-30 flex max-h-full flex-col rounded-b-xl border-b border-text-dim/25 bg-panel shadow-2xl outline-none" @keydown.esc.stop="closeMore"
+      >
+        <div class="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
+          <p class="text-sm font-semibold text-text">{{ t('yueGen.more') }}</p>
+          <button
+            type="button" class="ms-auto flex h-7 w-7 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+            :title="t('common.close')" :aria-label="t('common.close')" @click="closeMore"
+          ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        </div>
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+            <label for="sa3-seed" class="text-[13px] font-medium text-text">{{ t('sa3Gen.seed') }}</label>
+            <div class="ms-auto flex items-center gap-1.5">
+              <input
+                id="sa3-seed" type="number" :value="seedRandom ? '' : seed" :disabled="seedRandom" :placeholder="t('yueGen.manual.seedRandom')"
+                class="w-28 rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-xs tabular-nums text-text disabled:opacity-60"
+                @change="onSeedInput(($event.target as HTMLInputElement).value)"
+              />
+              <button
+                type="button" class="min-h-6 min-w-6 rounded-lg border px-2 py-1.5" :class="seedRandom ? 'border-accent1/60 bg-accent1/15 text-text' : 'border-border text-text-dim hover:text-text'"
+                :aria-pressed="seedRandom" :title="t('yueGen.randomSeed')" :aria-label="t('yueGen.randomSeed')" @click="toggleSeedRandom"
+              ><span aria-hidden="true">🎲</span></button>
+            </div>
+          </div>
+
+          <MakeCoverOption v-if="kind === 'music'" engine="stable_audio" />
+
+          <!-- The tuning: a few plain choices, or every parameter in groups -->
+          <div id="sa3-panel-tuning" class="space-y-3">
+            <p class="text-[13px] font-medium text-text">{{ t('sa3Gen.tuningTitle') }}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('sa3Gen.tuningTitle')">
+                <button
+                  v-for="m in (['simple', 'manual'] as const)" :key="m" type="button" role="radio" :aria-checked="tuningMode === m"
+                  class="px-3 py-1.5 transition-colors" :class="tuningMode === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+                  @click="tuningMode = m"
+                >{{ t(`yueGen.manual.${m}`) }}</button>
+              </div>
+              <template v-if="tuningMode === 'manual'">
+                <span class="ms-auto text-xs text-text-dim">{{ t('yueGen.manual.changed', { n: manualChanged, total: manualRows.length }) }}</span>
+                <button type="button" class="min-h-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text disabled:opacity-40" :disabled="!manualChanged" @click="resetManual">{{ t('yueGen.manual.reset') }}</button>
+              </template>
+              <!-- the console (every group at once, in a window) opens from Simple too -->
+              <button type="button" class="min-h-6 min-w-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text" :class="tuningMode === 'manual' ? '' : 'ms-auto'" :title="t('yueGen.manual.console')" :aria-label="t('yueGen.manual.console')" @click="consoleOpen = true"><span aria-hidden="true">⤢</span></button>
+            </div>
+            <SimpleChoices v-if="tuningMode === 'simple'" :rows="simpleRows" />
+            <ParamGroups v-else :groups="manualGroups" />
+            <p class="text-xs text-text-dim">{{ base ? t('sa3Gen.advancedHintBase') : t('sa3Gen.advancedHint') }}</p>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <!-- Always in view: how many takes, and Create, in one row -->
+      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
+      <div class="sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:bg-panel-2/60">
         <p v-if="formError" :id="FORM_ERROR_ID" role="alert" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ formError }}</p>
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
-          <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div class="flex items-center gap-2 text-xs">
             <span id="sa3-takes-label" class="text-text-dim">{{ t('yueGen.takes') }}</span>
             <!-- named by the visible label (WCAG 2.5.3) -->
             <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-labelledby="sa3-takes-label">
@@ -1090,27 +1295,17 @@ const requestLine = computed(() => [
               >{{ o.label }}</button>
             </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <label for="sa3-seed" class="text-text-dim">{{ t('sa3Gen.seed') }}</label>
-            <input
-              id="sa3-seed" type="number" :value="seedRandom ? '' : seed" :disabled="seedRandom" :placeholder="t('yueGen.manual.seedRandom')"
-              class="w-28 rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-xs tabular-nums text-text disabled:opacity-60"
-              @change="onSeedInput(($event.target as HTMLInputElement).value)"
-            />
-            <button
-              type="button" class="rounded-lg border px-2 py-1.5" :class="seedRandom ? 'border-accent1/60 bg-accent1/15 text-text' : 'border-border text-text-dim hover:text-text'"
-              :aria-pressed="seedRandom" :title="t('yueGen.randomSeed')" :aria-label="t('yueGen.randomSeed')" @click="toggleSeedRandom"
-            ><span aria-hidden="true">🎲</span></button>
-          </div>
+          <!-- beside the takes while it fits; a longer name ("Start Stable Audio and create") takes the next row whole -->
+          <button type="button" class="accent-gradient min-w-0 flex-auto rounded-lg px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50" :disabled="submitting" @click="submit">
+            {{ submitting ? t('sa3Gen.submitting') : createLabel(t(`sa3Gen.submitKind.${kind}`)) }}<span v-if="!submitting && count > 1" class="ms-1.5 font-normal">× {{ count }}</span>
+          </button>
+          <!-- after Create: the feed is far below the form on a phone, so say where the take went -->
+          <p role="status" aria-live="polite" class="shrink-0 text-xs" :class="queuedNote ? 'lg:sr-only' : 'sr-only'">
+            <a v-if="queuedNote" href="#create-session" class="inline-flex min-h-6 items-center text-accent1 underline" @click.prevent="toSession">{{ queuedNote }}</a>
+          </p>
         </div>
-        <MakeCoverOption v-if="kind === 'music'" />
-        <button type="button" class="accent-gradient w-full rounded-lg py-2.5 text-sm font-semibold text-white disabled:opacity-50" :disabled="submitting" @click="submit">
-          {{ submitting ? t('sa3Gen.submitting') : createLabel(t(`sa3Gen.submitKind.${kind}`)) }}<span v-if="!submitting && count > 1" class="ms-1.5 font-normal opacity-80">× {{ count }}</span>
-        </button>
-        <!-- after Create: the feed is far below the form on a phone, so say where the take went -->
-        <p role="status" aria-live="polite" class="text-xs text-text-dim lg:sr-only">
-          <a v-if="queuedNote" href="#create-session" class="text-accent1 underline" @click.prevent="toSession">{{ queuedNote }}</a>
-        </p>
+        <!-- stopped: Create starts the engine; what that costs, in one dim line -->
+        <EngineStartNotice v-if="engineStatus === 'stopped'" model-id="stable_audio" line />
       </div>
     </div>
 
@@ -1119,7 +1314,7 @@ const requestLine = computed(() => [
       :request="requestLine" :note="t('params.consoleNote')" @close="consoleOpen = false" @reset="resetManual"
     />
 
-    <LibraryPicker v-if="pickerOpen" @pick="onPickFromLibrary" @close="pickerOpen = false" />
+    <LibraryPicker v-if="pickerOpen" mode="pick" @pick="onPickFromLibrary" @close="pickerOpen = false" />
 
     <!-- The help windows, in the editor guide's look -->
     <HelpModal :open="helpOpen === 'ref'" :title="t('sa3Gen.ref.help.title')" @close="helpOpen = false">

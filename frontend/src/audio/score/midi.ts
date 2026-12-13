@@ -1,4 +1,4 @@
-import { TPQ, newId, ticksPerBar, ticksPerBeat } from './types'
+import { T32, TPQ, newId, ticksPerBar, ticksPerBeat } from './types'
 import type { ChordSlot, Note, Score } from './types'
 import { detectKey } from '../abcWriter'
 import { normalizeKey, pcName } from './theory'
@@ -125,7 +125,7 @@ export interface MidiImportOptions {
   insPart?: number | null
   /** 'auto' (default): the file's key signature, else detected from the notes. */
   key?: string | 'auto'
-  /** Grid in ticks (2 = 1/16, the default). */
+  /** Grid in ticks (6 = 1/16, the default). */
   grid?: number
   meter?: [number, number]
   /** The song's tempo. When it differs from the file's (a transcription saved at a default 120), the notes are
@@ -205,14 +205,14 @@ export function midiToScore(src: MidiLike, opts: MidiImportOptions = {}): MidiIm
   const beatAt = (n: MidiLikeNote): number => (bySeconds ? (n.startSec * bpm) / 60 : beatOf(n, bpm))
   const beatsAt = (n: MidiLikeNote): number => (bySeconds ? (n.durationSec * bpm) / 60 : beatsOf(n, bpm))
   const meter = opts.meter ?? src.meter ?? [4, 4]
-  const grid = Math.max(1, opts.grid ?? 2)
+  const grid = Math.max(1, opts.grid ?? 2 * T32)
   const tpb = ticksPerBar(meter)
   const beatT = ticksPerBeat(meter)
   const keyOfPart = new Map(parts.map((p) => [`${p.track}:${p.channel}`, p.index]))
   const partOf = (n: MidiLikeNote): number => keyOfPart.get(partKey(n)) ?? -1
   const melodic = src.notes.filter((n) => !parts[partOf(n)]?.isDrums)
 
-  // ticks (1/32 notes) from the file's beats
+  // ticks from the file's beats
   const tickOf = (beat: number): number => beat * TPQ
   // the grid phase: transcriptions of recordings sit off the bar grid by however long the intro runs
   const onsetSrc = vocalPart != null ? melodic.filter((n) => partOf(n) === vocalPart) : melodic
@@ -240,10 +240,15 @@ export function midiToScore(src: MidiLike, opts: MidiImportOptions = {}): MidiIm
     }
   }
 
+  // The shift can put other parts' intro before zero: instead of cutting it, move EVERYTHING later by whole bars
+  // (the grid and the bar phase stay as they are, the song just starts with a bar of rest).
+  const earliest = melodic.length ? minOf(melodic, (n) => tickOf(beatAt(n))) - shift : 0
+  const pad = shift && earliest < -grid / 2 ? Math.ceil(-earliest / tpb) * tpb : 0
+
   const toGrid = (list: MidiLikeNote[]): GridNote[] => {
     const out: GridNote[] = []
     for (const n of list) {
-      const t0 = tickOf(beatAt(n)) - shift
+      const t0 = tickOf(beatAt(n)) - shift + pad
       const t1 = t0 + tickOf(beatsAt(n))
       if (t1 <= 0) continue
       const start = Math.max(0, Math.round(t0 / grid) * grid)
@@ -278,7 +283,8 @@ export function midiToScore(src: MidiLike, opts: MidiImportOptions = {}): MidiIm
     key,
     tempo: Math.max(20, Math.min(300, Math.round(bpm))),
     meter,
-    unit: grid % 2 ? 32 : 16,
+    meters: [],
+    unit: grid % (2 * T32) ? 32 : 16,
     bars,
     sections: [],
     chords,

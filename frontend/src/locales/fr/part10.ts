@@ -426,7 +426,7 @@ export default {
         {
           "label": "Travail à partir d’un morceau",
           "ace": "Reprise, repaint d’une section, ajout d’une partie, extraction d’une partie, prolongement",
-          "yue": "Une chanson sur la mélodie d’un autre morceau : onglet Mélodie, avec SheetSage2 ou un fichier MIDI",
+          "yue": "Une chanson sur la mélodie d’un autre morceau : Mélodie, puis La mienne dans le formulaire, avec SheetSage2 ou un fichier MIDI",
           "sa3": "Repaint d’une zone, prolongement, reprise dans un autre style (audio vers audio) ; pas de parties par-dessus un mix"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Dans l’onglet Morceau, décrivez la musique avec des mots simples (À partir d’une description) ou donnez des tags de style et des paroles avec les marqueurs [Verse] / [Chorus] (Paroles et style personnels), ou cochez Sans voix. Dans l’onglet À partir d’un morceau, un morceau de référence permet de faire une reprise, de repeindre une section, d’extraire ou d’ajouter une partie, ou de terminer une composition. La durée va de 10 à 300 s, avec 1, 2 ou 4 variantes par exécution. Réglages propose Simple (étapes, durée, tempo, mode, format) et Manuel (chaque paramètre) ; une LoRA entraînée s’y active, avec une force de 0 à 1."
       },
       "yue": {
-        "text": "YuE2-3B écrit des chansons entières avec voix. L’onglet Morceau contient les paroles, le style, la durée et la qualité. L’onglet Mélodie règle le plan mélodique : Sans plan va directement à l’audio, Suivre une mélodie garde une mélodie donnée et invente l’accompagnement, Mélodie et accords écrit d’abord un plan des deux. SheetSage2 (Depuis un morceau…) note la mélodie d’un morceau sous forme de partition ABC, que vous pouvez modifier et redonner à YuE2."
+        "text": "YuE2-3B écrit des chansons entières avec voix. Le formulaire contient les paroles, le style, la mélodie et la durée ; la qualité, la graine et le réglage fin se trouvent sous Réglages. La mélodie est celle de YuE2 ou la vôtre : vos notes sont dessinées, prises d’un morceau ou d’un fichier MIDI, ou écrites par YuE2 pour que vous les corrigiez. Les réglages contiennent aussi le plan mélodique : Sans plan va directement à l’audio, Suivre une mélodie invente l’accompagnement d’une mélodie, Mélodie et accords écrit d’abord un plan des deux. SheetSage2 (Depuis un morceau…) note la mélodie d’un morceau sous forme de partition ABC, que vous pouvez modifier et redonner à YuE2."
       },
       "sa3": {
         "text": "Stable Audio 3 crée en quelques secondes de la musique instrumentale et des effets sonores à partir d’une description : choisissez Musique ou Son, décrivez-le comme le ferait une bibliothèque de samples (genre, instruments, ambiance, tempo, ou la source d’un son et la façon dont il est produit), réglez la durée et le nombre de variantes. Il n’y a pas de voix. Le même moteur sert l’arrangeur IA et les Samples de l’éditeur, où il repeint, prolonge et fait des reprises en écoutant l’audio des deux côtés de la zone. Les poids principaux sont protégés : acceptez la licence sur Hugging Face, enregistrez votre token et téléchargez un modèle dans Modèles et réglages."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Qualité (onglet Morceau) : Brouillon est le modèle q4_0, Normal q8_0, Final bf16 avec 32 étapes de décodage et une fidélité au style de 1,2.",
-          "Durée (onglet Morceau) : les minutes deviennent « Pas plus court que » et « Pas plus long que » ; le modèle produit 25 tokens par seconde de son.",
+          "Qualité (Réglages) : Brouillon est le modèle q4_0, Normal q8_0, Final bf16 avec 32 étapes de décodage et une fidélité au style de 1,2.",
+          "Durée : les minutes deviennent « Pas plus court que » et « Pas plus long que » ; le modèle produit 25 tokens par seconde de son.",
           "Chant : Plus stable est une Audace de 0,85, Plus audacieux 1,1.",
           "Répétitions : Moins est une Pénalité de répétition de 1,3 avec une Mémoire des répétitions de 80.",
           "Partition : Plus prudent est une Audace de partition de 0,55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "La mélodie est incohérente",
-            "fix": "Si le plan est désactivé, il passe à Mélodie et accords (un plan déjà choisi reste), et Partition passe à Plus prudent (Audace de partition 0,55), de sorte que la partition est écrite avec plus de précaution. Ou prenez une mélodie dans un morceau, dans l’onglet Mélodie : une partition donnée remplace le plan, et alors seul le choix du plan compte."
+            "fix": "Si le plan est désactivé, il passe à Mélodie et accords (un plan déjà choisi reste), et Partition passe à Plus prudent (Audace de partition 0,55), de sorte que la partition est écrite avec plus de précaution. Ou prenez une mélodie dans un morceau (Mélodie, puis La mienne) : une partition donnée remplace le plan, et alors seul le choix du plan compte."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Le plan mélodique",
-        "intro": "Le plan mélodique décide si le modèle écrit un plan musical avant l’audio, et comment il utilise la partition ABC de l’onglet Mélodie.",
+        "intro": "Le plan mélodique décide si le modèle écrit un plan musical avant l’audio, et comment il utilise les notes données dans le formulaire.",
         "melodyNote": "Donnez la mélodie dans la partition ABC sous le plan : Depuis un morceau… (SheetSage2), un fichier MIDI ou le piano. Sans partition, le modèle écrit son propre plan de mélodie seule.",
-        "precisionNote": "La précision du modèle (q8_0, q4_0, bf16) n’a rien à voir avec le plan : la Qualité de l’onglet Morceau la fixe. q4_0 économise la mémoire vidéo pour une petite perte de qualité, quel que soit le plan.",
+        "precisionNote": "La précision du modèle (q8_0, q4_0, bf16) n’a rien à voir avec le plan : la Qualité sous Réglages la fixe. q4_0 économise la mémoire vidéo pour une petite perte de qualité, quel que soit le plan.",
         "abcFooter": "Le plus simple n’est pas d’écrire l’ABC de zéro, mais de le prendre dans un morceau avec Depuis un morceau… (SheetSage2), puis de retoucher à la main les mesures voulues."
       }
     },
@@ -1025,13 +1025,13 @@ export default {
       "hint": "Environ {n} min : un texte plus court est chanté et joué jusqu’à cette durée, un texte plus long est coupé là.",
       "label": "Durée",
       "minutes": "{n} min",
-      "ownHint": "Réglée à la main dans Réglages (Min / Max tokens)."
+      "ownHint": "Réglée à la main sous Réglages (Min / Max tokens)."
     },
     "lines": "Lignes : {n}",
     "linesAbout": "Lignes : {n}, environ {time}",
     "linesAboutHint": "Une estimation d’après vos morceaux précédents : environ {s} s par ligne. Pour la durée Auto.",
     "manual": {
-      "abcGiven": "la partition de l’onglet Mélodie",
+      "abcGiven": "les notes du formulaire",
       "changed": "{n} sur {total} modifiés",
       "console": "Console : tous les groupes à la fois",
       "consoleTitle": "Console YuE2",

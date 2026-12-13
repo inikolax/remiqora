@@ -8,7 +8,7 @@ const { runChecks } = require('./bootstrap/checks');
 const { describePlan, runSetup, isSetupComplete } = require('./bootstrap/run');
 const { BackendServer } = require('./server');
 const { loadConfig, updateConfig, ensureWritableDir } = require('./config');
-const { FEATURE_IDS, PRECISIONS, detectInstalled, resolveSelection, featureSizes, sa3Offered, sa3Defaults, coverOffered } = require('./bootstrap/features');
+const { FEATURE_IDS, PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, detectInstalled, resolveSelection, featureSizes, sa3Offered, sa3Defaults, coverOffered, aceMusicOffered, aceMusicMlx, aceMusicNoVllmMarker, settledAceMusicLms } = require('./bootstrap/features');
 const { signInWithHuggingFace } = require('./hfLogin');
 
 // Only these links can be opened from the first-run screen.
@@ -18,6 +18,9 @@ const EXTERNAL = {
   'hf-token': 'https://huggingface.co/settings/tokens/new?tokenType=read',
   // each Stable Audio 3 page, where the licence is accepted
   ...Object.fromEntries(Object.entries(manifest.stableAudio.models).map(([id, m]) => [`hf-${id}`, `https://huggingface.co/${m.repo}`])),
+  // ACE Music: its site (the licence asks for the link) and the licence of its weights at the pinned revision
+  acemusic: 'https://acemusic.ai',
+  'acemusic-license': `https://huggingface.co/${manifest.aceMusic.hf.repo}/blob/${manifest.aceMusic.hf.revision}/LICENSE`,
 };
 const SETUP_PAGE = path.join(__dirname, '..', 'renderer', 'index.html');
 
@@ -66,6 +69,8 @@ async function saveFeatures(picked) {
     sa3Models: sa3Offered(manifest, PLATFORM).filter((m) => Array.isArray(picked.sa3Models) && picked.sa3Models.includes(m)),
     assistant: !!picked.assistant,
     cover: !!picked.cover && coverOffered(manifest, PLATFORM),
+    aceMusic: !!picked.aceMusic && aceMusicOffered(manifest, PLATFORM),
+    aceMusicLms: ACE_MUSIC_LMS.filter((m) => Array.isArray(picked.aceMusicLms) && picked.aceMusicLms.includes(m)),
   };
   savedFeatures = clean;
   await updateConfig(app.getPath('userData'), { features: clean });
@@ -77,7 +82,7 @@ async function saveFeatures(picked) {
  * was picked but not finished (an "add" left half way) does not hold the app back; its Install button resumes it.
  */
 function coreContext() {
-  const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false };
+  const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] };
   return { ...ctx, selection: resolveSelection(none, ctx.installed) };
 }
 
@@ -171,7 +176,8 @@ async function launch() {
   // installed is dropped, so a later start does not stop at the setup screen for it.
   if (server && server.url) {
     ctx = buildContext(ctx.L.root);
-    await saveFeatures(ctx.installed);
+    // (ACE Music's vLLM-only models left out for a missing vLLM stay picked: see settledAceMusicLms)
+    await saveFeatures({ ...ctx.installed, aceMusicLms: settledAceMusicLms(ctx.selection.aceMusicLms, ctx.installed, ctx.L) });
     await win.loadURL(server.url);
     return;
   }
@@ -198,9 +204,11 @@ async function startSetup() {
   setupAbort = new AbortController();
   // the browser sign-in's token reaches the Stable Audio downloads through the environment (HF_TOKEN), never a file
   const run = { ...ctx, signal: setupAbort.signal, hfToken: sessionHfToken };
+  let aceMusicEnvRan = false;
   try {
-    await runSetup(run, send);
-    send({ type: 'finished', complete: await isSetupComplete(ctx) });
+    await runSetup(run, (ev) => { if (ev.id === 'ace-music-env' && ev.status === 'running') aceMusicEnvRan = true; send(ev); });
+    // ACE Music's environment was made without vLLM this time: the done screen says so (it is tried again after an update)
+    send({ type: 'finished', complete: await isSetupComplete(ctx), aceMusicNoVllm: aceMusicEnvRan && fs.existsSync(aceMusicNoVllmMarker(ctx.L)) });
   } catch (err) {
     if (setupAbort.signal.aborted) send({ type: 'paused' });
     else send({ type: 'failed', componentId: err.componentId || null, message: err.message });
@@ -232,6 +240,15 @@ function registerIpc() {
         // album covers: offered where an sd.cpp build is pinned; ticked by default from this much video memory
         coverOffered: coverOffered(manifest, PLATFORM),
         coverVramMiB: manifest.cover.recommendedVramMiB,
+        // ACE Music: offered on this system (Windows, Apple silicon), its language models, and the video memory it wants;
+        // on Apple silicon it runs on MLX with a fixed language model, and the memory note is the one measured upstream
+        aceMusicOffered: aceMusicOffered(manifest, PLATFORM),
+        aceMusicMlx: aceMusicMlx(manifest, PLATFORM),
+        aceMusicMemoryGB: manifest.aceMusic.mlx ? manifest.aceMusic.mlx.memoryGB : null,
+        aceMusicLms: ACE_MUSIC_LMS,
+        aceMusicDefaultLms: ACE_MUSIC_DEFAULT_LMS,
+        aceMusicVramMiB: manifest.aceMusic.recommendedVramMiB,
+        aceMusicVramGB: manifest.aceMusic.vramGB,
         // nothing picked yet: the screen may still adjust the defaults to the card (q4_0 on a small one)
         untouched: savedFeatures === null,
         // no state.json either: a first run, not an install from before the choice (those never get covers by default)
@@ -275,17 +292,21 @@ function registerIpc() {
   // From the app: a "not installed" screen asks to add a part. Pick it and show the setup screen to download it.
   ipcMain.handle('app:add-features', async (_e, ids) => {
     if (setupAbort) return;
-    const next = { ...ctx.selection };
+    // ACE Music's language models as they are on disk now: one removed on the Models page is not downloaded again
+    const next = { ...ctx.selection, aceMusicLms: settledAceMusicLms(ctx.selection.aceMusicLms, detectInstalled(ctx.L), ctx.L) };
     for (const id of Array.isArray(ids) ? ids : []) {
       if (FEATURE_IDS.includes(id)) next[id] = true;
       if (PRECISIONS.includes(id)) { next.yue2 = true; next.yue2Precisions = [...new Set([...next.yue2Precisions, id])]; }
     }
     // Stable Audio 3 comes with its usual checkpoints ticked, as on the first run; the screen can untick them
     if (next.stableAudio && !ctx.installed.stableAudio && !(next.sa3Models || []).length) next.sa3Models = sa3Defaults(manifest, PLATFORM);
+    // ACE Music with its INT4 language model ticked, as on the first run
+    if (next.aceMusic && !(next.aceMusicLms || []).length) next.aceMusicLms = [...ACE_MUSIC_DEFAULT_LMS];
     await saveFeatures(next);
     await showSetup({ state: 'add' });
   });
-  ipcMain.handle('app:features', () => ({ installed: detectInstalled(ctx.L), selection: ctx.selection }));
+  // aceMusicOffered: false where the installer has no ACE Music (Linux for now), so the app does not offer Install
+  ipcMain.handle('app:features', () => ({ installed: detectInstalled(ctx.L), selection: ctx.selection, aceMusicOffered: aceMusicOffered(manifest, PLATFORM) }));
   ipcMain.handle('setup:choose-folder', async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
@@ -329,6 +350,11 @@ async function boot() {
   savedPort = config.port || null;
   savedFeatures = config.features || null;
   ctx = buildContext(config.dataRoot || defaultDataRoot());
+  // ACE Music installed: its language models are the ones on disk (see settledAceMusicLms), not the first run's pick
+  if (savedFeatures) {
+    savedFeatures = { ...savedFeatures, aceMusicLms: settledAceMusicLms(savedFeatures.aceMusicLms, ctx.installed, ctx.L) };
+    ctx = buildContext(ctx.L.root);
+  }
   registerIpc();
   Menu.setApplicationMenu(process.platform === 'darwin'
     ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }])

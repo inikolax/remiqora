@@ -7,6 +7,8 @@
 #   PROMPT_ASSISTANT_MODEL=Qwen/Qwen3.5-2B   the assistant's model to download now (or later on the Models page)
 #   ACE_BASE=1                   download the ACE-Step base model for the AI arranger without asking
 #   SKIP_COVERS=1                leave out the album-cover engine (sd.cpp + Z-Image Turbo, ~9.5 GB; or later in the app)
+#   ACE_MUSIC=1                  install ACE Music V1 Flash (~13 GB, x86-64) without asking; ACE_MUSIC=0 never asks
+#   ACE_MUSIC_LMS="int4 bf16"    ACE Music's language models: int4 (vLLM, the default), bf16 (Transformers), fp8 (vLLM)
 #   REMIQORA_LANG=ru|en          the language of the messages
 set -euo pipefail
 
@@ -21,7 +23,7 @@ NPM_BIN="${NPM_BIN:-npm}"
 CMAKE_BIN="${CMAKE_BIN:-cmake}"
 NVCC_BIN="${NVCC_BIN:-nvcc}"
 STABLE_AUDIO_MODELS="${STABLE_AUDIO_MODELS:-}"
-AUDIOCPP_REF="${AUDIOCPP_REF:-39f9013}"
+AUDIOCPP_REF="${AUDIOCPP_REF:-04a37f2}"
 ACE_STEP_REF="${ACE_STEP_REF:-ca1e85f}"
 YUE2_PORT="${YUE2_SERVER_PORT:-8080}"
 
@@ -121,7 +123,7 @@ init_repo() {
 sync_project() {   # sync_project dir "name" log-name
   run_step "$(t "Окружение Python для $2 (с PyTorch для CUDA, может занять время)" "The Python environment for $2 (with PyTorch for CUDA, this can take a while)")" "$3" \
     bash -c 'cd "$1" && "$2" sync' _ "$1" "$UV_BIN"
-  ok "$(t "Окружение $2 готово" "The $2 environment is ready")"
+  ok "$(t "Окружение $2 готово" "The environment for $2 is ready")"
 }
 
 # ---------------------------------------------------------------- ACE-Step
@@ -342,6 +344,227 @@ else
     ok "$(t 'Обложки готовы' 'Covers are ready')"
   else
     warn "$(t 'Обложки поставлены не полностью: запустите скрипт ещё раз (загрузки продолжатся) или докачайте на странице «Модели».' 'Covers are not fully installed: run the script again (downloads continue) or finish them on the Models page.')"
+  fi
+fi
+
+# ---------------------------------------------------------------- ACE Music V1 Flash
+# The layout the backend reads under ACE_MUSIC_DIR (external/acemusic by default, backend/app/config.py): bin/ with the
+# prebuilt acemusic service, src/ with the source at the release commit, external/patches/ace-music.patch applied, and
+# its uv environment (src/.venv: PyTorch and vLLM from PyPI), models/ with the weights from Hugging Face at a pinned
+# revision. The same release, files, sha256 and revision as desktop/manifest.json ("aceMusic") and
+# backend/app/engine_parts.py (ACE_MUSIC_REVISION): bump them together (desktop/test/scripts.test.js checks that they
+# match). Not tested on Linux by the maintainer yet; a failure only warns, the rest of the install goes on.
+step "$(t 'ACE Music V1 Flash (~13 ГБ)' 'ACE Music V1 Flash (~13 GB)')"
+AM_TAG="v0.1.1"
+AM_COMMIT="bcd16f844619e1e64dbceabc0e8018a17cb61d8d"
+AM_SOURCE_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/$AM_COMMIT.tar.gz"
+AM_SOURCE_BYTES=4673803
+AM_SOURCE_SHA256="9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2"
+AM_BIN_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/$AM_TAG/acemusic-linux-x86_64.tar.gz"
+AM_BIN_BYTES=4598022
+AM_BIN_SHA256="9527e3f9fb7be101be0388cdec2b683f138517a66b14c2bb3eb0b5647df1cad0"
+AM_REPO="ACE-Music/ACE-Music-V1-Flash"
+AM_REVISION="24af681c6be59f85cca8213a898de2e0b854ea04"
+AM_COMMON_BYTES=6623209241
+AM_ENV_BYTES=4400000000
+AM_DIR="$EXTERNAL_DIR/acemusic"
+# a uv sync failure that is the connection or the disk, not "vLLM cannot be installed here" (desktop/src/bootstrap/components.js)
+AM_NETWORK_OR_DISK='network timeout|timed out|error sending request|request failed after [0-9]+ retries|connection (reset|refused|closed|aborted)|tcp connect error|dns error|failed to lookup address|could not resolve host|name resolution|network is unreachable|no route to host|error decoding response body|no space left on device|not enough space on the disk|os error (28|112)([^0-9]|$)'
+
+am_lm_folder() { case "$1" in int4) echo lm-int4 ;; bf16) echo lm ;; fp8) echo lm-fp8 ;; esac; }
+am_lm_bytes() { case "$1" in int4) echo 1979654567 ;; bf16) echo 3931408909 ;; fp8) echo 2561005174 ;; esac; }
+
+# A model folder is whole: config.json and a .safetensors file, and no unfinished download of it left by
+# "hf download --local-dir" (models/.cache/huggingface/download/<folder>/*.incomplete); the backend checks the same.
+am_folder_ok() {
+  local dir="$AM_DIR/models/$1"
+  [[ -f "$dir/config.json" ]] || return 1
+  compgen -G "$dir/*.safetensors" >/dev/null || return 1
+  [[ -z "$(find "$AM_DIR/models/.cache/huggingface/download/$1" -name '*.incomplete' -print -quit 2>/dev/null)" ]]
+}
+am_vllm_installed() { compgen -G "$AM_DIR/src/.venv/lib/python3.*/site-packages/vllm/__init__.py" >/dev/null; }
+
+# am_sync extra... : uv sync --frozen against upstream's uv.lock on a uv-managed Python 3.13 (never a system Python
+# that may later be removed or upgraded), the output in the log
+am_sync() {
+  local args=(sync --frozen --python 3.13) x
+  for x in "$@"; do args+=(--extra "$x"); done
+  run_step "$(t "Окружение Python для ACE Music (${*}), ~4,4 ГБ" "The Python environment for ACE Music (${*}), ~4.4 GB")" ace-music-env \
+    env UV_PYTHON_PREFERENCE=only-managed bash -c 'cd "$1" && shift && "$@"' _ "$AM_DIR/src" "$UV_BIN" "${args[@]}"
+}
+
+install_ace_music() {
+  local src="$AM_DIR/src" models="$AM_DIR/models" dl="$AM_DIR/dl" patch="$PATCHES_DIR/ace-music.patch"
+  local version wanted patched=0 source_changed=0 want_vllm=0 lms=() lm missing=0 free folders=() include=() f
+  version="$(app_version)"
+  # the language models: the ones asked for, else the ones on disk, else INT4
+  local picked="${ACE_MUSIC_LMS:-}"
+  for lm in ${picked//,/ }; do
+    case "$lm" in int4|bf16|fp8) lms+=("$lm") ;; *) warn "$(t "Неизвестная языковая модель ACE Music: $lm (есть int4, bf16, fp8)." "Unknown ACE Music language model: $lm (there are int4, bf16, fp8).")"; return 1 ;; esac
+  done
+  if (( ${#lms[@]} == 0 )); then for lm in int4 bf16 fp8; do am_folder_ok "$(am_lm_folder "$lm")" && lms+=("$lm"); done; fi
+  (( ${#lms[@]} == 0 )) && lms=(int4)
+  for lm in "${lms[@]}"; do [[ "$lm" != bf16 ]] && want_vllm=1; done
+  wanted="$( { printf '%s\n' "$AM_COMMIT"; cat "$patch"; } | sha1sum | cut -c1-12)"
+  [[ -f "$src/.remiqora-patched" && "$(tr -d '\r\n ' < "$src/.remiqora-patched")" == "$wanted" ]] && patched=1
+
+  # free space for what is still missing, plus a third for unpacking and caches (as the desktop app asks)
+  [[ -f "$AM_DIR/bin/acemusic" && "$(cat "$AM_DIR/bin/.remiqora-tag" 2>/dev/null)" == "$AM_TAG" ]] || missing=$(( missing + AM_BIN_BYTES ))
+  (( patched )) || missing=$(( missing + AM_SOURCE_BYTES ))
+  [[ -x "$src/.venv/bin/python" ]] || missing=$(( missing + AM_ENV_BYTES ))
+  if [[ "${SKIP_WEIGHTS:-0}" != 1 ]]; then
+    [[ -f "$models/config.json" ]] && am_folder_ok dit && am_folder_ok decoder || missing=$(( missing + AM_COMMON_BYTES ))
+    for lm in "${lms[@]}"; do am_folder_ok "$(am_lm_folder "$lm")" || missing=$(( missing + $(am_lm_bytes "$lm") )); done
+  fi
+  mkdir -p "$AM_DIR" "$dl"
+  free="$(df -Pk "$AM_DIR" 2>/dev/null | awk 'NR==2 {print $4 * 1024}')"
+  if [[ -n "$free" ]] && (( missing > 0 && free < missing * 13 / 10 )); then
+    warn "$(t "Не хватает места: нужно около $(( missing * 13 / 10 / 1000000000 )) ГБ, свободно $(( free / 1000000000 )) ГБ." "Not enough free space: about $(( missing * 13 / 10 / 1000000000 )) GB is needed, $(( free / 1000000000 )) GB is free.")"
+    return 1
+  fi
+
+  # -- the service binary
+  if [[ -f "$AM_DIR/bin/acemusic" && "$(cat "$AM_DIR/bin/.remiqora-tag" 2>/dev/null)" == "$AM_TAG" ]]; then
+    ok "$(t 'Сервис acemusic на месте' 'The acemusic service is in place')"
+  else
+    fetch_pinned "$AM_BIN_URL" "$dl/acemusic-linux-x86_64.tar.gz" "$AM_BIN_BYTES" "$AM_BIN_SHA256" || return 1
+    rm -rf "$dl/bin-extract" && mkdir -p "$dl/bin-extract" "$AM_DIR/bin"
+    tar -xzf "$dl/acemusic-linux-x86_64.tar.gz" -C "$dl/bin-extract" || return 1
+    f="$(find "$dl/bin-extract" -type f -name acemusic -print -quit)"
+    [[ -n "$f" ]] || { warn "$(t 'В архиве нет acemusic.' 'The archive has no acemusic.')"; return 1; }
+    cp "$f" "$AM_DIR/bin/acemusic" && chmod 755 "$AM_DIR/bin/acemusic" || return 1
+    printf '%s' "$AM_TAG" > "$AM_DIR/bin/.remiqora-tag"
+    rm -rf "$dl/bin-extract" "$dl/acemusic-linux-x86_64.tar.gz"
+    ok "$(t "Сервис acemusic установлен ($AM_TAG)" "The acemusic service is installed ($AM_TAG)")"
+  fi
+
+  # -- the source at the pinned commit, patched. A changed patch (or commit) unpacks it again; the environment stays.
+  if (( patched )); then
+    ok "$(t 'Исходники на месте, патч применён' 'The source is in place, the patch applied')"
+  else
+    [[ -f "$src/.remiqora-patched" ]] && note "$(t 'Вышла новая версия патча: накладываю заново (окружение и модели остаются).' 'A newer patch: applying it again (the environment and the models stay).')"
+    fetch_pinned "$AM_SOURCE_URL" "$dl/ACE-Music-V1-Flash-$AM_COMMIT.tar.gz" "$AM_SOURCE_BYTES" "$AM_SOURCE_SHA256" || return 1
+    local tmp="$src.tmp" name
+    # a re-patch that was cut short may have left the environment and its records in the temporary folder
+    if [[ -d "$tmp" ]]; then
+      mkdir -p "$src"
+      for name in .venv .remiqora-extras .remiqora-no-vllm; do
+        [[ -e "$tmp/$name" && ! -e "$src/$name" ]] && { mv "$tmp/$name" "$src/$name" || return 1; }
+      done
+      rm -rf "$tmp"
+    fi
+    mkdir -p "$tmp"
+    tar -xzf "$dl/ACE-Music-V1-Flash-$AM_COMMIT.tar.gz" -C "$tmp" --strip-components=1 || return 1
+    # external/ sits inside Remiqora's own git checkout: without the ceiling, git apply would take the patch's paths as
+    # that repository's and skip them all with exit code 0. The reverse check proves the patch is in.
+    GIT_CEILING_DIRECTORIES="$AM_DIR" git -C "$tmp" apply --whitespace=nowarn "$patch" >&2 || { warn "$(t "Патч не наложился: $patch" "The patch did not apply: $patch")"; return 1; }
+    GIT_CEILING_DIRECTORIES="$AM_DIR" git -C "$tmp" apply --check --reverse "$patch" >&2 || { warn "$(t "Патч не наложился: $patch" "The patch did not apply: $patch")"; return 1; }
+    rm -f "$src/.remiqora-patched"
+    # the environment and the records go with the new source (every entry the new source does not have)
+    if [[ -d "$src" ]]; then
+      for name in "$src"/* "$src"/.[!.]*; do
+        [[ -e "$name" && ! -e "$tmp/$(basename "$name")" ]] && { mv "$name" "$tmp/" || return 1; }
+      done
+    fi
+    printf '%s' "$wanted" > "$tmp/.remiqora-patched"
+    rm -rf "$src" && mv "$tmp" "$src" || return 1
+    rm -f "$dl/ACE-Music-V1-Flash-$AM_COMMIT.tar.gz"
+    source_changed=1
+    ok "$(t "Исходники $AM_TAG готовы" "The $AM_TAG source is ready")"
+  fi
+
+  # -- the environment, with vLLM unless BF16 is the only language model. If vLLM cannot be installed (not the
+  # connection, not the disk), the environment is made without it and BF16 comes instead; a marker with the commit
+  # and Remiqora's version says so, and the next Remiqora version tries vLLM again (the desktop app does the same).
+  local recorded="" extras=(pytorch) keep_on_failure=0 retry_vllm=0 need_sync=0 log="$LOGS_DIR/ace-music-env.log"
+  [[ -f "$src/.remiqora-extras" ]] && recorded="+$(tr -d '\r\n ' < "$src/.remiqora-extras")+"
+  if (( want_vllm )) || [[ "$recorded" == *+vllm+* ]]; then extras+=(vllm); fi
+  if [[ -f "$src/.remiqora-no-vllm" ]]; then
+    [[ "$(cat "$src/.remiqora-no-vllm")" != "$(printf '%s\n%s\n' "$AM_COMMIT" "$version")" ]] && retry_vllm=1
+    [[ -x "$src/.venv/bin/python" ]] && ! am_vllm_installed && am_folder_ok lm && keep_on_failure=1
+  fi
+  (( source_changed || retry_vllm )) && need_sync=1
+  [[ -x "$src/.venv/bin/python" ]] || need_sync=1
+  for f in "${extras[@]}"; do [[ "$recorded" == *+"$f"+* ]] || need_sync=1; done
+  if (( ! need_sync )); then
+    ok "$(t 'Окружение на месте' 'The environment is in place')"
+  else
+    rm -f "$src/.remiqora-extras"
+    if am_sync "${extras[@]}"; then
+      rm -f "$src/.remiqora-no-vllm"
+    elif [[ " ${extras[*]} " == *" vllm "* ]] && ! grep -Eiq "$AM_NETWORK_OR_DISK" "$log"; then
+      warn "$(t 'vLLM не установился: делаю окружение без него, языковая модель будет работать через Transformers (BF16), в 3–4 раза медленнее.' 'vLLM could not be installed: making the environment without it; the language model will run in Transformers (BF16), 3 to 4 times slower.')"
+      am_sync pytorch || return 1
+      printf '%s\n%s\n' "$AM_COMMIT" "$version" > "$src/.remiqora-no-vllm"
+    elif [[ " ${extras[*]} " == *" vllm "* ]] && (( keep_on_failure )); then
+      warn "$(t 'vLLM сейчас не установить (соединение или место на диске): оставляю окружение без него.' 'vLLM cannot be installed now (the connection or the disk): keeping the environment without it.')"
+      # uv puts back from its cache, offline, whatever the failed sync changed
+      run_step "$(t 'Окружение без vLLM' 'The environment without vLLM')" ace-music-env-offline \
+        env UV_PYTHON_PREFERENCE=only-managed bash -c 'cd "$1" && shift && "$@"' _ "$src" "$UV_BIN" sync --frozen --python 3.13 --extra pytorch --offline || return 1
+      printf '%s\n%s\n' "$AM_COMMIT" "$version" > "$src/.remiqora-no-vllm"
+    else
+      return 1
+    fi
+    (IFS=+; printf '%s' "${extras[*]}" > "$src/.remiqora-extras")
+    ok "$(t 'Окружение готово' 'The environment is ready')"
+  fi
+
+  # -- the weights, by the environment's own Hugging Face CLI (hf_xet comes with it) at the pinned revision. Without
+  # vLLM only Transformers runs the language model, and it needs BF16: it comes instead of the vLLM-only ones.
+  am_vllm_installed || lms=(bf16)
+  folders=(dit decoder)
+  for lm in "${lms[@]}"; do folders+=("$(am_lm_folder "$lm")"); done
+  local complete=1
+  [[ -f "$models/config.json" ]] || complete=0
+  for f in "${folders[@]}"; do am_folder_ok "$f" || complete=0; done
+  if (( complete )); then
+    ok "$(t 'Модели на месте:' 'The models are in place:') ${folders[*]}"
+  elif [[ "${SKIP_WEIGHTS:-0}" == 1 ]]; then
+    note "$(t 'Модели пропущены (SKIP_WEIGHTS=1): их можно скачать на странице «Модели».' 'Models skipped (SKIP_WEIGHTS=1): download them on the Models page.')"
+    return 1
+  else
+    mkdir -p "$models"
+    include=(--include config.json)
+    for f in "${folders[@]}"; do include+=(--include "$f/*"); done
+    # a download cut short is picked up where it stopped on the next run
+    run_step "$(t "Скачиваю модели (${folders[*]}) с Hugging Face" "Downloading the models (${folders[*]}) from Hugging Face")" ace-music-models \
+      env HF_HUB_DISABLE_TELEMETRY=1 "$src/.venv/bin/hf" download "$AM_REPO" --revision "$AM_REVISION" --local-dir "$models" "${include[@]}" || return 1
+    for f in "${folders[@]}"; do
+      am_folder_ok "$f" || { warn "$(t "Модели скачались не полностью: $f" "The models did not download completely: $f")"; return 1; }
+    done
+    ok "$(t 'Модели скачаны' 'The models are downloaded')"
+  fi
+  am_vllm_installed || note "$(t 'Без vLLM: языковая модель работает через Transformers (BF16), в 3–4 раза медленнее.' 'Without vLLM: the language model runs in Transformers (BF16), 3 to 4 times slower.')"
+  return 0
+}
+
+# Started by this script: its record of the service (written first) or of the patched source is there. A folder with
+# neither was set up by hand (a git checkout, a link to another install): it is left exactly as it is.
+am_started=0
+[[ -f "$AM_DIR/bin/.remiqora-tag" || -f "$AM_DIR/src/.remiqora-patched" ]] && am_started=1
+if [[ "$(uname -m)" != x86_64 ]]; then
+  note "$(t 'Недоступен на этой платформе: сборка ACE Music для Linux есть только для x86-64.' 'Not available on this platform: ACE Music is built for Linux x86-64 only.')"
+elif (( ! am_started )) && [[ -d "$AM_DIR" && -n "$(ls -A "$AM_DIR" 2>/dev/null)" ]]; then
+  ok "$(t 'Установлен вручную, оставляю как есть' 'Set up by hand, left as it is')"
+  info 'ACE_MUSIC_DIR' "$AM_DIR"
+else
+  want="${ACE_MUSIC:-}"
+  (( am_started )) && [[ "$want" != 0 ]] && want=1
+  if [[ -z "$want" ]]; then
+    note "$(t 'Песни с вокалом из описания и текста, кавер по нотам. Отдельный движок, пока тестовый; нужно около 13 ГБ видеопамяти.' 'Songs with vocals from a description and lyrics, covers from the notes. A separate engine, still a test one; it needs about 13 GB of video memory.')"
+    answer="$(ask "$(t 'Поставить сейчас? (y/N)' 'Install it now? (y/N)')" N)"
+    [[ "$answer" =~ ^[yYдД] ]] && want=1 || want=0
+  fi
+  if [[ "$want" == 1 ]]; then
+    note "$(t 'Модели под лицензией ACE Music v1 Flash Community License:' 'The models are under the ACE Music v1 Flash Community License:') https://huggingface.co/$AM_REPO/blob/$AM_REVISION/LICENSE"
+    # a failure here does not stop the rest of the install: the next run picks up where this one stopped
+    if install_ace_music; then
+      ok "$(t 'ACE Music готов' 'ACE Music is ready')"
+    else
+      warn "$(t 'ACE Music поставлен не полностью: запустите скрипт ещё раз (загрузки продолжатся).' 'ACE Music is not fully installed: run the script again (downloads continue).')"
+    fi
+  else
+    note "$(t 'Позже: ACE_MUSIC=1 ./setup_linux.sh' 'Later: ACE_MUSIC=1 ./setup_linux.sh')"
   fi
 fi
 

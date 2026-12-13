@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano roll",
         "sheet": "Nuty",
-        "simple": "Prosty"
+        "simple": "Według słów"
       },
       "soon": "Melodia nad tekstem: wkrótce",
       "soonShort": "wkrótce"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "Odmówiono dostępu do MIDI: graj myszą"
     },
     "empty": {
-      "title": "Jeszcze nie ma melodii",
       "lead": "Partytura mówi YuE2, jak śpiewać: melodia wokalu, przerwy instrumentu i akordy. Bez niej model sam wymyśla melodię.",
       "drawTitle": "Narysuj od zera",
       "drawLead": "Szkielet z tekstu: zostaje tylko narysować nuty",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "Importuj MIDI",
       "midiLead": "Z DAW, programu do nut lub ze strony internetowej",
       "drop": "Upuść tu plik .mid",
-      "orPick": "lub wybierz plik",
       "midiNote": "Zostają dwie partie: dodatki (perkusja, bas) są pomijane.",
       "or": "lub",
       "playPiano": "zagraj na pianinie",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Przeciągnij kropkę w górę lub w dół (albo naciśnij ↑ ↓): nuta przesuwa się po skali. Kliknij sylabę, aby usłyszeć jej nutę. Rytm edytuje się w piano roll.",
       "hintFree": "Przeciągnij kropkę w górę lub w dół (albo naciśnij ↑ ↓): nuta przesuwa się o półtony. Kliknij sylabę, aby usłyszeć jej nutę. Rytm edytuje się w piano roll.",
       "noLyricsTitle": "Najpierw tekst",
-      "noLyrics": "Napisz tekst na karcie Utwór: każda linijka dostanie własną melodię nad swoimi słowami.",
+      "noLyrics": "Napisz tekst w formularzu: każda linijka dostanie własną melodię nad swoimi słowami.",
       "noVocalTitle": "Partytura nie ma jeszcze nut wokalu",
       "noVocal": "Weź melodię gotowego utworu, zagraj ją na pianinie albo narysuj ołówkiem w piano roll.",
       "fromSong": "Z utworu…",

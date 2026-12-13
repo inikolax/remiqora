@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Not",
       "draw": "Gambar",
-      "drawNote": "“Gambar” membuka Not di sebelah kanan dengan kerangka dari lirik: bagian dari tag [Verse], [Chorus], satu akor sementara per birama.",
       "emptyLead": "Tanpa not YuE2 menulis melodinya sendiri. Dengan not ia menyanyikan melodi Anda.",
-      "emptyTitle": "Belum ada not",
       "fromSong": "Dari lagu",
       "fromSongDots": "Dari lagu…",
       "hasScore": "formulir punya partitur",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Lagu dan instrumental cepat dari deskripsi, tag, dan lirik; dengan lagu referensi juga cover, bagian yang dilukis ulang, bagian yang ditambah atau diekstrak, dan lanjutan.",
         "sa3": "Instrumental dan efek suara dari deskripsi, dengan cepat. Di arranger AI editor ia melakukan repaint, melanjutkan, dan membuat cover dengan mendengarkan audio di sekitar rentang.",
-        "yue": "Menulis lagu utuh dengan vokal dan bisa membangunnya di sekitar melodi yang diberikan (tab Melodi dan ruang kerja Not, dengan SheetSage2). Ia juga mengubah lagu menjadi MIDI."
+        "yue": "Menulis lagu utuh dengan vokal dan bisa membangunnya di sekitar melodi yang diberikan (pilihan Melodi di formulir dan ruang kerja Not, dengan SheetSage2). Ia juga mengubah lagu menjadi MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Deskripsikan lagunya",
-          "text": "Di tab Lagu ketik lirik dan gaya, atau tulis ide dalam satu kalimat di baris di atas formulir dan asisten mengisi kolomnya. Pilih durasi dan jumlah take."
+          "text": "Di formulir ketik lirik dan gaya, atau tulis ide dalam satu kalimat di baris di atas formulir dan asisten mengisi kolomnya. Pilih durasi dan jumlah take."
         },
         {
           "title": "Pilih take terbaik",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Selengkapnya tentang not",
-        "text": "Not adalah ruang kerja YuE2: tombol Not di bawah YuE2 pada rel Buat. Ia menampilkan dan menyunting melodi lagu sebagai partitur; partitur bisa berasal dari lagu jadi (Dari lagu…, SheetSage2) atau berkas MIDI dan masuk ke formulir YuE2 di tab Melodi.",
+        "text": "Not adalah ruang kerja YuE2: tombol Not di bawah YuE2 pada rel Buat. Ia menampilkan dan menyunting melodi lagu sebagai partitur; partitur bisa berasal dari lagu jadi (Dari lagu…, SheetSage2) atau berkas MIDI dan langsung masuk ke formulir YuE2.",
         "title": "Not"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "Buka “Gambar dari nol”",
       "musicianOff": "Sembunyikan angka Romawi",
       "musicianOn": "Tampilkan angka Romawi",
-      "simple": "Buka tampilan sederhana",
+      "simple": "Buka tampilan “Per kata”",
       "snapIsOn": "“Dalam nada” aktif",
       "snapOn": "Aktifkan “Dalam nada”"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Not lebih sedikit daripada suku kata di lirik",
             "means": "Not jauh lebih sedikit daripada suku kata: YuE2 mengarang sisanya dan bisa menyimpang dari not Anda.",
-            "fix": "Isi not (di tampilan sederhana, tombol “tambah”) atau pakai “Dari lagu…”."
+            "fix": "Isi not (di tampilan “Per kata”, tombol “tambah”) atau pakai “Dari lagu…”."
           },
           {
             "check": "Not di atas atau di bawah jangkauan suara",
@@ -593,16 +591,16 @@ export default {
               "Tampilkan reff: klik bagian Reff → “Tampilkan seluruh bagian”.",
               "Dengan Pilih, buat bingkai di sekeliling not reff di trek Vokal.",
               "Tekan ↑: setiap tekan naik setengah nada. 3–5 setengah nada terdengar jelas; Shift + ↑ melompat satu oktaf.",
-              "Atau di tampilan sederhana: tombol “Naikkan satu tingkat tangga nada” di setiap baris reff.",
+              "Atau di tampilan “Per kata”: tombol “Naikkan satu tingkat tangga nada” di setiap baris reff.",
               "Lihat pemeriksaan: not tidak boleh keluar dari jangkauan suara."
             ]
           },
           {
             "title": "Lagu tidak mengikuti not",
             "steps": [
-              "Periksa rencana di tab Melodi: harusnya “Ikuti melodi” atau “Melodi dan akor”, bukan “Tanpa rencana”.",
+              "Periksa pilihan Melodi di formulir: harusnya “Milik saya”, bukan “Ditulis YuE2”.",
               "Buka pemeriksaan. Penyebab umum adalah “Not lebih sedikit daripada suku kata” dan “Bagian tidak cocok dengan lirik”.",
-              "Satu not per suku kata: di tampilan sederhana penghitung tiap baris harus cocok.",
+              "Satu not per suku kata: di tampilan “Per kata” penghitung tiap baris harus cocok.",
               "Suara pria bernyanyi satu oktaf di bawah not yang tertulis — bandingkan bentuk melodinya, bukan ketinggiannya.",
               "Buat 2–3 take: model masih sedikit berimprovisasi, dan salah satu take biasanya lebih dekat."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Kata-katanya tidak muat",
             "steps": [
-              "Buka “Sederhana”: baris yang penuh sesak menampilkan “not kurang”.",
+              "Buka “Per kata”: baris yang penuh sesak menampilkan “not kurang”.",
               "Tekan “tambah” — not-not terpanjang dibelah.",
               "Atau belah sendiri not panjang dengan alat Belah (C).",
               "Jika baris masih sesak, beri ruang lebih: seret tepi bagian atau pakai “Tambah bagian setelahnya”. Atau persingkat baris liriknya."
@@ -633,7 +631,7 @@ export default {
               "Punya MIDI — “Impor MIDI”: pilih bagian vokal sebagai Vokal, aktifkan “Sesuaikan oktaf dengan suara” dan masukkan tempo asli lagunya.",
               "Sudah berupa take YuE2 — “Buka not” pada take, lalu “Ke formulir”.",
               "Setelah impor: “Tandai bagian menurut lirik”, lalu pemeriksaan.",
-              "Kata-kata Anda kemungkinan jatuh berbeda dari aslinya — sesuaikan di tampilan sederhana."
+              "Kata-kata Anda kemungkinan jatuh berbeda dari aslinya — sesuaikan di tampilan “Per kata”."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano roll</b> — tampilan utama, tempat Anda menggambar dan menyunting.",
           "<b>Not</b> — not yang sama seperti di buku musik, untuk yang membaca not: untuk dilihat dan didengar.",
-          "<b>Sederhana</b> — melodi sebagai titik di atas lirik; lihat “Tampilan sederhana”."
+          "<b>Per kata</b> — melodi sebagai titik di atas lirik; lihat “Per kata”."
         ],
         "viewsTitle": "Tiga tampilan"
       },
       "simple": {
         "p": [
-          "“Sederhana” adalah tampilan untuk yang merasa piano roll sulit. Setiap baris lirik menjadi kartu: titik berada di atas suku kata, dan garis di antaranya menunjukkan ke mana melodi bergerak — naik atau turun.",
+          "“Per kata” adalah tampilan untuk yang merasa piano roll sulit. Setiap baris lirik menjadi kartu: titik berada di atas suku kata, dan garis di antaranya menunjukkan ke mana melodi bergerak — naik atau turun.",
           "<b>Seret titik ke atas atau bawah</b> (atau pilih lalu tekan ↑ ↓) untuk menaikkan atau menurunkan not. Dengan “Dalam nada” titik hanya melangkah melalui not nada dasar, tidak pernah di luarnya. Mengklik suku kata memutar notnya.",
           "<b>Penghitung</b> “5 suku kata · 5 not” menunjukkan apakah not cukup untuk kata-katanya. Yang terbaik adalah satu not per suku kata.",
           "<b>“+1 dinyanyikan sebagai melisma”</b> — not lebih banyak daripada suku kata: yang berlebih dinyanyikan memanjang pada satu suku kata (“ye-e-eah”). Itu tidak masalah dan sering indah.",
           "<b>“Not kurang — tambah”</b> — suku kata lebih banyak daripada not. Tombol “tambah” membelah not terpanjang di baris itu agar setiap suku kata mendapat notnya sendiri.",
           "Ritme, yaitu panjang not, tidak diubah di sini — pakai piano roll untuk itu. Tombol di sebuah baris memutarnya dan menggeser seluruh baris naik atau turun."
         ],
-        "title": "Tampilan sederhana: melodi di atas kata-kata",
-        "toc": "Tampilan sederhana"
+        "title": "Per kata: melodi di atas kata-kata",
+        "toc": "Per kata"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Cara lain",
         "intro": "Belum ada not? Ketiga caranya ada di layar Not yang kosong.",
-        "sparse": "YuE2 menyanyikan satu not per suku kata. Jika transkripsi MIDI punya not yang jauh lebih sedikit daripada suku kata lirik (transkripsi otomatis sering begitu), model harus mengarang sisanya, dan lagu berhenti mengikuti not. Pemeriksaan memperingatkannya. Lengkapi melodi di piano roll atau tampilan sederhana — atau ambil not “Dari lagu…”.",
+        "sparse": "YuE2 menyanyikan satu not per suku kata. Jika transkripsi MIDI punya not yang jauh lebih sedikit daripada suku kata lirik (transkripsi otomatis sering begitu), model harus mengarang sisanya, dan lagu berhenti mengikuti not. Pemeriksaan memperingatkannya. Lengkapi melodi di piano roll atau tampilan “Per kata” — atau ambil not “Dari lagu…”.",
         "sparseTitle": "Mengapa MIDI yang “jarang” memberi hasil lemah",
         "title": "Tiga awal cepat",
         "toc": "Tiga awal cepat",
@@ -830,7 +828,7 @@ export default {
             "when": "Ketika Anda sudah memilih akor dan menginginkan harmoni persis itu."
           }
         ],
-        "plansIntro": "Rencana dipilih di formulir, pada tab Melodi. Ia memberi tahu YuE2 apa yang harus dilakukan dengan not Anda.",
+        "plansIntro": "Rencana dipilih di formulir, di Setelan; dengan not Anda sendiri, rencana selalu aktif. Ia memberi tahu YuE2 apa yang harus dilakukan dengan not Anda.",
         "plansTitle": "Tiga rencana melodi",
         "title": "Apa itu not dan mengapa YuE2 memerlukannya",
         "toc": "Mengapa not"

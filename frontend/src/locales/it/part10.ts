@@ -426,7 +426,7 @@ export default {
         {
           "label": "Lavorare da un brano",
           "ace": "Cover, ritocco di una sezione, aggiunta o estrazione di una parte, continuazione",
-          "yue": "Un brano sulla melodia di un altro: la scheda Melodia, con SheetSage2 o un file MIDI",
+          "yue": "Un brano sulla melodia di un altro: Melodia, poi La mia nel modulo, con SheetSage2 o un file MIDI",
           "sa3": "Ritocco di un intervallo, continuazione, cover in un altro stile (audio-to-audio); nessuna parte sopra un mix"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Nella scheda Brano descrivi la musica a parole (Da una descrizione) oppure dai tag di stile e testo con i marcatori [Verse] / [Chorus] (Testo e stile propri), oppure spunta Senza voce. Nella scheda Da un brano un brano di riferimento crea una cover, ritocca una sezione, estrae o aggiunge una parte, o completa una composizione. La durata è 10-300 s, con 1, 2 o 4 varianti per esecuzione. Regolazioni ha Semplice (passi, durata, tempo, modo, formato) e Manuale (ogni parametro); un LoRA addestrato si attiva lì, con un’intensità da 0 a 1."
       },
       "yue": {
-        "text": "YuE2-3B scrive brani interi con voce. La scheda Brano contiene il testo, lo stile, la durata e la qualità. La scheda Melodia imposta il piano della melodia: Nessun piano va dritto all’audio, Segui una melodia mantiene una melodia data e inventa l’accompagnamento, Melodia e accordi scrive prima un piano di entrambi. SheetSage2 (Da un brano…) scrive la melodia di un brano come spartito ABC, che puoi modificare e restituire a YuE2."
+        "text": "YuE2-3B scrive brani interi con voce. Il modulo contiene il testo, lo stile, la melodia e la durata; la qualità, il seed e la regolazione fine sono sotto Impostazioni. La melodia è quella di YuE2 o la tua: le tue note si disegnano, si prendono da un brano o da un file MIDI, oppure le scrive YuE2 perché tu le corregga. Le impostazioni contengono anche il piano della melodia: Nessun piano va dritto all’audio, Segui una melodia inventa l’accompagnamento a una melodia, Melodia e accordi scrive prima un piano di entrambi. SheetSage2 (Da un brano…) scrive la melodia di un brano come spartito ABC, che puoi modificare e restituire a YuE2."
       },
       "sa3": {
         "text": "Stable Audio 3 crea musica strumentale ed effetti sonori da una descrizione in pochi secondi: scegli Musica o Suono, descrivilo come farebbe una libreria di campioni (genere, strumenti, atmosfera, tempo, oppure la fonte di un suono e come nasce), imposta la durata e il numero di varianti. Non c’è la voce. Lo stesso motore serve l’arrangiatore IA e i Campioni dell’editor, dove ritocca, prosegue e fa cover ascoltando l’audio ai due lati dell’intervallo. I pesi principali sono ad accesso limitato: accetta la licenza su Hugging Face, salva il tuo token e scarica un modello in Modelli e impostazioni."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Qualità (scheda Brano): Bozza è il modello q4_0, Normale q8_0, Finale bf16 con 32 passi di decodifica e aderenza allo stile 1.2.",
-          "Durata (scheda Brano): i minuti diventano Non meno di e Non più di; il modello produce 25 token al secondo di suono.",
+          "Qualità (Impostazioni): Bozza è il modello q4_0, Normale q8_0, Finale bf16 con 32 passi di decodifica e aderenza allo stile 1.2.",
+          "Durata: i minuti diventano Non meno di e Non più di; il modello produce 25 token al secondo di suono.",
           "Canto: Più stabile è Audacia 0.85, Più audace 1.1.",
           "Ripetizioni: Meno è Penalità di ripetizione 1.3 con Memoria delle ripetizioni 80.",
           "Spartito: Più prudente è un’Audacia dello spartito di 0.55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "La melodia è incoerente",
-            "fix": "Se il piano è spento, passa a Melodia e accordi (un piano già scelto resta), e Spartito va su Più prudente (Audacia dello spartito 0.55), così lo spartito è scritto con più cautela. Oppure prendi una melodia da un brano nella scheda Melodia: uno spartito dato sostituisce il piano, e allora conta solo la scelta del piano."
+            "fix": "Se il piano è spento, passa a Melodia e accordi (un piano già scelto resta), e Spartito va su Più prudente (Audacia dello spartito 0.55), così lo spartito è scritto con più cautela. Oppure prendi una melodia da un brano (Melodia, poi La mia): uno spartito dato sostituisce il piano, e allora conta solo la scelta del piano."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Il piano della melodia",
-        "intro": "Il piano della melodia decide se il modello scrive un piano musicale prima dell’audio, e come usa lo spartito ABC della scheda Melodia.",
+        "intro": "Il piano della melodia decide se il modello scrive un piano musicale prima dell’audio, e come usa le note date nel modulo.",
         "melodyNote": "Dai la melodia nello spartito ABC sotto il piano: Da un brano… (SheetSage2), un file MIDI o il pianoforte. Senza spartito il modello scrive un proprio piano di sola melodia.",
-        "precisionNote": "La precisione del modello (q8_0, q4_0, bf16) non c’entra con il piano: la imposta Qualità nella scheda Brano. q4_0 risparmia memoria video a un piccolo costo in qualità, qualunque sia il piano.",
+        "precisionNote": "La precisione del modello (q8_0, q4_0, bf16) non c’entra con il piano: la imposta Qualità in Impostazioni. q4_0 risparmia memoria video a un piccolo costo in qualità, qualunque sia il piano.",
         "abcFooter": "Il modo più semplice non è scrivere ABC da zero ma prenderlo da un brano con Da un brano… (SheetSage2), poi ritoccare a mano le battute che servono."
       }
     },
@@ -1025,13 +1025,13 @@ export default {
       "hint": "Circa {n} min: un testo più corto viene cantato e suonato fino a quella durata, uno più lungo viene tagliato lì.",
       "label": "Durata",
       "minutes": "{n} min",
-      "ownHint": "Impostata a mano in Regolazioni (Token min / max)."
+      "ownHint": "Impostata a mano in Impostazioni (Token min / max)."
     },
     "lines": "Righe: {n}",
     "linesAbout": "Righe: {n}, circa {time}",
     "linesAboutHint": "Una stima dai tuoi brani precedenti: circa {s} s a riga. Per la durata Auto.",
     "manual": {
-      "abcGiven": "lo spartito dalla scheda Melodia",
+      "abcGiven": "le note del modulo",
       "changed": "{n} di {total} modificati",
       "console": "Console: tutti i gruppi insieme",
       "consoleTitle": "Console di YuE2",

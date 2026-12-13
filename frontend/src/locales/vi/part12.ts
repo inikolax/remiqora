@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano roll",
         "sheet": "Bản nhạc",
-        "simple": "Đơn giản"
+        "simple": "Theo lời"
       },
       "soon": "Giai điệu trên lời bài hát: sắp ra mắt",
       "soonShort": "sắp có"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "Quyền truy cập MIDI chưa được cho phép: hãy chơi bằng chuột"
     },
     "empty": {
-      "title": "Chưa có giai điệu",
       "lead": "Bản nhạc cho YuE2 biết cách hát: giai điệu giọng hát, các đoạn nghỉ của nhạc cụ và hợp âm. Nếu không có, mô hình sẽ tự nghĩ ra giai điệu.",
       "drawTitle": "Vẽ từ đầu",
       "drawLead": "Bộ khung dựng từ lời bài hát: chỉ còn việc vẽ các nốt",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "Nhập MIDI",
       "midiLead": "Từ DAW, ứng dụng soạn nhạc hoặc một trang web",
       "drop": "Thả tệp .mid vào đây",
-      "orPick": "hoặc chọn một tệp",
       "midiNote": "Giữ lại hai phần: các phần phụ (trống, bass) bị bỏ.",
       "or": "hoặc",
       "playPiano": "chơi bằng piano",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Kéo một chấm lên hoặc xuống (hoặc bấm ↑ ↓): nốt di chuyển theo gam. Nhấp vào một âm tiết để nghe nốt của nó. Nhịp điệu được sửa trong piano roll.",
       "hintFree": "Kéo một chấm lên hoặc xuống (hoặc bấm ↑ ↓): nốt di chuyển theo nửa cung. Nhấp vào một âm tiết để nghe nốt của nó. Nhịp điệu được sửa trong piano roll.",
       "noLyricsTitle": "Lời bài hát trước đã",
-      "noLyrics": "Hãy viết lời ở tab Bài hát: mỗi dòng sẽ có một giai điệu riêng trên lời của nó.",
+      "noLyrics": "Hãy viết lời trong biểu mẫu: mỗi dòng sẽ có một giai điệu riêng trên lời của nó.",
       "noVocalTitle": "Bản nhạc chưa có nốt giọng hát",
       "noVocal": "Lấy giai điệu của một bài hát có sẵn, chơi bằng piano, hoặc vẽ bằng bút chì trong piano roll.",
       "fromSong": "Từ một bài hát…",

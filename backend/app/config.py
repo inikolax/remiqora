@@ -103,6 +103,12 @@ YUE2_MODEL_PATH = _env_path(
     "YUE2_MODEL_PATH",
     str(YUE2_DIR / "models" / "Yue2-3B-GGUF"),
 )
+# The instrumental adapter (an AR LoRA, CC BY-NC 4.0 like YuE2's weights): merged into YuE2 at model load, it makes
+# songs without vocals. Optional, fetched from the Models page (engine_parts "yue2-instrumental").
+YUE2_INSTRUMENTAL_LORA_PATH = _env_path(
+    "YUE2_INSTRUMENTAL_LORA_PATH",
+    str(YUE2_MODEL_PATH / "adapters" / "ar_lora_inst_v3abc.bf16.safetensors"),
+)
 SHEETSAGE_MODEL_PATH = _env_path(
     "SHEETSAGE_MODEL_PATH",
     str(YUE2_DIR / "models" / "SheetSage2-GGUF" / "sheetsage2-orig.gguf"),
@@ -181,6 +187,22 @@ STABLE_AUDIO_DEVICE = os.getenv("STABLE_AUDIO_DEVICE", "").strip()
 STABLE_AUDIO_CPU_PORT = int(os.getenv("STABLE_AUDIO_CPU_PORT", "8003"))
 PROMPT_ASSISTANT_PORT = int(os.getenv("PROMPT_ASSISTANT_PORT", "8004"))
 COVER_SERVER_PORT = int(os.getenv("COVER_SERVER_PORT", "8005"))
+# ACE Music V1 Flash (ACE-Music/ACE-Music-V1-Flash): its own Rust service (acemusic.exe serve) driving a Python model
+# executor. The folder holds bin/acemusic(.exe), src/ (the source at the release tag, a uv project whose .venv is the
+# executor's Python), models/ (config.json, lm/, dit/, decoder/ from Hugging Face) and library/ (the service's own
+# song library; Remiqora copies each finished song into its own). A source checkout looks in external/acemusic
+# (git-ignored; on the dev box a junction to E:\AI\ACEMusic); the desktop app points ACE_MUSIC_DIR at its own copy.
+ACE_MUSIC_DIR = _env_path("ACE_MUSIC_DIR", str(Path(__file__).resolve().parents[2] / "external" / "acemusic"))
+ACE_MUSIC_PORT = int(os.getenv("ACE_MUSIC_PORT", "8006"))
+ACE_MUSIC_DEVICE = os.getenv("ACE_MUSIC_DEVICE", "").strip()
+# Apple silicon (macOS) runs all three of ACE Music's models on MLX: the executor's `--backend mlx --lm-backend mlx`,
+# its `--extra mlx` environment, and the language model MLX quantized ahead of time (models/lm-mlx-4bit) with the draft
+# model (models/drafter). There is no other runtime to choose there (engine_settings: the `lm` choice is fixed).
+ACE_MUSIC_MLX = IS_MACOS
+# The language model's runtime: "transformers" (BF16, stock PyTorch; no vLLM, whose Windows wheel is a community
+# build) or "vllm" when the executor's environment has it; "mlx" on Apple silicon.
+_ACE_MUSIC_LM_DEFAULT = "mlx" if ACE_MUSIC_MLX else "transformers"
+ACE_MUSIC_LM_BACKEND = os.getenv("ACE_MUSIC_LM_BACKEND", _ACE_MUSIC_LM_DEFAULT).strip() or _ACE_MUSIC_LM_DEFAULT
 COVER_DEVICE = os.getenv("COVER_DEVICE", "").strip()
 # Extra sd-server flags for small cards, e.g. "--offload-to-cpu --vae-tiling" (empty: everything stays on the GPU).
 COVER_EXTRA_ARGS = os.getenv("COVER_EXTRA_ARGS", "").split()
@@ -190,10 +212,12 @@ STABLE_AUDIO_PRELOAD = os.getenv("STABLE_AUDIO_PRELOAD", "medium").strip()
 # Concurrent residency: every engine pinned to its own device, all devices distinct.
 # Otherwise switching stays exclusive (one engine on the GPU at a time).
 _ENGINE_DEVICES = [ACE_STEP_DEVICE, YUE2_DEVICE, STABLE_AUDIO_DEVICE]
-# The cover engine joins only when it has a device of its own; without one, concurrent mode starts it on the
-# default GPU next to the others.
+# The cover engine and ACE Music join only when they have a device of their own; without one, concurrent mode starts
+# them on the default GPU next to the others (so a setup made before ACE Music keeps its concurrent mode).
 if COVER_DEVICE:
     _ENGINE_DEVICES.append(COVER_DEVICE)
+if ACE_MUSIC_DEVICE:
+    _ENGINE_DEVICES.append(ACE_MUSIC_DEVICE)
 ALLOW_CONCURRENT_MODELS = all(_ENGINE_DEVICES) and len(set(_ENGINE_DEVICES)) == len(_ENGINE_DEVICES)
 CUDA_LIB_DIR = _env_path("CUDA_LIB_DIR", str(CUDA_BIN_DIR.parent / "lib"))
 
@@ -221,6 +245,18 @@ else:
     raise RuntimeError(f"Unsupported platform for YuE2: {sys.platform}")
 
 SDCPP_BIN = SDCPP_DIR / "bin" / ("sd-server.exe" if IS_WINDOWS else "sd-server")
+ACE_MUSIC_BIN = ACE_MUSIC_DIR / "bin" / ("acemusic.exe" if IS_WINDOWS else "acemusic")
+ACE_MUSIC_PYTHON = ACE_MUSIC_DIR / "src" / ".venv" / ("Scripts" if IS_WINDOWS else "bin") / ("python.exe" if IS_WINDOWS else "python")
+ACE_MUSIC_MODELS_DIR = ACE_MUSIC_DIR / "models"
+# vLLM lives in the same environment as the audio models (uv sync --extra pytorch --extra vllm, as the engine's
+# pyproject intends: one torch for both); it loads the compressed checkpoints lm-int4 / lm-fp8 beside lm/.
+# A POSIX venv keeps its packages under lib/python3.X/: the environment is made on Python 3.13 (desktop/manifest.json
+# "aceMusic", setup_linux.sh), another 3.X found there is taken too.
+_ACE_MUSIC_VENV = ACE_MUSIC_DIR / "src" / ".venv"
+_ACE_MUSIC_SITE = (_ACE_MUSIC_VENV / "Lib" / "site-packages" if IS_WINDOWS
+                   else next(iter(sorted((_ACE_MUSIC_VENV / "lib").glob("python3.*/site-packages"))), None)
+                   or _ACE_MUSIC_VENV / "lib" / "python3.13" / "site-packages")
+ACE_MUSIC_VLLM_MARKER = _ACE_MUSIC_SITE / "vllm" / "__init__.py"
 
 MODELS: dict[str, ModelDefinition] = {
     "ace_step": ModelDefinition(
@@ -314,6 +350,43 @@ MODELS: dict[str, ModelDefinition] = {
                 health_url=f"http://127.0.0.1:{STABLE_AUDIO_API_PORT}/health",
                 # The server answers /health before the weights are loaded (they warm up in the
                 # background), so this only covers Python start-up and imports.
+                startup_timeout=180.0,
+            ),
+        ],
+    ),
+    "ace_music": ModelDefinition(
+        id="ace_music",
+        label="ACE Music V1 Flash",
+        proxy_prefix="acemusic",
+        proxy_target=f"http://127.0.0.1:{ACE_MUSIC_PORT}",
+        health_url=f"http://127.0.0.1:{ACE_MUSIC_PORT}/api/identity",
+        processes=[
+            ProcessSpec(
+                name="ace_music_service",
+                cwd=ACE_MUSIC_DIR,
+                cmd=[
+                    str(ACE_MUSIC_BIN), "serve",
+                    "--port", str(ACE_MUSIC_PORT),
+                    "--models", str(ACE_MUSIC_MODELS_DIR),
+                    "--out", str(ACE_MUSIC_DIR / "library"),
+                    # Apple silicon runs the engine on MLX (its `--extra mlx` environment); everything else on PyTorch.
+                    # With MLX for both the audio and the language model the service keeps its plan for the chip
+                    # (whether the song is written first and rendered afterwards, on chips other than Max and Ultra).
+                    "--backend", "mlx" if ACE_MUSIC_MLX else "pytorch",
+                    "--lm-backend", ACE_MUSIC_LM_BACKEND,
+                ],
+                extra_path_dirs=[FFMPEG_BIN_DIR],
+                env={
+                    "PYTHONUTF8": "1",
+                    "ACEMUSIC_PYTHON": str(ACE_MUSIC_PYTHON),
+                    # settings.json and service.log next to the install, not in the user's ~/.config
+                    "XDG_CONFIG_HOME": str(ACE_MUSIC_DIR / "config"),
+                    "HF_HUB_OFFLINE": "1",
+                    **({"CUDA_VISIBLE_DEVICES": ACE_MUSIC_DEVICE} if ACE_MUSIC_DEVICE else {}),
+                },
+                # The service answers as soon as it listens; the models warm up behind it (/api/info readiness),
+                # which the queue waits for before its first song.
+                health_url=f"http://127.0.0.1:{ACE_MUSIC_PORT}/api/identity",
                 startup_timeout=180.0,
             ),
         ],

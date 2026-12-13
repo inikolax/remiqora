@@ -38,7 +38,7 @@ export interface LibSong {
   latest: number
 }
 
-export const ENGINES: ModelId[] = ['yue2', 'ace_step', 'stable_audio']
+export const ENGINES: ModelId[] = ['yue2', 'ace_step', 'stable_audio', 'ace_music']
 export const isEngine = (origin: TrackOrigin): origin is ModelId => (ENGINES as TrackOrigin[]).includes(origin)
 
 export function toLibTrack(t: SavedTrack): LibTrack {

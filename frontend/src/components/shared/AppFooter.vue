@@ -23,12 +23,16 @@ interface LicenseRow {
   note: string
   /** `name` is a message key, not a product name. */
   translated?: boolean
+  /** The start of `name` (`siteText`) links to the project's site, where its licence asks for that. */
+  site?: string
+  siteText?: string
 }
 
 const rows: LicenseRow[] = [
   { name: 'Remiqora', license: 'MIT', url: 'https://github.com/inikolax/remiqora/blob/master/LICENSE', note: 'footer.remiqoraNote' },
   // the engines in the rail's order, then the models that help them, then the runtimes
   { name: 'YuE2-3B', license: 'CC BY-NC 4.0', url: 'https://creativecommons.org/licenses/by-nc/4.0/', note: 'footer.yueNote' },
+  { name: 'ACE Music V1 Flash', license: 'ACE Music v1 Flash Community License', url: 'https://acemusic.ai', note: 'footer.aceMusicNote', site: 'https://acemusic.ai', siteText: 'ACE Music' },
   { name: 'ACE-Step 1.5', license: 'MIT', url: 'https://github.com/ace-step/ACE-Step-1.5', note: 'footer.aceNote' },
   { name: 'Stable Audio 3', license: 'Stability AI Community License', url: 'https://stability.ai/community-license-agreement', note: 'footer.sa3Note' },
   // licences as the model cards on Hugging Face give them (checked 2026-11-19)
@@ -77,7 +81,11 @@ const rows: LicenseRow[] = [
       <table class="w-full border-collapse text-xs">
         <tbody class="align-top">
           <tr v-for="r in rows" :key="r.name" class="border-b border-border/60">
-            <td class="w-1/3 py-2 pe-3 font-medium text-text">{{ r.translated ? t(r.name) : r.name }}</td>
+            <td class="w-1/3 py-2 pe-3 font-medium text-text">
+              <!-- ACE Music's licence (section 3) asks for "ACE Music" linked to acemusic.ai -->
+              <template v-if="r.site"><a :href="r.site" target="_blank" rel="noopener" class="text-accent1-text hover:underline">{{ r.siteText }}</a>{{ r.name.slice(r.siteText?.length ?? 0) }}</template>
+              <template v-else>{{ r.translated ? t(r.name) : r.name }}</template>
+            </td>
             <td class="py-2">
               <a :href="r.url" target="_blank" rel="noopener" class="text-accent1-text hover:underline">{{ r.license }}</a>
               <span class="mt-1 block">{{ t(r.note) }}</span>

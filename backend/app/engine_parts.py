@@ -1,9 +1,11 @@
-"""Downloadable parts of ACE-Step, YuE2 and the cover engine for the Models page (Stable Audio 3 has its own, app/sa3_weights.py).
+"""Downloadable parts of ACE-Step, YuE2, ACE Music and the cover engine for the Models page (Stable Audio 3 has its own, app/sa3_weights.py).
 
 Each part is fetched by the engine's own tool, the way the installers do it: ACE-Step's `acestep-download`
 (Hugging Face, ModelScope as its fallback) and audio.cpp's `tools/model_manager_v2.py install <package>`.
 The cover engine (stable-diffusion.cpp's sd-server + Z-Image-Turbo) has no tool of its own: curl fetches the pinned
-release zips and the three weight files, and the backend's Python unpacks the zips.
+release zips and the three weight files, and the backend's Python unpacks the zips. YuE2's optional instrumental
+adapter (one LoRA file) is fetched by curl too. ACE Music's weights come from Hugging Face at a pinned revision, through
+the `hf` command of the engine's own environment (the desktop installer fetches them the same way).
 None of them reports byte counts, so progress is the growth of the folder the part lands in against its known size.
 One download at a time; stopping kills the tool, and the next run picks up what it left.
 
@@ -27,8 +29,9 @@ from typing import Callable, Literal, Optional
 
 from . import aproc, bg
 from . import engine_settings, features
-from .config import (ACE_STEP_DIR, COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL, IS_MACOS, LOG_DIR,
-                     MUSCRIPTOR_MODEL_PATH, SDCPP_DIR, SHEETSAGE_MODEL_PATH, UV_BIN, YUE2_DIR, YUE2_MODEL_PATH)
+from .config import (ACE_MUSIC_MLX, ACE_MUSIC_MODELS_DIR, ACE_MUSIC_PYTHON, ACE_STEP_DIR, COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL, IS_MACOS, LOG_DIR,
+                     MUSCRIPTOR_MODEL_PATH, SDCPP_DIR, SHEETSAGE_MODEL_PATH, UV_BIN, YUE2_DIR, YUE2_INSTRUMENTAL_LORA_PATH,
+                     YUE2_MODEL_PATH)
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -52,6 +55,8 @@ class Part:
     packages: tuple[tuple[str, Path], ...] = ()
     # how it is removed: a folder to delete, or a YuE2 package to uninstall
     remove: Optional[Callable[[], list[str]]] = None
+    # more places a download grows in before its files reach `folders` (Hugging Face's .incomplete files), for progress
+    progress: tuple[Path, ...] = ()
 
 
 def _ace(model: Optional[str]) -> Callable[..., list[tuple[list[str], Path]]]:
@@ -115,6 +120,71 @@ for _p, _size in (("q8_0", 4_260_000_000), ("q4_0", 2_670_000_000), ("bf16", 7_2
               (lambda p=_p: p in features.yue2_precisions()), _yue2(f"yue2_main_{_p}"),
               remove=(lambda p=_p: [f"yue2_main_{p}"]), packages=((f"yue2_main_{_p}", YUE2_MODEL_PATH),)))
 
+# The cover engine (below) and the YuE2 instrumental adapter are single files that curl fetches from Hugging Face.
+_CURL = ["curl", "--location", "--fail", "--retry", "3", "--silent", "--show-error"]
+
+# YuE2's instrumental adapter: an AR LoRA merged into the model at load (gen_queue), one file. (URL, size in bytes,
+# Hugging Face repo, path in the repo, SHA-256 for a check without the network.)
+YUE2_INSTRUMENTAL_FILE = (
+    "https://huggingface.co/Mothersuperior/YuE2-instrumental-cot-full-loras/resolve/main/ar_lora_inst_v3abc.bf16.safetensors",
+    139_502_088, "Mothersuperior/YuE2-instrumental-cot-full-loras", "ar_lora_inst_v3abc.bf16.safetensors",
+    "e408fd3148b75b1165f7ddbf63db575d83bb6402a0b5f876fcb767dbcb2c5414")
+
+
+def yue2_instrumental_installed() -> bool:
+    """The adapter is there whole: the known size (a file picked through YUE2_INSTRUMENTAL_LORA_PATH: any size)."""
+    path = YUE2_INSTRUMENTAL_LORA_PATH
+    try:
+        return path.is_file() and (path.name != YUE2_INSTRUMENTAL_FILE[3] or path.stat().st_size == YUE2_INSTRUMENTAL_FILE[1])
+    except OSError:
+        return False
+
+
+def _yue2_instrumental_commands(overwrite: bool = False) -> list[tuple[list[str], Path]]:
+    """curl into the adapter's folder; an unfinished download is resumed (-C -), all of it fetched again with overwrite."""
+    path = YUE2_INSTRUMENTAL_LORA_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not overwrite and yue2_instrumental_installed():
+        return []
+    return [([*_CURL, *([] if overwrite else ["--continue-at", "-"]), "--output", path.name, YUE2_INSTRUMENTAL_FILE[0]],
+             path.parent)]
+
+
+def _rm_file(path: Path) -> list[str]:
+    path.unlink(missing_ok=True)
+    return []
+
+
+_add(Part("yue2-instrumental", "yue2", "adapter", YUE2_INSTRUMENTAL_FILE[1], (YUE2_INSTRUMENTAL_LORA_PATH,),
+          yue2_instrumental_installed, _yue2_instrumental_commands, remove=lambda: _rm_file(YUE2_INSTRUMENTAL_LORA_PATH)))
+
+
+def _verify_yue2_instrumental(problems: list[dict], tally: dict) -> None:
+    """The size, then the SHA-256 against Hugging Face's list, or against the known one offline."""
+    path = YUE2_INSTRUMENTAL_LORA_PATH
+    url, want, repo, rel, sha = YUE2_INSTRUMENTAL_FILE
+    tally["files"] += 1
+    if not _is_file(path):
+        problems.append({"file": path.name, "reason": "missing"})
+        return
+    size = path.stat().st_size
+    if path.name != rel:
+        tally["bytes"] += size  # a file picked through YUE2_INSTRUMENTAL_LORA_PATH: nothing to compare it with
+        return
+    if size != want:
+        problems.append({"file": path.name, "reason": f"{size} bytes instead of {want}"})
+        return
+    tally["bytes"] += size
+    remote = _remote_files(repo)
+    tally["online"] = remote is not None
+    lfs = ((remote or {}).get(rel) or {}).get("lfs")
+    if lfs and lfs.get("size") != size:
+        tally["outdated"].append(rel)  # the repository holds another version now; ours matches the known size
+        return
+    tally["hashed"] += 1
+    if _sha256_file(path) != (lfs["oid"] if lfs else sha):
+        problems.append({"file": path.name, "reason": "the SHA-256 differs from Hugging Face's"})
+
 
 # The cover engine. The release is pinned: sd.cpp's rolling master-N tags rename binaries and flags now and then.
 SDCPP_RELEASE = "master-1106-532d2c1"
@@ -142,7 +212,6 @@ COVER_FILES: dict[str, tuple[str, int, str, str]] = {
                        335_304_388, "Comfy-Org/z_image_turbo", "split_files/vae/ae.safetensors"),
 }
 _COVER_WANTED = (COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL)
-_CURL = ["curl", "--location", "--fail", "--retry", "3", "--silent", "--show-error"]
 
 
 def _cover_file_ok(name: str) -> bool:
@@ -237,6 +306,115 @@ def _rm_folder(path: Path) -> list[str]:
     return []
 
 
+# ACE Music V1 Flash: the weights at the revision the desktop installer pins (desktop/manifest.json "aceMusic"; bump
+# both together). `hf download --local-dir` keeps unfinished files under models/.cache/huggingface/download/<folder>.
+ACE_MUSIC_REPO = "ACE-Music/ACE-Music-V1-Flash"
+ACE_MUSIC_REVISION = "24af681c6be59f85cca8213a898de2e0b854ea04"
+_AM = ACE_MUSIC_MODELS_DIR
+_AM_HF = ACE_MUSIC_PYTHON.parent / ("hf.exe" if IS_WINDOWS else "hf")
+_AM_CACHE = _AM / ".cache" / "huggingface" / "download"
+_AM_MAIN_FOLDERS = ("dit", "decoder")
+_AM_MAIN_BYTES = 1_304 + 5_898_865_865 + 724_342_072
+# part id -> (folder, bytes): the language models; which `lm` settings load each folder
+ACE_MUSIC_LM_PARTS = {"ace-music-lm-int4": ("lm-int4", 1_979_654_567), "ace-music-lm-bf16": ("lm", 3_931_408_909),
+                      "ace-music-lm-fp8": ("lm-fp8", 2_561_005_174)}
+# Apple silicon (MLX) instead: the language model MLX quantized to 4 bits ahead of time and the DSpark draft model, the
+# folders upstream's own download fetches there (desktop/manifest.json "aceMusic.mlx"); the draft model only speeds the
+# language model up, so it can be removed
+ACE_MUSIC_MLX_PARTS = {"ace-music-lm-mlx-4bit": ("lm-mlx-4bit", 1_131_368_530), "ace-music-drafter": ("drafter", 3_112_622_683)}
+_AM_LM_FOLDER = {"transformers-bf16": "lm", "vllm-bf16": "lm", "vllm-int4": "lm-int4", "vllm-fp8": "lm-fp8",
+                 "mlx-int4": "lm-mlx-4bit"}
+
+
+def _am_folder_ok(name: str) -> bool:
+    """A model folder is whole: config.json and a .safetensors file, and no unfinished download of it."""
+    folder = _AM / name
+    try:
+        if not (folder / "config.json").is_file() or not any(folder.glob("*.safetensors")):
+            return False
+        return not any((_AM_CACHE / name).rglob("*.incomplete"))
+    except OSError:
+        return False
+
+
+def _am_main_installed() -> bool:
+    return _is_file(_AM / "config.json") and all(_am_folder_ok(f) for f in _AM_MAIN_FOLDERS)
+
+
+def _am_commands(files: tuple[str, ...], folders: tuple[str, ...]) -> Callable[..., list[tuple[list[str], Path]]]:
+    def commands(overwrite: bool = False) -> list[tuple[list[str], Path]]:
+        _AM.mkdir(parents=True, exist_ok=True)
+        include = [a for p in (*files, *(f"{f}/*" for f in folders)) for a in ("--include", p)]
+        return [([str(_AM_HF), "download", ACE_MUSIC_REPO, "--revision", ACE_MUSIC_REVISION, "--local-dir", str(_AM),
+                  *include, *(["--force-download"] if overwrite else [])], _AM)]
+    return commands
+
+
+def _am_remove(folder: str) -> Callable[[], list[str]]:
+    def remove() -> list[str]:
+        if (_AM / folder).exists():
+            shutil.rmtree(_AM / folder, ignore_errors=False)
+        shutil.rmtree(_AM_CACHE / folder, ignore_errors=True)
+        return []
+    return remove
+
+
+_add(Part("ace-music-main", "ace_music", "main", _AM_MAIN_BYTES, (_AM / "config.json", *(_AM / f for f in _AM_MAIN_FOLDERS)),
+          _am_main_installed, _am_commands(("config.json",), _AM_MAIN_FOLDERS), required=True,
+          progress=tuple(_AM_CACHE / f for f in _AM_MAIN_FOLDERS)))
+for _id, (_folder, _size) in (ACE_MUSIC_MLX_PARTS if ACE_MUSIC_MLX else ACE_MUSIC_LM_PARTS).items():
+    _add(Part(_id, "ace_music", "lm", _size, (_AM / _folder,), (lambda f=_folder: _am_folder_ok(f)),
+              _am_commands((), (_folder,)), remove=_am_remove(_folder), progress=(_AM_CACHE / _folder,)))
+
+
+def _verify_ace_music(part: Part, problems: list[dict], tally: dict) -> None:
+    """Each file against Hugging Face's list at the pinned revision: the size, and the SHA-256 of the large ones.
+    Offline: the safetensors files against their own headers, as for ACE-Step."""
+    folders = [p.name for p in part.folders if p.name != "config.json"]
+    for name in folders:
+        if any((_AM_CACHE / name).rglob("*.incomplete")):
+            problems.append({"file": f"{name}/", "reason": "an unfinished download"})
+    remote = _remote_files(ACE_MUSIC_REPO, ACE_MUSIC_REVISION)
+    tally["online"] = remote is not None
+    if remote is None:
+        for name in folders:
+            folder = _AM / name
+            if not folder.is_dir():
+                problems.append({"file": name, "reason": "missing"})
+                continue
+            for path in folder.rglob("*.safetensors"):
+                tally["files"] += 1
+                try:
+                    why = _safetensors_problem(path)
+                except OSError as exc:
+                    why = f"cannot be read: {exc.strerror or exc}"
+                if why:
+                    problems.append({"file": str(path.relative_to(_AM)).replace("\\", "/"), "reason": why})
+                else:
+                    tally["bytes"] += path.stat().st_size
+        if any(p.name == "config.json" for p in part.folders) and not _is_file(_AM / "config.json"):
+            problems.append({"file": "config.json", "reason": "missing"})
+        return
+    wanted = [rel for rel in remote if rel.split("/")[0] in folders or (rel == "config.json" and _AM / rel in part.folders)]
+    for rel in sorted(wanted):
+        path = _AM / rel
+        tally["files"] += 1
+        if not _is_file(path):
+            problems.append({"file": rel, "reason": "missing"})
+            continue
+        size = path.stat().st_size
+        want = remote[rel].get("size")
+        if want is not None and size != want:
+            problems.append({"file": rel, "reason": f"{size} bytes instead of {want}"})
+            continue
+        tally["bytes"] += size
+        lfs = remote[rel].get("lfs")
+        if lfs:
+            tally["hashed"] += 1
+            if _sha256_file(path) != lfs["oid"]:
+                problems.append({"file": rel, "reason": "the SHA-256 differs from Hugging Face's"})
+
+
 def _size(path: Path) -> int:
     """Bytes under a folder, or of one file; 0 where it is missing or unreadable."""
     try:
@@ -259,6 +437,8 @@ def engine_bytes(engine: str) -> int:
         return _size(YUE2_MODEL_PATH.parent)
     if engine == "cover":
         return _size(_SDCPP_MODELS_DIR) + _size(_SDCPP_BIN_DIR)
+    if engine == "ace_music":
+        return _size(_AM)
     return 0
 
 
@@ -278,6 +458,12 @@ async def delete(part_id: str, engine_running: bool) -> None:
             raise PermissionError("it is the model ACE-Step starts with; pick another in the settings first")
     if part.engine == "yue2" and features.yue2_precisions() == [part_id.removeprefix("yue2-")]:
         raise PermissionError("it is the only YuE2 precision; YuE2 needs one")
+    if part.engine == "ace_music":
+        folder = part.folders[0].name
+        if _AM_LM_FOLDER.get(engine_settings.get("ace_music")["lm"]) == folder:
+            raise PermissionError("it is the language model ACE Music starts with; pick another in the settings first")
+        if features.ace_music_lms() == [folder]:
+            raise PermissionError("it is the only ACE Music language model; ACE Music needs one")
     packages = await asyncio.to_thread(part.remove)
     for pkg in packages:
         proc = await aproc.create_subprocess_exec(
@@ -375,8 +561,12 @@ def verify(part_id: str) -> dict:
         raise KeyError(part_id)
     problems: list[dict] = []
     tally: dict = {"files": 0, "bytes": 0, "hashed": 0, "outdated": [], "online": False}
-    if part_id == "cover-main":
+    if part.engine == "ace_music":
+        _verify_ace_music(part, problems, tally)
+    elif part_id == "cover-main":
         _verify_cover_models(problems, tally)
+    elif part_id == "yue2-instrumental":
+        _verify_yue2_instrumental(problems, tally)
     elif part_id == "cover-server":
         tally["files"] += 1
         if features.has_cover_server():
@@ -416,8 +606,9 @@ def verify(part_id: str) -> dict:
                             tally["bytes"] += path.stat().st_size
     return {"part": part_id, "ok": not problems and tally["files"] > 0, "problems": problems,
             "files": tally["files"], "bytes": tally["bytes"], "hashed": tally["hashed"], "outdated": tally["outdated"],
-            "method": "sha256" if tally["hashed"] else ("size" if part.engine == "cover" else "structure"),
-            "offline": (bool(part.packages) or part_id == "cover-main") and not tally["online"]}
+            "method": "sha256" if tally["hashed"] else ("size" if part.engine == "cover" or part_id == "yue2-instrumental" else "structure"),
+            "offline": (bool(part.packages) or part_id in ("cover-main", "yue2-instrumental") or part.engine == "ace_music")
+                       and not tally["online"]}
 
 
 async def reinstall(part_id: str, engine_running: bool) -> None:
@@ -447,6 +638,8 @@ def engine_ready(engine: str) -> bool:
         return (YUE2_DIR / "tools" / "model_manager_v2.py").is_file()
     if engine == "cover":
         return shutil.which("curl") is not None
+    if engine == "ace_music":
+        return _is_file(_AM_HF)
     return False
 
 
@@ -537,12 +730,15 @@ async def _run(part: Part, d: Download, overwrite: bool = False) -> None:
     log_path = LOG_DIR / "engine_downloads.log"
     # Not created here: acestep-download takes an existing folder for a finished download and skips it.
     # All of the part's folders count: ACE-Step's main bundle fills four of them one after another.
-    baseline = await asyncio.to_thread(part_bytes, part)
+    def grown_bytes() -> int:
+        return part_bytes(part) + sum(_size(p) for p in part.progress)
+
+    baseline = await asyncio.to_thread(grown_bytes)
     stop = asyncio.Event()
 
     async def watch() -> None:
         while not stop.is_set():
-            grown = max(0, await asyncio.to_thread(part_bytes, part) - baseline)
+            grown = max(0, await asyncio.to_thread(grown_bytes) - baseline)
             d.done = min(grown, int(d.total * 0.99))
             try:
                 await asyncio.wait_for(stop.wait(), timeout=1.5)

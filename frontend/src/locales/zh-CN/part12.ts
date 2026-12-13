@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "钢琴卷帘",
         "sheet": "乐谱",
-        "simple": "简易"
+        "simple": "按歌词"
       },
       "soon": "歌词上的旋律：即将推出",
       "soonShort": "即将推出"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "未允许访问 MIDI：请用鼠标弹奏"
     },
     "empty": {
-      "title": "还没有旋律",
       "lead": "乐谱告诉 YuE2 该怎么唱：人声旋律、乐器的间歇和和弦。没有乐谱时，模型会自行编旋律。",
       "drawTitle": "从零开始绘制",
       "drawLead": "根据歌词生成骨架：只剩音符待你绘制",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "导入 MIDI",
       "midiLead": "来自 DAW、打谱软件或网站",
       "drop": "将 .mid 文件拖到此处",
-      "orPick": "或选择文件",
       "midiNote": "保留两个声部：其余部分（鼓、贝斯）会被舍弃。",
       "or": "或",
       "playPiano": "用钢琴弹奏",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "上下拖动圆点（或按 ↑ ↓）：音符沿音阶移动。点击音节可听到它的音。节奏请在钢琴卷帘中编辑。",
       "hintFree": "上下拖动圆点（或按 ↑ ↓）：音符按半音移动。点击音节可听到它的音。节奏请在钢琴卷帘中编辑。",
       "noLyricsTitle": "请先写歌词",
-      "noLyrics": "请在“歌曲”标签页写歌词：每一行都会在其歌词上得到各自的旋律。",
+      "noLyrics": "请在表单里写歌词：每一行都会在其歌词上得到各自的旋律。",
       "noVocalTitle": "乐谱还没有人声音符",
       "noVocal": "提取已完成歌曲的旋律，用钢琴弹奏，或在钢琴卷帘中用铅笔绘制。",
       "fromSong": "从歌曲…",

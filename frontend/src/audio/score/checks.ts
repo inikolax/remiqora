@@ -1,4 +1,4 @@
-import { DEFAULT_SECTION_BARS, SECTION_TYPES, sectionTypeFromTag, ticksPerBar } from './types'
+import { DEFAULT_SECTION_BARS, SECTION_TYPES, barAt, sectionTypeFromTag } from './types'
 import type { Note, Score, SectionType } from './types'
 import { addSection, fillChords } from './edit'
 import { scoreToAbc } from './write'
@@ -102,17 +102,16 @@ function countTypes(types: SectionType[]): Record<SectionType, number> {
 }
 
 /** The bars where a voice sounds. */
-function soundingBars(notes: Note[], tpb: number): Set<number> {
+function soundingBars(notes: Note[], score: Score): Set<number> {
   const bars = new Set<number>()
   for (const n of notes) {
-    for (let b = Math.floor(n.start / tpb); b <= Math.floor((n.start + n.dur - 1) / tpb); b++) bars.add(b)
+    for (let b = barAt(score, n.start); b <= barAt(score, n.start + n.dur - 1); b++) bars.add(b)
   }
   return bars
 }
 
 export function validate(score: Score, opts: CheckOptions = {}): Check[] {
   const out: Check[] = []
-  const tpb = ticksPerBar(score.meter)
   const vocal = score.voices.vocal
 
   // key, tempo, chords
@@ -187,8 +186,8 @@ export function validate(score: Score, opts: CheckOptions = {}): Check[] {
   }
 
   // the instrument over the singing: YuE2 itself keeps the Ins voice for intros and breaks
-  const vBars = soundingBars(vocal, tpb)
-  const both = [...soundingBars(score.voices.ins, tpb)].filter((b) => vBars.has(b)).sort((a, b) => a - b)
+  const vBars = soundingBars(vocal, score)
+  const both = [...soundingBars(score.voices.ins, score)].filter((b) => vBars.has(b)).sort((a, b) => a - b)
   if (score.voices.ins.length) {
     out.push({ id: 'insOverlap', level: both.length ? 'info' : 'ok', params: { bars: both.length }, ...(both.length ? { bars: both } : {}) })
   }

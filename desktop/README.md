@@ -68,6 +68,8 @@ Optional (ids from [`src/bootstrap/features.js`](src/bootstrap/features.js)):
 | `aceXl` | `ace-xl-model` (`acestep-v15-xl-base`, ~20 GB, warned below 16 GB of video memory) | off |
 | `stableAudio` | `stable-audio` (the sa3-server environment, ~4.5 GB) and `sa3-models` (the checkpoints ticked under it, `sa3Models`; gated, so the screen signs in with Hugging Face in the browser, `src/hfLogin.js`, or checks a pasted token; a pasted token is written to `cache/huggingface/token` at the start, the sign-in's 8-hour token only reaches this run's downloads as `HF_TOKEN`) | off |
 | `assistant` | `prompt-assistant` (the prompt assistant's environment for *From an idea*, ~4 GB, mostly linked from the uv cache when Stable Audio 3 is picked too; its Qwen3.5 model is downloaded later on the app's Models page) | off |
+| `cover` | `cover-server`, `cover-models` (stable-diffusion.cpp's sd-server and Z-Image Turbo, ~10 GB) | on with 8 GB of video memory or more and on Apple Silicon |
+| `aceMusic` | `ace-music-bin` (the prebuilt `acemusic` service), `ace-music-env` (the source at the release commit with `external/patches/ace-music.patch`, `uv sync --frozen` on a uv-managed Python 3.13 with vLLM; without vLLM if it cannot be installed, then BF16 is fetched and the next app version tries again), `ace-music-models` (the weights at a pinned revision and the language models ticked, `aceMusicLms`: INT4 by default, BF16, FP8; ~13 GB with INT4). Windows x64 only for now | off |
 
 The choice is saved as `features` in the user-data `config.json` and is always widened by what is already on disk, so a
 later run only adds. An install from before the choice existed (it has a `state.json`) keeps everything it had. The app
@@ -88,6 +90,7 @@ Everything lives under the chosen folder, so removing it removes the app's data:
 | `engines/Demucs` | a uv project with Demucs and CUDA torch | PyPI / PyTorch index |
 | `engines/StableAudio` | `external/sa3-server` (shipped with the app, copied again when it changes) and its `uv sync` environment | PyPI / PyTorch index, Stable Audio 3 source archive |
 | `engines/PromptAssistant` | `external/prompt-assistant` (shipped with the app, copied again when it changes) and its `uv sync` environment | PyPI / PyTorch index |
+| `engines/ACEMusic` | ACE Music V1 Flash: `bin/acemusic.exe`, `src/` (patched source and its `.venv`), `models/`, and the service's own `library/` and `config/` | ACE-Music/ACE-Music-V1-Flash release and source archive, pinned; Hugging Face at a pinned revision |
 | `cache/huggingface/hub` | Stable Audio 3 checkpoints and the prompt assistant's Qwen3.5 model, downloaded from the app (gated: the user pastes a Hugging Face token there, saved as `cache/huggingface/token`) | Hugging Face |
 | `backend-venv` | the environment the Remiqora backend runs in | PyPI |
 | `data`, `logs` | database, generated audio, logs | created at run time |

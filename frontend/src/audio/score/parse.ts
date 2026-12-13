@@ -1,13 +1,14 @@
-import { TICKS_PER_WHOLE, newId, sectionTypeFromTag, ticksPerBar, ticksPerBeat } from './types'
-import type { ChordSlot, Note, Score, Section, SectionType, VoiceId } from './types'
+import { T32, TICKS_PER_WHOLE, barAt, barLength, barStart, newId, sameMeter, sectionTypeFromTag, slotAt } from './types'
+import type { ChordSlot, Meter, MeterChange, MeterMap, Note, Score, Section, SectionType, VoiceId } from './types'
 import { normalizeKey, parseKey } from './theory'
 import { maxOf } from './num'
 
 /**
  * ABC text to a Score. YuE2's own scores (and the app's writer output) come through exactly: two voices "Vocal" and
- * "Ins", chord symbols, ties over bar lines, whole-bar rests, "% verse" section comments, L:1/16 or 1/32. Other ABC
- * is read as well as it can be: the first voice becomes the vocal, the second the instrument; what the editor cannot
- * hold (a third voice, note chords, triplets, repeats, lyrics) is simplified and listed in `warnings`.
+ * "Ins", chord symbols, ties over bar lines, whole-bar rests, "% verse" section comments, L:1/16 or 1/32, meter
+ * changes ("M:7/8" after a "V:" line, as ACE Music writes them, or "[M:7/8]") and tuplets ("(3abc", "(3:2:3").
+ * Other ABC is read as well as it can be: the first voice becomes the vocal, the second the instrument; what the
+ * editor cannot hold (a third voice, note chords, repeats, lyrics) is simplified and listed in `warnings`.
  */
 
 export type ParseWarningCode =
@@ -62,7 +63,8 @@ interface VoiceState {
   tie: number | null // index of the note a "-" ties on
   lastNote: number | null
   lastLen: number
-  tuplet: { left: number; factor: number } | null
+  /** `warned`: the group is already in the warnings. */
+  tuplet: { left: number; factor: number; warned: boolean } | null
   broken: number
   chords: { tick: number; name: string }[]
   firstBarDone: boolean
@@ -87,13 +89,14 @@ export function abcToScore(text: string): ParseResult {
   }
 
   let title: string | undefined
-  let meter: [number, number] = [4, 4]
-  let meterSet = false
+  let meter: Meter = [4, 4]
+  /** Meter changes by bar, as the voices state them (both voices usually do, at the same bar). */
+  const changes: MeterChange[] = []
+  const map: MeterMap = { meter, meters: changes }
   let unitWhole = 0 // L as a fraction of a whole note
   let tempo = 0
   let key = ''
   let sig: Record<string, number> = parseKey('C')!.signature
-  let tpb = ticksPerBar(meter)
 
   const states = new Map<string, VoiceState>()
   const order: string[] = []
@@ -136,10 +139,18 @@ export function abcToScore(text: string): ParseResult {
         if (x) m = [parseInt(x[1], 10), parseInt(x[2], 10)]
       }
       if (!m) return
-      if (inBody && meterSet && (m[0] !== meter[0] || m[1] !== meter[1])) { warn('meterChange', vocalState()?.bar); return }
+      // in the body: a change from the bar the voice is at (or the next one, when said in the middle of a bar)
+      const st = inBody ? cur : null
+      const bar = st ? st.bar + (st.content ? 1 : 0) : 0
+      if (bar > 0) {
+        const i = changes.findIndex((c) => c.bar >= bar)
+        if (i >= 0 && changes[i].bar === bar) {
+          if (!sameMeter(changes[i].meter, m)) warn('meterChange', bar) // the voices disagree: the first one wins
+        } else changes.splice(i < 0 ? changes.length : i, 0, { bar, meter: m })
+        return
+      }
       meter = m
-      meterSet = true
-      tpb = ticksPerBar(meter)
+      map.meter = m
     } else if (type === 'Q') {
       const x = v.match(/(?:(\d+)\s*\/\s*(\d+)\s*=\s*)?(\d+)\s*$/) ?? v.match(/(?:(\d+)\s*\/\s*(\d+)\s*=\s*)?(\d+)/)
       if (x) {
@@ -163,7 +174,21 @@ export function abcToScore(text: string): ParseResult {
     }
   }
 
-  const absTick = (st: VoiceState): number => st.bar * tpb + st.pos
+  const absTick = (st: VoiceState): number => barStart(map, st.bar) + st.pos
+  /** How many whole bars from `bar` on make exactly `pos` ticks (0 when they do not). */
+  const wholeBars = (bar: number, pos: number): number => {
+    let acc = 0
+    let k = 0
+    while (acc < pos - 1e-6) { acc += barLength(map, bar + k); k++ }
+    return Math.abs(acc - pos) < 1e-6 ? k : 0
+  }
+  /** Bars from `bar` on that `pos` ticks reach into (a part of a bar counts). */
+  const barsSpanned = (bar: number, pos: number): number => {
+    let acc = 0
+    let k = 0
+    while (acc < pos - 1e-6) { acc += barLength(map, bar + k); k++ }
+    return k
+  }
 
   /** Length of the next note or rest in ticks, with a pending tuplet or broken rhythm applied. */
   const takeLen = (st: VoiceState, mult: number): number => {
@@ -171,6 +196,12 @@ export function abcToScore(text: string): ParseResult {
     st.broken = 1
     if (st.tuplet) {
       t *= st.tuplet.factor
+      // the writer gives back triplets on the 1/32-triplet grid (2 ticks) from the bar start; others are rounded
+      const even = (x: number): boolean => Math.abs(x / 2 - Math.round(x / 2)) < 1e-6
+      if (!st.tuplet.warned && (!even(st.pos) || !even(st.pos + t))) {
+        st.tuplet.warned = true
+        warn('tuplet', st.bar)
+      }
       if (--st.tuplet.left <= 0) st.tuplet = null
     }
     return t
@@ -210,9 +241,9 @@ export function abcToScore(text: string): ParseResult {
   const barLine = (st: VoiceState): void => {
     st.barAcc = {}
     if (!st.content) return // "||", a bar line opening a line, a repeat sign after a bar line
-    const eps = 1e-6
-    const full = Math.round(st.pos / tpb)
-    if (full >= 1 && Math.abs(st.pos - full * tpb) < eps) {
+    const tpb = barLength(map, st.bar)
+    const full = wholeBars(st.bar, st.pos)
+    if (full >= 1) {
       st.bar += full
     } else if (st.pos < tpb) {
       if (!st.firstBarDone && st.bar === 0) {
@@ -227,7 +258,7 @@ export function abcToScore(text: string): ParseResult {
       st.bar += 1
     } else {
       warn('barLength', st.bar)
-      st.bar += Math.ceil(st.pos / tpb - eps)
+      st.bar += barsSpanned(st.bar, st.pos)
     }
     st.pos = 0
     st.content = false
@@ -298,12 +329,15 @@ export function abcToScore(text: string): ParseResult {
         i = j
         continue
       }
-      const tup = rest.match(/^\((\d)(?::(\d)?)?(?::(\d))?/)
+      const tup = rest.match(/^\((\d)(?::(\d+)?)?(?::(\d+))?/)
       if (tup) {
         const p = parseInt(tup[1], 10)
         const q = tup[2] ? parseInt(tup[2], 10) : p === 3 || p === 6 ? 2 : p === 2 || p === 4 || p === 8 ? 3 : 2
-        st.tuplet = { left: tup[3] ? parseInt(tup[3], 10) : p, factor: q / p }
-        warn('tuplet', st.bar)
+        // triplets land on whole ticks (a note the writer cannot give back is warned in takeLen); other tuplets are
+        // rounded (and warned as 'rounding' too)
+        const odd = p !== 3 || q !== 2
+        st.tuplet = { left: tup[3] ? parseInt(tup[3], 10) : p, factor: q / p, warned: odd }
+        if (odd) warn('tuplet', st.bar)
         i += tup[0].length
         continue
       }
@@ -341,7 +375,7 @@ export function abcToScore(text: string): ParseResult {
         const bars = barRest[2] ? parseInt(barRest[2], 10) : 1
         st.tie = null
         st.lastNote = null
-        st.pos += bars * tpb
+        for (let k = 0; k < bars; k++) st.pos += barLength(map, st.bar + barsSpanned(st.bar, st.pos))
         st.content = true
         i += barRest[0].length
         continue
@@ -391,7 +425,7 @@ export function abcToScore(text: string): ParseResult {
   let totalBars = 0
   for (const st of states.values()) {
     if (st.content && st.pos > 1e-6) {
-      st.bar += Math.max(1, Math.ceil(st.pos / tpb - 1e-6))
+      st.bar += Math.max(1, barsSpanned(st.bar, st.pos))
       st.pos = 0
     }
     totalBars = Math.max(totalBars, st.bar)
@@ -425,20 +459,19 @@ export function abcToScore(text: string): ParseResult {
   const ins = insSt ? toNotes(insSt.notes) : []
   if (rounded) warn('rounding')
   const lastEnd = Math.max(0, maxOf(vocal, (n) => n.start + n.dur), maxOf(ins, (n) => n.start + n.dur))
-  totalBars = Math.max(totalBars, Math.ceil(lastEnd / tpb))
+  if (lastEnd > 0) totalBars = Math.max(totalBars, barAt(map, lastEnd - 1) + 1)
 
   // chords: the vocal voice's (YuE2 writes them there), else the first voice that has any
   const chordSource = (vocalSt?.chords.length ? vocalSt : [...states.values()].find((s) => s.chords.length)) ?? null
-  const beatTicks = ticksPerBeat(meter)
   const chords: ChordSlot[] = []
   const seen = new Set<number>()
   for (const c of chordSource?.chords ?? []) {
     const tick = Math.max(0, Math.round(c.tick))
     if (seen.has(tick)) { chords[chords.length - 1].name = c.name; continue }
     seen.add(tick)
-    const bar = Math.floor(tick / tpb)
-    if (bar >= totalBars) totalBars = bar + 1
-    chords.push({ bar, beat: (tick - bar * tpb) / beatTicks, name: c.name })
+    const slot = slotAt(map, tick)
+    if (slot.bar >= totalBars) totalBars = slot.bar + 1
+    chords.push({ ...slot, name: c.name })
   }
   chords.sort((a, b) => a.bar - b.bar || a.beat - b.beat)
 
@@ -456,13 +489,25 @@ export function abcToScore(text: string): ParseResult {
   }))
 
   const L = unitWhole || (meter[0] / meter[1] < 0.75 ? 1 / 16 : 1 / 8)
-  const oddTicks = [...vocal, ...ins].some((n) => n.start % 2 || n.dur % 2)
+  // off the 1/16 grid but on the 1/32 one (a triplet is written in either unit)
+  const off16 = (t: number): boolean => t % (2 * T32) !== 0 && t % T32 === 0
+  const oddTicks = [...vocal, ...ins].some((n) => off16(n.start) || off16(n.dur))
   const unit: 16 | 32 = Math.abs(L - 1 / 32) < 1e-9 ? 32 : Math.abs(L - 1 / 16) < 1e-9 ? 16 : oddTicks ? 32 : 16
+
+  // the changes as the score keeps them: inside the song, each one a real change
+  const meters: MeterChange[] = []
+  let last = meter
+  for (const c of changes) {
+    if (c.bar >= totalBars || sameMeter(c.meter, last)) continue
+    meters.push(c)
+    last = c.meter
+  }
 
   const score: Score = {
     key,
     tempo,
     meter,
+    meters,
     unit,
     bars: totalBars,
     sections,

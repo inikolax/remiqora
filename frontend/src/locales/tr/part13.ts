@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Notalar",
       "draw": "Çiz",
-      "drawNote": "“Çiz”, sağda Notalar’ı sözlerden bir iskeletle açar: [Verse], [Chorus] etiketlerinden bölümler, ölçü başına bir yer tutucu akor.",
       "emptyLead": "Notasız YuE2 melodiyi kendisi yazar. Notalarla seninkini söyler.",
-      "emptyTitle": "Henüz nota yok",
       "fromSong": "Bir şarkıdan",
       "fromSongDots": "Bir şarkıdan…",
       "hasScore": "formda bir partisyon var",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Bir açıklamadan, etiketlerden ve sözlerden hızlı şarkılar ve enstrümantaller; bir referans parçayla ayrıca cover, yeniden boyanan bir bölüm, eklenen veya çıkarılan bir parti, devam.",
         "sa3": "Bir açıklamadan hızlıca enstrümantaller ve ses efektleri. Editörün yapay zeka aranjöründe aralığın çevresindeki sesi dinleyerek yeniden boyar, devam ettirir ve cover yapar.",
-        "yue": "Vokalli bütün bir şarkı yazar ve onu verilen bir melodinin etrafında kurabilir (Melodi sekmesi ve Notalar çalışma alanı, SheetSage2 ile). Ayrıca bir parçayı MIDI’ye çevirir."
+        "yue": "Vokalli bütün bir şarkı yazar ve onu verilen bir melodinin etrafında kurabilir (formdaki Melodi seçimi ve Notalar çalışma alanı, SheetSage2 ile). Ayrıca bir parçayı MIDI’ye çevirir."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Şarkıyı tarif et",
-          "text": "Şarkı sekmesinde sözleri ve stili yaz, ya da fikri formun üstündeki satıra tek cümleyle yaz, asistan alanları doldursun. Süreyi ve kaç varyant olacağını seç."
+          "text": "Formda sözleri ve stili yaz, ya da fikri formun üstündeki satıra tek cümleyle yaz, asistan alanları doldursun. Süreyi ve kaç varyant olacağını seç."
         },
         {
           "title": "En iyi varyantı seç",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Notalar hakkında daha fazlası",
-        "text": "Notalar YuE2’nin çalışma alanıdır: Üret çubuğunda YuE2’nin altındaki Notalar düğmesi. Şarkının melodisini partisyon olarak gösterir ve düzenler; partisyon hazır bir parçadan (Bir şarkıdan…, SheetSage2) veya bir MIDI dosyasından gelebilir ve YuE2’nin formuna Melodi sekmesinden gider.",
+        "text": "Notalar YuE2’nin çalışma alanıdır: Üret çubuğunda YuE2’nin altındaki Notalar düğmesi. Şarkının melodisini partisyon olarak gösterir ve düzenler; partisyon hazır bir parçadan (Bir şarkıdan…, SheetSage2) veya bir MIDI dosyasından gelebilir ve doğrudan YuE2’nin formuna gider.",
         "title": "Notalar"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "“Sıfırdan çiz”i aç",
       "musicianOff": "Romen rakamlarını gizle",
       "musicianOn": "Romen rakamlarını göster",
-      "simple": "Basit görünümü aç",
+      "simple": "“Sözlere göre” görünümünü aç",
       "snapIsOn": "“Tonda” açık",
       "snapOn": "“Tonda”yı aç"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Sözlerde hecelerden az nota var",
             "means": "Hecelerden çok daha az nota var: YuE2 gerisini uydurur ve notalarından uzaklaşabilir.",
-            "fix": "Notaları tamamla (basit görünümde “ekle” düğmesiyle) veya “Bir şarkıdan…”ı kullan."
+            "fix": "Notaları tamamla (“Sözlere göre” görünümünde “ekle” düğmesiyle) veya “Bir şarkıdan…”ı kullan."
           },
           {
             "check": "Sesin üstünde veya altında notalar",
@@ -593,16 +591,16 @@ export default {
               "Nakaratı göster: Nakarat bölümüne tıkla → “Bütün bölümü göster”.",
               "Seç ile Vokal sesinde nakarat notalarının çevresine bir çerçeve çiz.",
               "↑’ya bas: her basış bir yarım ton yukarıdır. 3–5 yarım ton açıkça duyulur; Shift + ↑ bir oktav atlar.",
-              "Veya basit görünümde: her nakarat satırındaki “Bir gam basamağı yukarı” düğmeleri.",
+              "Veya “Sözlere göre” görünümünde: her nakarat satırındaki “Bir gam basamağı yukarı” düğmeleri.",
               "Kontrole bak: notalar ses aralığından çıkmamalı."
             ]
           },
           {
             "title": "Şarkı notaları izlemiyor",
             "steps": [
-              "Melodi sekmesindeki planı kontrol et: “Plan yok” değil, “Melodiyi izle” veya “Melodi ve akorlar” olmalı.",
+              "Formdaki Melodi seçimini kontrol et: “YuE2 yazar” değil, “Benimki” olmalı.",
               "Kontrolü aç. Sık nedenler “Hecelerden az nota” ve “Bölümler sözlerle eşleşmiyor”dur.",
-              "Hece başına bir nota: basit görünümde her satırın sayacı eşleşmeli.",
+              "Hece başına bir nota: “Sözlere göre” görünümünde her satırın sayacı eşleşmeli.",
               "Erkek sesi yazılı notaların bir oktav altından söyler — melodinin yüksekliğini değil, şeklini karşılaştır.",
               "2–3 varyant yap: model yine de biraz doğaçlama yapar ve çoğunlukla biri daha yakın olur."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Sözler sığmıyor",
             "steps": [
-              "“Basit”i aç: sıkışık bir satırda “eksik notalar” yazar.",
+              "“Sözlere göre” görünümünü aç: sıkışık bir satırda “eksik notalar” yazar.",
               "“ekle”ye bas — en uzun notalar bölünür.",
               "Veya uzun notaları Böl aracıyla (C) kendin böl.",
               "Satır hâlâ sıkışıksa ona daha çok yer ver: bölümün kenarını sürükle veya “Sonrasına bölüm ekle”yi kullan. Ya da söz satırını kısalt."
@@ -633,7 +631,7 @@ export default {
               "Elinde bir MIDI var — “MIDI içe aktar”: vokal partisini Vokal olarak seç, “Oktavı sese uydur”u aç ve şarkının gerçek temposunu gir.",
               "Zaten bir YuE2 varyantı — varyanttaki “Notaları aç”, sonra “Forma”.",
               "İçe aktardıktan sonra: “Bölümleri sözlere göre işaretle”, sonra kontrol.",
-              "Sözlerin büyük olasılıkla orijinalden farklı düşecek — bunları basit görünümde ayarla."
+              "Sözlerin büyük olasılıkla orijinalden farklı düşecek — bunları “Sözlere göre” görünümünde ayarla."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piyano rulosu</b> — çizip düzenlediğin ana görünüm.",
           "<b>Notalar</b> — aynı notalar bir nota kitabındaki gibi, nota okuyanlar için: bakmak ve dinlemek için.",
-          "<b>Basit</b> — sözlerin üstünde noktalar halinde melodi; bkz. “Basit görünüm”."
+          "<b>Sözlere göre</b> — sözlerin üstünde noktalar halinde melodi; bkz. “Sözlere göre”."
         ],
         "viewsTitle": "Üç görünüm"
       },
       "simple": {
         "p": [
-          "“Basit”, piyano rulosunu zor bulanlar için görünümdür. Her söz satırı bir karttır: noktalar hecelerin üstünde durur ve aralarındaki çizgi melodinin nereye gittiğini gösterir — yukarı veya aşağı.",
+          "“Sözlere göre”, piyano rulosunu zor bulanlar için görünümdür. Her söz satırı bir karttır: noktalar hecelerin üstünde durur ve aralarındaki çizgi melodinin nereye gittiğini gösterir — yukarı veya aşağı.",
           "<b>Bir noktayı yukarı veya aşağı sürükle</b> (veya seçip ↑ ↓’ye bas) notayı yükseltmek veya alçaltmak için. “Tonda” açıkken nokta yalnızca tonun notalarında gezer, asla dışına çıkmaz. Bir heceye tıklamak notasını çalar.",
           "“5 hece · 5 nota” <b>sayacı</b> sözler için yeterli nota olup olmadığını gösterir. En iyisi hece başına bir nota.",
           "<b>“+1 melisma olarak söylenir”</b> — hecelerden çok nota: fazlalar tek bir heceye uzatılarak söylenir (“ye-e-eah”). Bu sorun değil, çoğu zaman güzeldir.",
           "<b>“Eksik notalar — ekle”</b> — notalardan çok hece. “ekle” düğmesi satırın en uzun notalarını böler, böylece her hece kendi notasını alır.",
           "Ritim, yani nota uzunlukları burada değişmez — bunun için piyano rulosunu kullan. Bir satırdaki düğmeler onu çalar ve bütün satırı yukarı veya aşağı taşır."
         ],
-        "title": "Basit görünüm: sözlerin üstünde melodi",
-        "toc": "Basit görünüm"
+        "title": "Sözlere göre: sözlerin üstünde melodi",
+        "toc": "Sözlere göre"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Başka yollar",
         "intro": "Henüz nota yok mu? Üç yol da boş Notalar ekranında.",
-        "sparse": "YuE2 hece başına bir nota söyler. Bir MIDI transkripsiyonunda sözlerdeki hece sayısından çok daha az nota varsa (otomatik transkripsiyonlarda sık olur), model gerisini uydurmak zorunda kalır ve şarkı notaları izlemeyi bırakır. Kontrol bu konuda uyarır. Melodiyi piyano rulosunda veya basit görünümde tamamla — ya da notaları “Bir şarkıdan…” ile al.",
+        "sparse": "YuE2 hece başına bir nota söyler. Bir MIDI transkripsiyonunda sözlerdeki hece sayısından çok daha az nota varsa (otomatik transkripsiyonlarda sık olur), model gerisini uydurmak zorunda kalır ve şarkı notaları izlemeyi bırakır. Kontrol bu konuda uyarır. Melodiyi piyano rulosunda veya “Sözlere göre” görünümünde tamamla — ya da notaları “Bir şarkıdan…” ile al.",
         "sparseTitle": "“Seyrek” bir MIDI neden zayıf sonuç verir",
         "title": "Üç hızlı başlangıç",
         "toc": "Üç hızlı başlangıç",
@@ -830,7 +828,7 @@ export default {
             "when": "Akorları seçtiysen ve tam o armoniyi istiyorsan."
           }
         ],
-        "plansIntro": "Plan formda, Melodi sekmesinde seçilir. YuE2’ye notalarınla ne yapacağını söyler.",
+        "plansIntro": "Plan formda, Ayarlar altında seçilir; kendi notalarınla her zaman açıktır. YuE2’ye notalarınla ne yapacağını söyler.",
         "plansTitle": "Üç melodi planı",
         "title": "Notalar nedir ve YuE2’nin neden onlara ihtiyacı var",
         "toc": "Notalar neden"

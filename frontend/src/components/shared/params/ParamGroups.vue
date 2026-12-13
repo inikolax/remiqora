@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ParamRow from './ParamRow.vue'
+import HelpIconButton from '../HelpIconButton.vue'
 import { rowChanged } from './types'
 import type { ParamGroupSpec } from './types'
 
@@ -37,6 +38,7 @@ function jump(id: string): void {
           <header class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2 pt-3">
             <h4 class="text-[13px] font-semibold text-text">{{ g.title }}</h4>
             <span class="text-xs text-text-dim">{{ g.sub }}</span>
+            <HelpIconButton v-if="g.help" :topic="g.help.topic" @click="g.help.open()" />
             <div v-if="g.quick" v-roving class="ms-auto flex flex-wrap gap-1" role="radiogroup" :aria-label="t('params.quick', { group: g.title })">
               <button
                 v-for="o in g.quick.options" :key="o.id" type="button" role="radio" :aria-checked="g.quick.active === o.id"

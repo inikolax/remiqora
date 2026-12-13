@@ -16,6 +16,7 @@ const router = createRouter({
     // Every saved track, whatever made it.
     { path: '/library', name: 'library', component: LibraryPage, meta: { wide: true } },
     // The engines' old addresses open Create with that engine.
+    { path: '/ace-music', name: 'ace-music', redirect: { name: 'create', query: { engine: 'ace_music' } } },
     { path: '/ace-step', name: 'ace-step', redirect: { name: 'create', query: { engine: 'ace_step' } } },
     // LoRA training is ACE-Step's second mode on Create, so the engine rail stays beside it.
     { path: '/ace-step/lora', name: 'ace-step-lora', redirect: { name: 'create', query: { engine: 'ace_step', ace: 'lora' } } },

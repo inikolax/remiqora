@@ -89,6 +89,8 @@ def _row_to_dict(row, collections: Optional[dict[int, list[int]]] = None, tags: 
         "deleted_at": row["deleted_at"],
         "audio_url": f"/api/tracks/{row['id']}/audio",
         "abc_url": f"/api/tracks/{row['id']}/abc" if row["abc_path"] else None,
+        # a YuE2 take that kept its semantic tokens: "Continue the song" can start from it (the tokens stay here)
+        "can_continue": row["model"] == "yue2" and bool(row["semantic_path"]),
         # null without a cover; the ?v= part changes when the cover is made again. Sent whether or not covers are
         # switched on in the settings (the page hides them when they are off).
         "cover_url": covers.cover_url(row),

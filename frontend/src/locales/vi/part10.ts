@@ -426,7 +426,7 @@ export default {
         {
           "label": "Làm việc từ một bản nhạc",
           "ace": "Cover, vẽ lại một đoạn, thêm một phần, tách một phần, nối tiếp",
-          "yue": "Một bài hát theo giai điệu của bản nhạc khác: tab Giai điệu, với SheetSage2 hoặc tệp MIDI",
+          "yue": "Một bài hát theo giai điệu của bản nhạc khác: Giai điệu, rồi Của tôi trong biểu mẫu, với SheetSage2 hoặc tệp MIDI",
           "sa3": "Vẽ lại một đoạn, nối tiếp, cover theo phong cách khác (âm thanh sang âm thanh); không thêm phần lên bản mix"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Ở tab Bài hát, mô tả âm nhạc bằng lời thường (Từ một mô tả) hoặc đưa thẻ phong cách và lời bài hát với các dấu [Verse] / [Chorus] (Lời bài hát và phong cách riêng), hoặc đánh dấu Không giọng hát. Ở tab Từ một bản nhạc, một bản nhạc tham chiếu giúp làm cover, vẽ lại một đoạn, tách hoặc thêm một phần, hoặc hoàn thiện một tác phẩm. Độ dài là 10-300 giây, với 1, 2 hoặc 4 bản mỗi lần. Tinh chỉnh có Đơn giản (số bước, độ dài, nhịp độ, điệu thức, định dạng) và Thủ công (mọi tham số); LoRA đã huấn luyện được bật ở đó, với cường độ từ 0 đến 1."
       },
       "yue": {
-        "text": "YuE2-3B viết cả bài hát có giọng hát. Tab Bài hát chứa lời bài hát, phong cách, độ dài và chất lượng. Tab Giai điệu đặt kế hoạch giai điệu: Không có kế hoạch đi thẳng tới âm thanh, Theo một giai điệu giữ giai điệu đã cho và nghĩ ra phần đệm, Giai điệu và hợp âm viết trước một kế hoạch cho cả hai. SheetSage2 (Từ một bài hát…) ghi giai điệu của một bản nhạc thành bản nhạc ABC, bạn có thể chỉnh sửa và đưa lại cho YuE2."
+        "text": "YuE2-3B viết cả bài hát có giọng hát. Biểu mẫu chứa lời bài hát, phong cách, giai điệu và độ dài; chất lượng, seed và tinh chỉnh nằm ở Cài đặt. Giai điệu là do YuE2 viết hoặc của bạn: nốt của bạn được vẽ, lấy từ một bài hát hay tệp MIDI, hoặc do YuE2 viết để bạn sửa. Cài đặt cũng có kế hoạch giai điệu: Không có kế hoạch đi thẳng tới âm thanh, Theo một giai điệu nghĩ ra phần đệm cho một giai điệu, Giai điệu và hợp âm viết trước một kế hoạch cho cả hai. SheetSage2 (Từ một bài hát…) ghi giai điệu của một bản nhạc thành bản nhạc ABC, bạn có thể chỉnh sửa và đưa lại cho YuE2."
       },
       "sa3": {
         "text": "Stable Audio 3 tạo nhạc không lời và hiệu ứng âm thanh từ mô tả chỉ trong vài giây: chọn Nhạc hoặc Âm thanh, mô tả theo cách một thư viện sample vẫn làm (thể loại, nhạc cụ, tâm trạng, nhịp độ, hoặc nguồn phát ra âm thanh và cách nó được tạo ra), đặt độ dài và số bản. Không có giọng hát. Cùng engine này phục vụ AI arranger và Sample của trình chỉnh sửa, nơi nó vẽ lại, nối tiếp và làm cover bằng cách nghe âm thanh ở hai phía của đoạn. Trọng số chính bị khóa quyền truy cập: hãy chấp nhận giấy phép trên Hugging Face, lưu token của bạn và tải một mô hình ở Mô hình và cài đặt."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Chất lượng (tab Bài hát): Bản nháp là mô hình q4_0, Bình thường là q8_0, Cuối cùng là bf16 với 32 bước giải mã và độ bám sát phong cách 1,2.",
-          "Độ dài (tab Bài hát): số phút chuyển thành Không ngắn hơn và Không dài hơn; mô hình tạo 25 token cho mỗi giây âm thanh.",
+          "Chất lượng (Cài đặt): Bản nháp là mô hình q4_0, Bình thường là q8_0, Cuối cùng là bf16 với 32 bước giải mã và độ bám sát phong cách 1,2.",
+          "Độ dài: số phút chuyển thành Không ngắn hơn và Không dài hơn; mô hình tạo 25 token cho mỗi giây âm thanh.",
           "Giọng hát: Đều hơn là Độ táo bạo 0,85, Táo bạo hơn là 1,1.",
           "Lặp lại: Ít hơn là Phạt lặp 1,3 với Bộ nhớ lặp 80.",
           "Bản nhạc: Cẩn thận hơn là Độ táo bạo của bản nhạc 0,55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "Giai điệu rời rạc",
-            "fix": "Nếu kế hoạch đang tắt, nó chuyển sang Giai điệu và hợp âm (kế hoạch bạn đã chọn thì giữ nguyên), và Bản nhạc chuyển sang Cẩn thận hơn (Độ táo bạo của bản nhạc 0,55), để bản nhạc được viết thận trọng hơn. Hoặc lấy giai điệu từ một bài hát ở tab Giai điệu: bản nhạc đã cho thay thế kế hoạch, và khi đó chỉ lựa chọn kế hoạch mới quan trọng."
+            "fix": "Nếu kế hoạch đang tắt, nó chuyển sang Giai điệu và hợp âm (kế hoạch bạn đã chọn thì giữ nguyên), và Bản nhạc chuyển sang Cẩn thận hơn (Độ táo bạo của bản nhạc 0,55), để bản nhạc được viết thận trọng hơn. Hoặc lấy giai điệu từ một bài hát (Giai điệu, rồi Của tôi): bản nhạc đã cho thay thế kế hoạch, và khi đó chỉ lựa chọn kế hoạch mới quan trọng."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Kế hoạch giai điệu",
-        "intro": "Kế hoạch giai điệu quyết định liệu mô hình có viết một kế hoạch âm nhạc trước âm thanh hay không, và cách nó dùng bản nhạc ABC ở tab Giai điệu.",
+        "intro": "Kế hoạch giai điệu quyết định liệu mô hình có viết một kế hoạch âm nhạc trước âm thanh hay không, và cách nó dùng các nốt đã cho trong biểu mẫu.",
         "melodyNote": "Đưa giai điệu vào bản nhạc ABC dưới kế hoạch: Từ một bài hát… (SheetSage2), tệp MIDI hoặc piano. Nếu không có bản nhạc, mô hình tự viết kế hoạch chỉ có giai điệu.",
-        "precisionNote": "Độ chính xác của mô hình (q8_0, q4_0, bf16) không liên quan đến kế hoạch: Chất lượng ở tab Bài hát đặt nó. q4_0 tiết kiệm bộ nhớ video với chút giảm chất lượng, bất kể kế hoạch.",
+        "precisionNote": "Độ chính xác của mô hình (q8_0, q4_0, bf16) không liên quan đến kế hoạch: Chất lượng ở Cài đặt đặt nó. q4_0 tiết kiệm bộ nhớ video với chút giảm chất lượng, bất kể kế hoạch.",
         "abcFooter": "Cách dễ nhất là không viết ABC từ đầu mà lấy từ một bài hát bằng Từ một bài hát… (SheetSage2), rồi chỉnh tay các ô nhịp cần thiết."
       }
     },
@@ -1025,13 +1025,13 @@ export default {
       "hint": "Khoảng {n} phút: lời ngắn hơn được hát và chơi tiếp đến độ dài đó, lời dài hơn bị cắt ở đó.",
       "label": "Độ dài",
       "minutes": "{n} phút",
-      "ownHint": "Đặt bằng tay ở Tinh chỉnh (Min / Max token)."
+      "ownHint": "Đặt bằng tay ở Cài đặt (Min / Max token)."
     },
     "lines": "Số dòng: {n}",
     "linesAbout": "Số dòng: {n}, khoảng {time}",
     "linesAboutHint": "Ước tính từ các bài hát trước của bạn: khoảng {s} giây một dòng. Cho độ dài Tự động.",
     "manual": {
-      "abcGiven": "bản nhạc từ tab Giai điệu",
+      "abcGiven": "các nốt từ biểu mẫu",
       "changed": "Đã đổi {n} trên {total}",
       "console": "Bảng điều khiển: mọi nhóm cùng lúc",
       "consoleTitle": "Bảng điều khiển YuE2",

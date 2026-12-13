@@ -11,7 +11,7 @@ import DownloadIcon from '../../components/shared/icons/DownloadIcon.vue'
  * menu of the three formats, each with a line on what it is for. Choosing one downloads and remembers it. `icon`
  * keeps the main part as an icon (a very narrow panel); its label then names the format for screen readers.
  */
-defineProps<{ icon: boolean; yue2?: boolean }>()
+defineProps<{ icon: boolean; yue2?: boolean; aceMusic?: boolean }>()
 const emit = defineEmits<{ download: [format: DownloadFormat] }>()
 const { t } = useI18n()
 
@@ -98,6 +98,9 @@ const ITEM = 'flex min-h-8 w-full items-start gap-2 rounded-md px-2 py-1.5 text-
         </span>
       </button>
       <p v-if="yue2" class="mt-1 border-t border-border/60 px-2 pb-0.5 pt-1.5 text-[11px] leading-snug text-text-dim" :title="t('libraryPage.yueLicenceHint')">{{ t('libraryPage.yueLicence') }}</p>
+      <p v-else-if="aceMusic" class="mt-1 border-t border-border/60 px-2 pb-0.5 pt-1.5 text-[11px] leading-snug text-text-dim" :title="t('libraryPage.aceMusicLicenceHint')">
+        <a href="https://acemusic.ai" target="_blank" rel="noopener noreferrer" class="text-accent1-text underline-offset-2 hover:underline">{{ t('libraryPage.aceMusicCredit') }}</a>
+      </p>
     </div>
   </div>
 </template>

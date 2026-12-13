@@ -54,20 +54,20 @@
     }
   },
   "engine": {
-    "tag": "v0.8.1",
+    "tag": "v0.9.6",
     "assets": {
       "win32-x64": {
         "preset": "windows-cuda-release",
         "backend": "cuda",
         "files": [
           {
-            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.8.1/audio-v0.8.1-bin-windows-x64-cuda13.3.zip",
-            "sha256": "aad5dffe4398b325018cf38e58e6555998ef97948a72ac7582de46e91155ca24",
-            "bytes": 269917950
+            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-windows-x64-cuda13.3.zip",
+            "sha256": "05e3f7ac7753992e57caeeb223af45669a85e4cd56a539f16453cdb3e78ef494",
+            "bytes": 282519671
           },
           {
-            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.8.1/audio-v0.8.1-cudart-windows-x64-cuda13.3.zip",
-            "sha256": "5c0a8b1022500b2df2062b7215584408ad07d43358f38a1a3ace0ac6daa441a9",
+            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-cudart-windows-x64-cuda13.3.zip",
+            "sha256": "79cb17e005b0f614b2938dc3294c98e80ee9aafd696492ccefb0247faef4aac2",
             "bytes": 575457454
           }
         ]
@@ -77,9 +77,9 @@
         "backend": "metal",
         "files": [
           {
-            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.8.1/audio-v0.8.1-bin-macos-arm64-metal.tar.gz",
-            "sha256": "a5995233c4e28297600c474eed24b734a3ff8f00393147915112b2b4d07ab593",
-            "bytes": 26713207
+            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.6/audio-v0.9.6-bin-macos-arm64-metal.tar.gz",
+            "sha256": "11848bf10d1142f18ec852051ff8dcd90c12b65b95e6f902b487bae565e3dfe0",
+            "bytes": 40423741
           }
         ]
       }
@@ -205,5 +205,72 @@
     "lastFile": "model-00004-of-00004.safetensors",
     "approxBytes": 19950000000,
     "recommendedVramMiB": 16000
+  },
+  "aceMusic": {
+    "_comment": "ACE Music V1 Flash (ACE-Music/ACE-Music-V1-Flash): the prebuilt service binary from the release (bin/), the source at the release commit with external/patches/ace-music.patch applied and its uv environment (src/, src/.venv), and the weights from Hugging Face at a pinned revision (models/). The same layout the backend reads under ACE_MUSIC_DIR (backend/app/config.py) and the same repository and revision as backend/app/engine_parts.py (ACE_MUSIC_REPO, ACE_MUSIC_REVISION): bump them together. The source archive is commit-addressed; its sha256 was taken when it was pinned. Offered on Windows and on Apple silicon (MLX, see \"mlx\"); Linux untested.",
+    "tag": "v0.1.1",
+    "commit": "bcd16f844619e1e64dbceabc0e8018a17cb61d8d",
+    "source": {
+      "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/bcd16f844619e1e64dbceabc0e8018a17cb61d8d.tar.gz",
+      "sha256": "9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2",
+      "bytes": 4673803
+    },
+    "offered": ["win32-x64", "darwin-arm64"],
+    "assets": {
+      "win32-x64": {
+        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.1.1/acemusic-windows-amd64.zip",
+        "sha256": "1e0a8d0fa4d1ea898d297ab88a7daf48e61bb10fc186f991f806470c2fba3eaa",
+        "bytes": 4141684,
+        "bin": "acemusic.exe"
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.1.1/acemusic-darwin-arm64.tar.gz",
+        "sha256": "4487381a2b38846e313546bfa2281cca8334569335a73bd4c3c4e43eb9e0cd54",
+        "bytes": 4320208,
+        "bin": "acemusic"
+      },
+      "linux-x64": {
+        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.1.1/acemusic-linux-x86_64.tar.gz",
+        "sha256": "9527e3f9fb7be101be0388cdec2b683f138517a66b14c2bb3eb0b5647df1cad0",
+        "bytes": 4598022,
+        "bin": "acemusic"
+      }
+    },
+    "env": {
+      "_comment": "uv sync --frozen against upstream's uv.lock. Windows: Python 3.13 (the lock's Windows environment) and vLLM's community wheel, which the lock pins by sha256; if that sync fails, the environment is made without vLLM (fallbackExtras) and the BF16 language model is fetched for the Transformers runtime.",
+      "approxBytes": 4400000000,
+      "win32-x64": { "python": "3.13", "extras": ["pytorch", "vllm"], "fallbackExtras": ["pytorch"] },
+      "linux-x64": { "python": "3.13", "extras": ["pytorch", "vllm"], "fallbackExtras": ["pytorch"] },
+      "_darwin": "Apple silicon: the mlx extra alone (mlx, mlx-lm, mlx-dspark and Transformers; no PyTorch), Python 3.13, wheels for macOS 14 and newer; about 0.25 GB of wheels, approxBytes is the environment on disk",
+      "darwin-arm64": { "python": "3.13", "extras": ["mlx"], "approxBytes": 1000000000 }
+    },
+    "hf": {
+      "repo": "ACE-Music/ACE-Music-V1-Flash",
+      "revision": "24af681c6be59f85cca8213a898de2e0b854ea04"
+    },
+    "common": {
+      "files": ["config.json"],
+      "folders": ["dit", "decoder"],
+      "bytes": 6623209241,
+      "_parts": "each file and folder of the common weights at the pinned revision; they add up to bytes",
+      "parts": { "config.json": 1304, "dit": 5898865865, "decoder": 724342072 }
+    },
+    "lms": {
+      "int4": { "folder": "lm-int4", "bytes": 1979654567 },
+      "bf16": { "folder": "lm", "bytes": 3931408909 },
+      "fp8": { "folder": "lm-fp8", "bytes": 2561005174 }
+    },
+    "mlx": {
+      "_comment": "Apple silicon runs all three models on MLX (acemusic/backend/__init__.py worker_commands: --backend mlx --lm-backend mlx). The folders are the ones upstream's own download fetches there (src/crates/acemusic/src/fetch.rs, folders for Runtime::Mlx at the default 4 bits): the language model MLX quantized to 4 bits ahead of time and the DSpark draft model, next to the common dit/ and decoder/. No language-model choice: the executor loads lm-mlx-4bit at --bits 4. Sizes at the pinned revision; they add up to bytes.",
+      "platforms": ["darwin-arm64"],
+      "folders": ["lm-mlx-4bit", "drafter"],
+      "parts": { "lm-mlx-4bit": 1131368530, "drafter": 3112622683 },
+      "bytes": 4243991213,
+      "_memory": "upstream's docs/INSTALL.md, measured on an M5 Max after a song: the 4-bit language model with the draft model 7.9 GB, the DiT and audio decoder 17 GB including MLX's buffer cache. No minimum is stated; on chips below Max/Ultra the service writes the song first and renders it afterwards (staged), so the two are not resident at once.",
+      "memoryGB": { "languageModel": 7.9, "audio": 17 }
+    },
+    "_vram": "measured peak about 12.8 GB with the BF16 language model in Transformers on a 16 GB card: the screen warns below recommendedVramMiB and names vramGB",
+    "recommendedVramMiB": 12000,
+    "vramGB": 13
   }
 }

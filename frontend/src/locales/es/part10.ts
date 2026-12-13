@@ -426,7 +426,7 @@ export default {
         {
           "label": "Trabajar con un tema",
           "ace": "Versión, repintar una sección, añadir una parte, extraer una parte, continuar",
-          "yue": "Una canción con la melodía de otro tema: la pestaña Melodía, con SheetSage2 o un archivo MIDI",
+          "yue": "Una canción con la melodía de otro tema: Melodía, luego La mía en el formulario, con SheetSage2 o un archivo MIDI",
           "sa3": "Repintar un rango, continuar, una versión en otro estilo (audio a audio); sin partes sobre una mezcla"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "En la pestaña Canción, describe la música con palabras sencillas (Desde una descripción) o da etiquetas de estilo y letra con marcadores [Verse] / [Chorus] (Letra y estilo propios), o marca Sin voz. En la pestaña De un tema, un tema de referencia sirve para hacer una versión, repintar una sección, extraer o añadir una parte, o terminar una composición. La duración es de 10 a 300 s, con 1, 2 o 4 tomas por ejecución. Ajustes tiene Simple (pasos, duración, tempo, modo, formato) y Manual (cada parámetro); allí se activa un LoRA entrenado, con una intensidad de 0 a 1."
       },
       "yue": {
-        "text": "YuE2-3B escribe canciones enteras con voz. La pestaña Canción contiene la letra, el estilo, la duración y la calidad. La pestaña Melodía fija el plan de melodía: Sin plan va directo al audio, Seguir una melodía conserva una melodía dada e inventa el acompañamiento, Melodía y acordes escribe primero un plan de ambos. SheetSage2 (De un tema…) escribe la melodía de un tema como una partitura ABC, que puedes editar y devolver a YuE2."
+        "text": "YuE2-3B escribe canciones enteras con voz. El formulario contiene la letra, el estilo, la melodía y la duración; la calidad, la semilla y el ajuste fino están en Ajustes. La melodía es la que escribe YuE2 o la tuya: tus notas se dibujan, se toman de un tema o de un archivo MIDI, o las escribe YuE2 para que las corrijas. Ajustes también tiene el plan de melodía: Sin plan va directo al audio, Seguir una melodía inventa el acompañamiento de una melodía, Melodía y acordes escribe primero un plan de ambos. SheetSage2 (De un tema…) escribe la melodía de un tema como una partitura ABC, que puedes editar y devolver a YuE2."
       },
       "sa3": {
         "text": "Stable Audio 3 crea música instrumental y efectos de sonido a partir de una descripción en segundos: elige Música o Sonido, descríbelo como lo haría una biblioteca de samples (género, instrumentos, ambiente, tempo, o la fuente de un sonido y cómo se produce), fija la duración y el número de tomas. No hay voces. El mismo motor sirve al arreglista de IA y a los Samples del editor, donde repinta, continúa y hace versiones escuchando el audio a ambos lados del rango. Los pesos principales tienen acceso restringido: acepta la licencia en Hugging Face, guarda tu token y descarga un modelo en Modelos y ajustes."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Calidad (pestaña Canción): Borrador es el modelo q4_0, Normal q8_0, Final bf16 con 32 pasos de decodificación y cercanía al estilo 1.2.",
-          "Duración (pestaña Canción): los minutos se convierten en No menos de y No más de; el modelo produce 25 tokens por segundo de sonido.",
+          "Calidad (Ajustes): Borrador es el modelo q4_0, Normal q8_0, Final bf16 con 32 pasos de decodificación y cercanía al estilo 1.2.",
+          "Duración: los minutos se convierten en No menos de y No más de; el modelo produce 25 tokens por segundo de sonido.",
           "Canto: Más estable es Atrevimiento 0.85, Más atrevido 1.1.",
           "Repeticiones: Menos es Penalización de repetición 1.3 con Memoria de repetición 80.",
           "Partitura: Más cuidadosa es un Atrevimiento de partitura de 0.55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "La melodía es incoherente",
-            "fix": "Si el plan está desactivado, pasa a Melodía y acordes (un plan que ya hayas elegido se queda), y Partitura pasa a Más cuidadosa (Atrevimiento de partitura 0.55), de modo que la partitura se escribe con más cautela. O toma una melodía de un tema en la pestaña Melodía: una partitura dada sustituye al plan, y entonces solo importa la elección del plan."
+            "fix": "Si el plan está desactivado, pasa a Melodía y acordes (un plan que ya hayas elegido se queda), y Partitura pasa a Más cuidadosa (Atrevimiento de partitura 0.55), de modo que la partitura se escribe con más cautela. O toma una melodía de un tema (Melodía, luego La mía): una partitura dada sustituye al plan, y entonces solo importa la elección del plan."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "El plan de melodía",
-        "intro": "El plan de melodía decide si el modelo escribe un plan musical antes del audio, y cómo usa la partitura ABC de la pestaña Melodía.",
+        "intro": "El plan de melodía decide si el modelo escribe un plan musical antes del audio, y cómo usa las notas dadas en el formulario.",
         "melodyNote": "Da la melodía en la partitura ABC bajo el plan: De un tema… (SheetSage2), un archivo MIDI o el piano. Sin partitura, el modelo escribe su propio plan solo de melodía.",
-        "precisionNote": "La precisión del modelo (q8_0, q4_0, bf16) no tiene que ver con el plan: la fija Calidad en la pestaña Canción. q4_0 ahorra memoria de vídeo a costa de un poco de calidad, sea cual sea el plan.",
+        "precisionNote": "La precisión del modelo (q8_0, q4_0, bf16) no tiene que ver con el plan: la fija Calidad en Ajustes. q4_0 ahorra memoria de vídeo a costa de un poco de calidad, sea cual sea el plan.",
         "abcFooter": "Lo más fácil no es escribir ABC desde cero, sino tomarlo de un tema con De un tema… (SheetSage2) y retocar a mano los compases que necesites."
       }
     },
@@ -1031,7 +1031,7 @@ export default {
     "linesAbout": "Líneas: {n}, unos {time}",
     "linesAboutHint": "Una estimación según tus canciones anteriores: unos {s} s por línea. Para la duración Auto.",
     "manual": {
-      "abcGiven": "la partitura de la pestaña Melodía",
+      "abcGiven": "las notas del formulario",
       "changed": "{n} de {total} cambiados",
       "console": "Consola: todos los grupos a la vez",
       "consoleTitle": "Consola de YuE2",

@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Notes",
       "draw": "Dessiner",
-      "drawNote": "« Dessiner » ouvre Notes à droite avec un squelette tiré des paroles : des sections d’après les balises [Verse], [Chorus], un accord provisoire par mesure.",
       "emptyLead": "Sans notes, YuE2 écrit lui-même la mélodie. Avec des notes, il chante la vôtre.",
-      "emptyTitle": "Pas encore de notes",
       "fromSong": "D’un morceau",
       "fromSongDots": "D’un morceau…",
       "hasScore": "le formulaire a une partition",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Des morceaux et instrumentaux rapides à partir d’une description, de tags et de paroles ; avec un morceau de référence, aussi une reprise, une zone repeinte, une partie ajoutée ou extraite, une continuation.",
         "sa3": "Des instrumentaux et effets sonores à partir d’une description, rapidement. Dans l’arrangeur IA de l’éditeur, il repeint, prolonge et fait des reprises en écoutant l’audio autour de la zone.",
-        "yue": "Écrit un morceau entier avec chant et peut le construire autour d’une mélodie donnée (l’onglet Mélodie et l’espace Notes, avec SheetSage2). Il transforme aussi un morceau en MIDI."
+        "yue": "Écrit un morceau entier avec chant et peut le construire autour d’une mélodie donnée (le choix Mélodie du formulaire et l’espace Notes, avec SheetSage2). Il transforme aussi un morceau en MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Décrire le morceau",
-          "text": "Sur l’onglet Morceau, saisissez les paroles et le style, ou écrivez l’idée en une phrase dans la ligne au-dessus du formulaire et l’assistant remplit les champs. Choisissez la durée et le nombre de variantes."
+          "text": "Dans le formulaire, saisissez les paroles et le style, ou écrivez l’idée en une phrase dans la ligne au-dessus du formulaire et l’assistant remplit les champs. Choisissez la durée et le nombre de variantes."
         },
         {
           "title": "Choisir la meilleure variante",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "En savoir plus sur les notes",
-        "text": "Notes est l’espace de travail de YuE2 : le bouton Notes sous YuE2 dans le rail de Créer. Il affiche et modifie la mélodie du morceau sous forme de partition ; la partition peut venir d’un morceau terminé (D’un morceau…, SheetSage2) ou d’un fichier MIDI et passe dans le formulaire de YuE2, sur l’onglet Mélodie.",
+        "text": "Notes est l’espace de travail de YuE2 : le bouton Notes sous YuE2 dans le rail de Créer. Il affiche et modifie la mélodie du morceau sous forme de partition ; la partition peut venir d’un morceau terminé (D’un morceau…, SheetSage2) ou d’un fichier MIDI et passe directement dans le formulaire de YuE2.",
         "title": "Notes"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "Ouvrir « Dessiner de zéro »",
       "musicianOff": "Masquer les chiffres romains",
       "musicianOn": "Afficher les chiffres romains",
-      "simple": "Ouvrir l’affichage simple",
+      "simple": "Ouvrir l’affichage « Par les mots »",
       "snapIsOn": "« Dans la tonalité » est activé",
       "snapOn": "Activer « Dans la tonalité »"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Moins de notes que de syllabes dans les paroles",
             "means": "Bien moins de notes que de syllabes : YuE2 invente le reste et peut s’écarter de vos notes.",
-            "fix": "Ajoutez des notes (dans l’affichage simple, le bouton « ajouter ») ou utilisez « D’un morceau… »."
+            "fix": "Ajoutez des notes (dans l’affichage « Par les mots », le bouton « ajouter ») ou utilisez « D’un morceau… »."
           },
           {
             "check": "Notes au-dessus ou en dessous de la voix",
@@ -593,16 +591,16 @@ export default {
               "Affichez le refrain : cliquez sur la section Refrain → « Afficher toute la section ».",
               "Avec Sélection, tracez un cadre autour des notes du refrain dans la voie Voix.",
               "Appuyez sur ↑ : chaque pression monte d’un demi-ton. 3–5 demi-tons s’entendent nettement ; Shift + ↑ saute d’une octave.",
-              "Ou dans l’affichage simple : les boutons « Monter d’un degré de la gamme » sur chaque ligne du refrain.",
+              "Ou dans l’affichage « Par les mots » : les boutons « Monter d’un degré de la gamme » sur chaque ligne du refrain.",
               "Regardez la vérification : les notes ne doivent pas sortir de la tessiture de la voix."
             ]
           },
           {
             "title": "Le morceau ne suit pas les notes",
             "steps": [
-              "Vérifiez le plan sur l’onglet Mélodie : il doit être « Suivre une mélodie » ou « Mélodie et accords », pas « Sans plan ».",
+              "Vérifiez le choix Mélodie du formulaire : il doit être « La mienne », pas « YuE2 l’écrit ».",
               "Ouvrez la vérification. Les causes courantes sont « Moins de notes que de syllabes » et « Les sections ne correspondent pas aux paroles ».",
-              "Une note par syllabe : dans l’affichage simple, le compteur de chaque ligne doit concorder.",
+              "Une note par syllabe : dans l’affichage « Par les mots », le compteur de chaque ligne doit concorder.",
               "Une voix d’homme chante une octave sous les notes écrites : comparez la forme de la mélodie, pas sa hauteur.",
               "Faites 2–3 variantes : le modèle improvise encore un peu, et l’une d’elles est en général plus proche."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Les paroles ne rentrent pas",
             "steps": [
-              "Ouvrez « Simple » : une ligne trop chargée affiche « notes manquantes ».",
+              "Ouvrez « Par les mots » : une ligne trop chargée affiche « notes manquantes ».",
               "Cliquez sur « ajouter » : les notes les plus longues sont coupées.",
               "Ou coupez vous-même les notes longues avec l’outil Couper (C).",
               "Si la ligne est encore trop chargée, donnez-lui plus de place : faites glisser le bord de la section ou utilisez « Ajouter une section après ». Ou raccourcissez la ligne de paroles."
@@ -633,7 +631,7 @@ export default {
               "Vous avez un MIDI — « Importer du MIDI » : choisissez la partie vocale comme Voix, activez « Ramener l’octave à la voix » et saisissez le vrai tempo du morceau.",
               "C’est déjà une variante de YuE2 — « Ouvrir les notes » sur la variante, puis « Vers le formulaire ».",
               "Après l’import : « Marquer les sections selon les paroles », puis la vérification.",
-              "Vos paroles tomberont probablement autrement que dans l’original : ajustez-les dans l’affichage simple."
+              "Vos paroles tomberont probablement autrement que dans l’original : ajustez-les dans l’affichage « Par les mots »."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano roll</b> — l’affichage principal, où l’on dessine et modifie.",
           "<b>Partition</b> — les mêmes notes que dans un livre de musique, pour ceux qui lisent les notes : pour regarder et écouter.",
-          "<b>Simple</b> — la mélodie sous forme de points au-dessus des paroles ; voir « Affichage simple »."
+          "<b>Par les mots</b> — la mélodie sous forme de points au-dessus des paroles ; voir « Par les mots »."
         ],
         "viewsTitle": "Trois affichages"
       },
       "simple": {
         "p": [
-          "« Simple » est l’affichage pour ceux qui trouvent le piano roll difficile. Chaque ligne de paroles est une carte : des points se tiennent au-dessus des syllabes, et la ligne qui les relie montre où va la mélodie — vers le haut ou vers le bas.",
+          "« Par les mots » est l’affichage pour ceux qui trouvent le piano roll difficile. Chaque ligne de paroles est une carte : des points se tiennent au-dessus des syllabes, et la ligne qui les relie montre où va la mélodie — vers le haut ou vers le bas.",
           "<b>Faites glisser un point vers le haut ou le bas</b> (ou choisissez-le et appuyez sur ↑ ↓) pour monter ou baisser la note. Avec « Dans la tonalité », le point ne passe que par les notes de la tonalité, jamais hors d’elle. Un clic sur une syllabe joue sa note.",
           "Le <b>compteur</b> « 5 syll. · 5 notes » montre s’il y a assez de notes pour les paroles. Le mieux est une note par syllabe.",
           "<b>« +1 chantée en mélisme »</b> — plus de notes que de syllabes : les notes en trop sont chantées étirées sur une seule syllabe (« yeah-eah-eah »). C’est très bien et souvent joli.",
           "<b>« Notes manquantes — ajouter »</b> — plus de syllabes que de notes. Le bouton « ajouter » coupe les notes les plus longues de la ligne pour que chaque syllabe ait la sienne.",
           "Le rythme, c’est-à-dire les durées des notes, ne se change pas ici : utilisez le piano roll pour cela. Les boutons d’une ligne la jouent et la montent ou la baissent tout entière."
         ],
-        "title": "Affichage simple : la mélodie sur les paroles",
-        "toc": "Affichage simple"
+        "title": "Par les mots : la mélodie sur les paroles",
+        "toc": "Par les mots"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "D’autres façons",
         "intro": "Pas encore de notes ? Les trois façons se trouvent sur l’écran Notes vide.",
-        "sparse": "YuE2 chante une note par syllabe. Si une transcription MIDI a bien moins de notes que les paroles n’ont de syllabes (c’est souvent le cas des transcriptions automatiques), le modèle doit inventer le reste, et le morceau cesse de suivre les notes. La vérification vous en avertit. Complétez la mélodie dans le piano roll ou l’affichage simple, ou prenez les notes « D’un morceau… ».",
+        "sparse": "YuE2 chante une note par syllabe. Si une transcription MIDI a bien moins de notes que les paroles n’ont de syllabes (c’est souvent le cas des transcriptions automatiques), le modèle doit inventer le reste, et le morceau cesse de suivre les notes. La vérification vous en avertit. Complétez la mélodie dans le piano roll ou dans l’affichage « Par les mots », ou prenez les notes « D’un morceau… ».",
         "sparseTitle": "Pourquoi un MIDI « clairsemé » donne de faibles résultats",
         "title": "Trois départs rapides",
         "toc": "Trois départs rapides",
@@ -830,7 +828,7 @@ export default {
             "when": "Quand vous avez choisi des accords et que vous voulez exactement cette harmonie."
           }
         ],
-        "plansIntro": "Le plan se choisit dans le formulaire, sur l’onglet Mélodie. Il dit à YuE2 quoi faire de vos notes.",
+        "plansIntro": "Le plan se choisit dans le formulaire, sous Réglages ; avec vos propres notes, il est toujours activé. Il dit à YuE2 quoi faire de vos notes.",
         "plansTitle": "Les trois plans mélodiques",
         "title": "Ce que sont les notes et pourquoi YuE2 en a besoin",
         "toc": "Pourquoi des notes"

@@ -6,6 +6,9 @@
 - yue2-song: YuE2's style tags and lyrics with section labels.
 - ace-song / ace-instrumental: ACE-Step's caption, lyrics, BPM, key and length, for when its own language model
   (/v1/create_sample) is not running.
+- ace-music-song / ace-music-instrumental: ACE Music V1 Flash's style (a paragraph in English) and lyrics whose
+  section tags carry arrangement notes ([Chorus - Full Band, Stacked Harmonies]), written to its own prompting rules;
+  the length and the frame are left to the model's plan.
 - ace-part: the description of one part (or of a section) for the editor's AI arranger, from words in any language.
 - translate: a description of music or a sound, into English and nothing else (Stable Audio 3 reads only English).
 - title: a track's name (one to five words, in the lyrics' or the UI's language) and an English album-cover scene, from
@@ -72,7 +75,8 @@ def parse_json(reply: str) -> dict[str, Any]:
     candidates.append(repaired)
     for text in candidates:
         try:
-            data = json.loads(text)
+            # strict=False: a raw line break or tab inside a string (long lyrics often have some) is taken as is
+            data = json.loads(text, strict=False)
             if isinstance(data, dict):
                 return data
         except ValueError:
@@ -203,6 +207,157 @@ def ace(generate: Generate, idea: str, instrumental: bool, language: str | None 
             }
         except TaskError as exc:
             last = exc
+    raise TaskError(str(last))
+
+
+# ---------------------------------------------------------------- ACE Music V1 Flash
+
+# Its prompting rules (the engine's docs/PROMPTING.md and lm/contract.py, and its 200 examples): the model reads
+# "# Caption" and "# Lyric" cut to 4096 characters and writes its own plan (tempo, key, metre, length, language) from
+# them; the caption is words about what is heard, the arrangement is steered by notes after a dash in the section tags,
+# and only what is written is sung. The length is left to the plan (it follows how much there is to sing).
+ACE_MUSIC_SONG = """You write a song in {lang} for ACE Music, a music generation model: the sung lines are in {lang}, never
+in English unless {lang} is English. Answer with one JSON object and nothing else:
+{"caption": "<the style: one paragraph of two to four full sentences in English, not a list>", "lyrics": "<the song in {lang}>"}
+The caption describes what is heard, in this order: a specific genre or subgenre and its era; the voice (male or
+female, register, manner, how the verses and the chorus are sung); the lead instruments; the mood and how it changes;
+the production and the mix; the tempo, like "around 120 BPM". Name no artist or band, describe the sound. No
+contradictions. Do not mention a detail that should not become the main part of the song.
+The lyrics:
+- Each section starts with its tag on its own line, with an empty line between sections.
+- After the section name comes a dash and one to three arrangement notes in English Title Case, like
+  [Verse 1 - Soft Male Vocal, Piano] or [Chorus - Full Band, Stacked Harmonies].
+- The usual order: [Intro - ...] with no lines, [Verse 1 - ...], [Pre-Chorus - ...], [Chorus - ...], [Verse 2 - ...],
+  [Pre-Chorus - ...], [Chorus - ...], [Bridge - ...], [Final Chorus - ...], [Outro - ...].
+- A tag with no lines under it is an instrumental part, like [Guitar Solo - Soaring Lead Guitar].
+- Write the chorus out in full every time it comes back: the model sings only what is written.
+- Verses have four to eight lines, the chorus four to six, the pre-chorus and the bridge two to four, the outro one or two.
+- One phrase per line, lines of similar length and short (under 45 characters), rhyming and easy to sing.
+- No comma or full stop at the end of a line; ! and ? are fine. No capital letters for emphasis.
+- Backing vocals and ad-libs go in round brackets on a line of their own, like (oh-oh-oh); everything in brackets is sung.
+- Nothing else: no remarks outside the tags (no "fade out" or "end"), no numbering, no emoji.
+The sung lines are in {lang}. The caption, the section tags and their notes are always in English, whatever the
+language of the song: [Verse 1 - Warm Baritone, Percussion], never a tag in {lang}."""
+ACE_MUSIC_INSTRUMENTAL = """You write the style of an instrumental for ACE Music, a music generation model. Answer with one JSON
+object and nothing else: {"caption": "<one paragraph of two to four sentences in English>"}
+The caption describes what is heard, in this order: a specific genre or subgenre and its era; the lead instruments;
+the supporting instruments and the rhythm; the mood and how it changes; the production and the mix; the tempo, like
+"around 120 BPM". It says that this is an instrumental and names no voice or vocals. Name no artist or band, describe
+the sound. No contradictions."""
+# languages not written in Latin letters: lyrics in Latin letters for them came out in English (a small model does that)
+NON_LATIN_LANGUAGES = {"Russian", "Ukrainian", "Bulgarian", "Kazakh", "Chinese", "Cantonese", "Japanese", "Korean",
+                       "Greek", "Hebrew", "Arabic", "Persian", "Urdu", "Hindi", "Bengali", "Punjabi", "Tamil",
+                       "Telugu", "Nepali", "Sanskrit", "Thai"}
+# what the engine reads of the caption and the lyrics together (4096 less its "# Caption" and "# Lyric" headings)
+ACE_MUSIC_TEXT_MAX = 4070
+
+_AM_TAG_RE = re.compile(r"^\[([^\]]+)\]$")
+# round brackets at the end of a sung line: backing vocals (their own line) or a remark the model meant for the reader
+_AM_TAIL_PAREN_RE = re.compile(r"\s*\(([^()]*)\)\s*$")
+# a remark, not something to sing: it would be sung, so it goes ("(fading out)", "(x2)", "(end)", "(instrumental)")
+_AM_REMARK_RE = re.compile(r"\b(fade|fading|fades|end|ending|repeat|x\d|instrumental|solo|music|outro|intro|spoken|pause|"
+                           r"whisper(ed|ing)?|softly|slowly|louder|echo(es|ing)?)\b|^x?\d+x?$", re.I)
+# a vocalise in Latin letters (oh-oh, yeah, na na, ooh, la-la) is sung in any language
+_AM_VOCALISE_RE = re.compile(r"^(?:(?:o+h*|a+h*|e+h*|y+e+a+h*|na|la|hey|wo+h*|uh+|mm+|ha)[\s,!-]*)+$", re.I)
+_AM_CAPS_RE = re.compile(r"\b[^\W\d_]{3,}\b")
+
+
+def _am_tag(inner: str) -> str:
+    """[Chorus: Full Band] or [Chorus – Full Band] as the engine's own [Chorus - Full Band]."""
+    parts = re.split(r"\s*(?::|\s-\s|[–—])\s*", inner.strip(), maxsplit=1)
+    name, notes = parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
+    # the notes in Title Case, as in the engine's examples: "melancholic Fingerpick" as "Melancholic Fingerpick"
+    notes = re.sub(r"(^|[\s,/(-])([a-z])", lambda m: m.group(1) + m.group(2).upper(), notes)
+    return f"[{name} - {notes}]" if notes else f"[{name}]"
+
+
+def _am_remark(inner: str, latin_song: bool) -> bool:
+    """Brackets the model meant for the reader: a stage remark, or English words inside a song in another language."""
+    if _AM_REMARK_RE.search(inner):
+        return True
+    return not latin_song and _latin(inner) and not _AM_VOCALISE_RE.match(inner)
+
+
+def ace_music_lyrics(text: str, language: str | None = None) -> str:
+    """The lyrics as ACE Music reads them best: tags on their own lines with an empty line before each, no comma or
+    full stop closing a sung line, no all-capital words (its examples have none), no markdown left by the model."""
+    out: list[str] = []
+    latin_song = language in (None, "English")
+    for raw in clean_lyrics(text).split("\n"):
+        line = raw.strip().strip("*_#").strip()
+        if not line:
+            continue
+        tag = _AM_TAG_RE.match(line)
+        if tag:
+            if out:
+                out.append("")
+            out.append(_am_tag(tag.group(1)))
+            continue
+        # backing vocals left at the end of a line go on a line of their own; a remark in brackets goes
+        backing: list[str] = []
+        line = re.sub(r"[,.;:…]+$", "", line).rstrip()  # "он. (oh-oh-oh)..." ends with the brackets once its dots go
+        while (tail := _AM_TAIL_PAREN_RE.search(line)) and tail.start() > 0:
+            inner = tail.group(1).strip()
+            if inner and not _am_remark(inner, latin_song):
+                backing.insert(0, f"({inner})")
+            line = line[:tail.start()].rstrip()
+        if line.startswith("(") and line.endswith(")") and _am_remark(line[1:-1].strip(), latin_song):
+            continue
+        line = re.sub(r"[,.;:…]+$", "", line).rstrip()
+        line = _AM_CAPS_RE.sub(lambda m: m.group(0) if not m.group(0).isupper()
+                              else m.group(0).capitalize() if m.start() == 0 else m.group(0).lower(), line)
+        if line:
+            out.append(line)
+        out.extend(backing)
+    return "\n".join(out).strip()
+
+
+def ace_music(generate: Generate, idea: str, instrumental: bool, language: str | None = None,
+              seed: int | None = None) -> dict[str, Any]:
+    lang = language_name(language, idea)
+    system = ACE_MUSIC_INSTRUMENTAL if instrumental else ACE_MUSIC_SONG.replace("{lang}", lang)
+    last: Exception | None = None
+    best: dict[str, Any] | None = None
+    for attempt in range(3):
+        # the lyrics' language said again next to the idea: a small model otherwise drifts into English
+        user = idea if instrumental else (
+            f"{idea}\n\nThe sung lines in {lang}; the style and the [Section - Notes] tags in English.")
+        reply, _ = generate(system, user, 200 if instrumental else 1600, 0.8, None if seed is None else seed + attempt)
+        try:
+            data = parse_json(reply)
+            # the style ends where a section tag starts: a small model sometimes runs on into the lyrics' first tag
+            caption = " ".join(str(data.get("caption", "")).split("[", 1)[0].split())
+            if not caption:
+                raise TaskError("the reply has no caption")
+            if not _latin(caption):
+                last = TaskError("the caption is not in English")
+                continue
+            if instrumental:
+                return {"caption": caption, "lyrics": "", "language": None}
+            lyrics = ace_music_lyrics(str(data.get("lyrics", "")), lang)
+            sung = [ln for ln in lyrics.split("\n") if ln and not ln.startswith("[")]
+            if "[" not in lyrics or len(sung) < 4:
+                last = TaskError("the reply has no sectioned lyrics")
+                continue
+            found = {"caption": caption, "lyrics": lyrics, "language": lang}
+            tags = [ln for ln in lyrics.split("\n") if ln.startswith("[")]
+            # tags in the song's language ([Куплет 1 - Тёплый баритон]): the engine knows its tags in English
+            if not all(_latin(t) for t in tags):
+                best = best or {"caption": caption, "lyrics": lyrics, "language": lang}
+                last = TaskError("the section tags are not in English")
+                continue
+            wrong_language = lang in NON_LATIN_LANGUAGES and _latin("".join(sung))
+            too_long = len(caption) + len(lyrics) > ACE_MUSIC_TEXT_MAX
+            if not wrong_language and not too_long:
+                return found
+            # ask again, and keep the first of these if nothing better comes
+            best = best or found
+            last = TaskError(f"the lyrics are not in {lang}" if wrong_language
+                             else "the style and lyrics are longer than ACE Music reads")
+        except TaskError as exc:
+            last = exc
+    if best:
+        return best
     raise TaskError(str(last))
 
 
@@ -566,7 +721,7 @@ def _int(v: Any) -> int | None:
         return None
 
 
-TASKS = ("sa3", "yue2-song", "ace-song", "ace-instrumental", "ace-part", "translate", "title", "cover")
+TASKS = ("sa3", "yue2-song", "ace-song", "ace-instrumental", "ace-music-song", "ace-music-instrumental", "ace-part", "translate", "title", "cover")
 
 
 def run(task: str, generate: Generate, idea: str, *, language: str | None = None, kind: str | None = None,
@@ -578,6 +733,8 @@ def run(task: str, generate: Generate, idea: str, *, language: str | None = None
         return sa3(generate, idea, kind, seed)
     if task == "yue2-song":
         return yue2_song(generate, idea, language, seed)
+    if task in ("ace-music-song", "ace-music-instrumental"):
+        return ace_music(generate, idea, task == "ace-music-instrumental", language, seed)
     if task in ("ace-song", "ace-instrumental"):
         return ace(generate, idea, task == "ace-instrumental", language, seed)
     if task == "ace-part":

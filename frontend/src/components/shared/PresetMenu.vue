@@ -2,12 +2,18 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ChevronIcon from './icons/ChevronIcon.vue'
+import StarIcon from './icons/StarIcon.vue'
 
 /**
  * A form's presets as a menu in the row of its tabs: pick one to apply it, save the form as it is under a
  * name, delete one. The form keeps the presets; this only shows them.
  */
-const props = defineProps<{ presets: { name: string }[]; selected: string }>()
+const props = defineProps<{
+  presets: { name: string }[]
+  selected: string
+  /** A star alone, named by its title (the detailed form's header, where the row has no room for the words). */
+  compact?: boolean
+}>()
 const emit = defineEmits<{ apply: [name: string]; save: [name: string]; remove: [name: string] }>()
 const { t } = useI18n()
 const panelId = useId()
@@ -109,11 +115,18 @@ onBeforeUnmount(() => {
   <div ref="root" class="relative">
     <button
       ref="trigger"
-      type="button" class="inline-flex max-w-36 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs transition-colors"
-      :class="selected ? 'text-text' : 'text-text-dim hover:text-text'" :aria-expanded="open" :aria-controls="open ? panelId : undefined" :title="t('presets.title')" @click="toggle"
+      type="button" class="inline-flex max-w-36 items-center gap-1 rounded-lg border border-border text-xs transition-colors"
+      :class="[selected ? 'text-text' : 'text-text-dim hover:text-text', compact ? 'h-[1.875rem] w-[1.875rem] justify-center' : 'px-2.5 py-1.5']"
+      :aria-expanded="open" :aria-controls="open ? panelId : undefined" :title="compact && selected ? `${t('presets.title')}: ${selected}` : t('presets.title')" @click="toggle"
     >
-      <span class="truncate">{{ selected || t('presets.button') }}</span>
-      <ChevronIcon class="h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-180' : ''" />
+      <template v-if="compact">
+        <StarIcon class="h-3.5 w-3.5 shrink-0" :class="selected ? 'text-accent1-text' : ''" />
+        <span class="sr-only">{{ selected ? `${t('presets.button')}: ${selected}` : t('presets.button') }}</span>
+      </template>
+      <template v-else>
+        <span class="truncate">{{ selected || t('presets.button') }}</span>
+        <ChevronIcon class="h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-180' : ''" />
+      </template>
     </button>
 
     <div v-if="open" :id="panelId" ref="panel" class="absolute end-0 top-full z-20 mt-1.5 w-64 rounded-xl border border-border bg-panel p-2 shadow-2xl" @keydown="onPanelKey">

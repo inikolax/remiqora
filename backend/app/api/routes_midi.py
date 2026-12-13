@@ -54,6 +54,10 @@ async def start_midi(track_id: int, source: str, force: bool = False):
         raise HTTPException(status_code=404, detail="unknown source")
     if not db.get_track(track_id):
         raise HTTPException(status_code=404, detail="track not found")
+    # SheetSage2 has the GPU (gen_queue.gpu_borrow): when it is done, the engine that had the GPU before is started
+    # again, which would stop YuE2 under this transcription.
+    if gen_queue.gpu_borrowed():
+        raise HTTPException(status_code=409, detail="notes are being written from a song: notes to MIDI can start when that is done")
     # MuScriptor is loaded into YuE2's server: start YuE2 first when it is not running, the way a generation starts
     # its engine (stopping whatever else is on the card). Not while a queue take runs on another engine: that would
     # stop its engine.

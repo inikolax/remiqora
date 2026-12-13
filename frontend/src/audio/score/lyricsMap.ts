@@ -1,4 +1,4 @@
-import { sectionTypeFromTag, ticksPerBar, ticksPerBeat } from './types'
+import { T32, barStart, meterAt, sectionTypeFromTag, ticksPerBeat } from './types'
 import type { Note, Score, Section, SectionType } from './types'
 import { splitNote } from './edit'
 
@@ -194,9 +194,19 @@ function splitCost(starts: number[], total: number, syl: number[]): number {
     const a = starts[l] ?? total
     const b = starts[l + 1] ?? total
     const cnt = l < starts.length ? Math.max(0, b - a) : 0
-    cost += Math.abs(cnt - syl[l]) + (cnt === 0 && syl[l] > 0 ? 4 : 0)
+    cost += misfit(cnt, syl[l])
   }
   return cost
+}
+
+/**
+ * How badly `cnt` notes fit a line of `syl` syllables: one a note more or less, four more for a line left with no
+ * notes at all, and a little for the square of the difference. The square only breaks ties: when a section has fewer
+ * notes than syllables, the shortage is shared between its lines rather than landing on one of them.
+ */
+function misfit(cnt: number, syl: number): number {
+  const d = Math.abs(cnt - syl)
+  return d + 0.02 * d * d + (cnt === 0 && syl > 0 ? 4 : 0)
 }
 
 /**
@@ -223,7 +233,7 @@ function bestSplit(notes: Note[], syl: number[], beat: number): number[] {
       if (c0 >= INF) continue
       for (let j = i; j <= n; j++) {
         const cnt = j - i
-        const c = c0 + Math.abs(cnt - syl[l]) + (cnt === 0 && syl[l] > 0 ? 4 : 0) + (l < L - 1 ? gapCost(j) : 0)
+        const c = c0 + misfit(cnt, syl[l]) + (l < L - 1 ? gapCost(j) : 0)
         if (c < cost[l + 1][j]) { cost[l + 1][j] = c; from[l + 1][j] = i }
       }
     }
@@ -266,8 +276,6 @@ export function splitLines(notes: Note[], syl: number[], beat: number, from: num
 export function mapLyrics(score: Score, lyrics: string): LyricsMap {
   const blocks = lyricsBlocks(lyrics)
   const hasLyrics = blocks.some((b) => b.lines.length)
-  const tpb = ticksPerBar(score.meter)
-  const beat = ticksPerBeat(score.meter)
   const vocal = score.voices.vocal
   const used = new Set<LyricsBlock>()
 
@@ -294,8 +302,9 @@ export function mapLyrics(score: Score, lyrics: string): LyricsMap {
   const sections: SectionMap[] = []
   let ni = 0
   for (const p of parts) {
-    const from = p.startBar * tpb
-    const to = (p.startBar + p.bars) * tpb
+    const from = barStart(score, p.startBar)
+    const to = barStart(score, p.startBar + p.bars)
+    const beat = ticksPerBeat(meterAt(score, p.startBar))
     while (ni < vocal.length && vocal[ni].start < from) ni++
     const notes: Note[] = []
     for (let i = ni; i < vocal.length && vocal[i].start < to; i++) notes.push(vocal[i])
@@ -327,18 +336,20 @@ export function mapLyrics(score: Score, lyrics: string): LyricsMap {
 
 /**
  * Cuts the longest notes of a line in half until it has `need` more notes (a syllable each). Returns the new score,
- * unchanged when no note is long enough to cut (two ticks).
+ * unchanged when no note is long enough to cut (two 1/32 notes).
  */
 export function splitForSyllables(score: Score, noteIds: string[], need: number): Score {
   let s = score
   let ids = [...noteIds]
   for (let k = 0; k < need; k++) {
     const notes = s.voices.vocal.filter((n) => ids.includes(n.id))
-    const longest = notes.reduce<Note | null>((a, n) => (n.dur >= 2 && (!a || n.dur > a.dur) ? n : a), null)
+    const longest = notes.reduce<Note | null>((a, n) => (n.dur >= 2 * T32 && (!a || n.dur > a.dur) ? n : a), null)
     if (!longest) break
-    // the cut lands on a sixteenth when it can
-    let at = longest.start + Math.floor(longest.dur / 2)
-    if (longest.dur >= 4) at = longest.start + Math.max(2, Math.round(longest.dur / 4) * 2)
+    // the cut lands on a sixteenth when it can (on a 1/32 at least)
+    const s16 = 2 * T32
+    // (a triplet note is halved into triplet notes)
+    let at = longest.start + (longest.dur % T32 ? Math.round(longest.dur / 2) : Math.floor(longest.dur / 2 / T32) * T32)
+    if (longest.dur >= 2 * s16 && longest.dur % T32 === 0) at = longest.start + Math.max(s16, Math.round(longest.dur / 2 / s16) * s16)
     const r = splitNote(s, longest.id, at)
     if (!r.ids.length) break
     s = r.score

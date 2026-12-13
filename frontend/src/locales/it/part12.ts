@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano roll",
         "sheet": "Note",
-        "simple": "Semplice"
+        "simple": "Per parole"
       },
       "soon": "Melodia sul testo: in arrivo",
       "soonShort": "presto"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "L'accesso MIDI non è stato consentito: suona con il mouse"
     },
     "empty": {
-      "title": "Ancora nessuna melodia",
       "lead": "La partitura dice a YuE2 come cantare: la melodia vocale, le pause dello strumento e gli accordi. Senza di essa il modello inventa la melodia da sé.",
       "drawTitle": "Disegna da zero",
       "drawLead": "Uno scheletro dal testo: restano da disegnare solo le note",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "Importa MIDI",
       "midiLead": "Da una DAW, un'app di notazione o un sito web",
       "drop": "Trascina qui un file .mid",
-      "orPick": "o scegli un file",
       "midiNote": "Vengono mantenute due parti: gli extra (batteria, basso) sono esclusi.",
       "or": "oppure",
       "playPiano": "suonala al pianoforte",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Trascina un punto su o giù (o premi ↑ ↓): la nota si sposta lungo la scala. Clic su una sillaba per sentirne la nota. Il ritmo si modifica nel piano roll.",
       "hintFree": "Trascina un punto su o giù (o premi ↑ ↓): la nota si sposta per semitoni. Clic su una sillaba per sentirne la nota. Il ritmo si modifica nel piano roll.",
       "noLyricsTitle": "Prima il testo",
-      "noLyrics": "Scrivi il testo nella scheda Canzone: ogni riga diventa una melodia a sé sulle sue parole.",
+      "noLyrics": "Scrivi il testo nel modulo: ogni riga diventa una melodia a sé sulle sue parole.",
       "noVocalTitle": "La partitura non ha ancora note vocali",
       "noVocal": "Prendi la melodia di una canzone finita, suonala al pianoforte o disegnala con la matita nel piano roll.",
       "fromSong": "Da una canzone…",

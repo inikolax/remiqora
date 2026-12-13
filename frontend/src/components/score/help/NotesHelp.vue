@@ -11,12 +11,17 @@ import ScoreIcon from '../ScoreIcon.vue'
 import { musicianView } from '../scoreUi'
 import type { ScoreEditorCtx } from '../useScoreEditor'
 import NotesHelpFigure from './NotesHelpFigure.vue'
+import { useNotesEngine } from '../checksEngine'
 
 /**
  * "Notes help": the note editor explained to someone who does not read music. A wide window with a table of contents
  * on the left (a select on a phone) and the sections in one scrolling column, with small drawings of what the text
  * says. Where the opener has an editor, a few buttons do the thing in it ("In key" on, the simple view, the check);
  * those that need the workspace on screen close the help and emit `reveal`, so the card can open "Notes".
+ *
+ * The help is YuE2's by default; beside ACE Music's form (the engine the notes workspace or the card provides) the
+ * parts that say what the engine does are ACE Music's own (`notesHelp.sectionsAce`, the same paths as `sections`,
+ * only where the words differ), and YuE2's melody plans and its octave drawing are left out.
  */
 const SECTIONS: NotesHelpSection[] = ['what', 'roll', 'lanes', 'key', 'chords', 'parts', 'start', 'simple', 'checks', 'recipes', 'faq']
 
@@ -24,13 +29,15 @@ const props = defineProps<{
   open: boolean
   /** The editor of the opener: the action buttons work on it; without one they are not shown. */
   editor?: ScoreEditorCtx | null
-  /** The form's melody plan, marked in the plans table. */
+  /** The form's melody plan, marked in the experts' plans table. */
   plan?: 'off' | 'melody' | 'full' | null
   /** The section to open at. */
   start?: NotesHelpSection
 }>()
 const emit = defineEmits<{ close: []; reveal: [] }>()
 const { t, tm, rt } = useI18n()
+const engine = useNotesEngine()
+const ace = computed(() => engine.value === 'ace_music')
 
 const uid = `nh-${Math.random().toString(36).slice(2, 8)}`
 const dialogEl = ref<HTMLElement | null>(null)
@@ -39,10 +46,17 @@ const { onKeydown } = useDialogA11y(dialogEl, () => props.open, () => emit('clos
 
 // ---- texts: long ones are arrays and objects read with tm(); a message that came back compiled is rendered ----
 const raw = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : rt(v as Parameters<typeof rt>[0]))
-const s = (k: string): string => t(`notesHelp.sections.${k}`)
-const list = (k: string): string[] => ((tm(`notesHelp.sections.${k}`) as unknown[]) ?? []).map(raw)
+/** A text's key: ACE Music's own words where it has them, else the shared (YuE2's) ones. */
+function found(v: unknown): boolean {
+  if (v == null) return false
+  if (Array.isArray(v)) return v.length > 0
+  return typeof v !== 'object' || Object.keys(v).length > 0
+}
+const path = (k: string): string => (ace.value && found(tm(`notesHelp.sectionsAce.${k}`)) ? `notesHelp.sectionsAce.${k}` : `notesHelp.sections.${k}`)
+const s = (k: string): string => t(path(k))
+const list = (k: string): string[] => ((tm(path(k)) as unknown[]) ?? []).map(raw)
 function objs<K extends string>(k: string, fields: readonly K[]): Record<K, string>[] {
-  return ((tm(`notesHelp.sections.${k}`) as Record<string, unknown>[]) ?? []).map((o) => Object.fromEntries(fields.map((f) => [f, raw(o[f])])) as Record<K, string>)
+  return ((tm(path(k)) as Record<string, unknown>[]) ?? []).map((o) => Object.fromEntries(fields.map((f) => [f, raw(o[f])])) as Record<K, string>)
 }
 const PLAN_IDS = ['off', 'melody', 'full'] as const
 const plans = computed(() => objs('what.plans', ['name', 'text', 'when'] as const).map((r, i) => ({ ...r, id: PLAN_IDS[i] })))
@@ -52,7 +66,7 @@ const ways = computed(() => objs('start.ways', ['title', 'text'] as const))
 const faq = computed(() => objs('faq.items', ['q', 'a'] as const))
 type Action = 'snap' | 'musician' | 'simple' | 'checks' | 'draw'
 const RECIPE_ACTIONS: (Action | null)[] = [null, 'checks', null, 'simple', null]
-const recipes = computed(() => ((tm('notesHelp.sections.recipes.items') as { title: unknown; steps: unknown[] }[]) ?? [])
+const recipes = computed(() => ((tm(path('recipes.items')) as { title: unknown; steps: unknown[] }[]) ?? [])
   .map((r, i) => ({ title: raw(r.title), steps: (r.steps ?? []).map(raw), action: RECIPE_ACTIONS[i] ?? null })))
 const WAY_ICONS = ['draw', 'song', 'midi']
 
@@ -173,12 +187,17 @@ watch(() => props.open, async (o) => {
               <section :id="secId('what')" class="space-y-3" :aria-labelledby="`${secId('what')}-h`">
                 <h3 :id="`${secId('what')}-h`" tabindex="-1" class="nh-h"><span class="nh-n">1</span>{{ s('what.title') }}</h3>
                 <p v-for="(x, i) in list('what.p')" :key="i" v-html="x"></p>
-                <h4 class="nh-h4">{{ s('what.plansTitle') }}</h4>
-                <p>{{ s('what.plansIntro') }}</p>
-                <HelpTable
-                  :columns="[{ key: 'name', label: s('what.head.name'), nowrap: true }, { key: 'text', label: s('what.head.text') }, { key: 'when', label: s('what.head.when') }]"
-                  :rows="plans" :current="(r) => !!props.plan && r.id === props.plan" min-width="560px"
-                />
+                <h4 class="nh-h4">{{ s('what.choiceTitle') }}</h4>
+                <ul class="nh-ul"><li v-for="(x, i) in list('what.choice')" :key="i" v-html="x"></li></ul>
+                <!-- YuE2's melody plans: ACE Music takes the notes whole, it has none -->
+                <template v-if="!ace">
+                  <h4 class="nh-h4">{{ s('what.expertTitle') }}</h4>
+                  <p>{{ s('what.expertIntro') }}</p>
+                  <HelpTable
+                    :columns="[{ key: 'name', label: s('what.head.name'), nowrap: true }, { key: 'text', label: s('what.head.text') }, { key: 'when', label: s('what.head.when') }]"
+                    :rows="plans" :current="(r) => !!props.plan && r.id === props.plan" min-width="560px"
+                  />
+                </template>
               </section>
 
               <!-- 2 -->
@@ -206,7 +225,8 @@ watch(() => props.open, async (o) => {
                 <p v-for="(x, i) in list('lanes.p').slice(2)" :key="`b${i}`" v-html="x"></p>
                 <h4 class="nh-h4">{{ s('lanes.voiceTitle') }}</h4>
                 <p v-for="(x, i) in list('lanes.voice').slice(0, 2)" :key="`c${i}`" v-html="x"></p>
-                <NotesHelpFigure kind="octave" />
+                <!-- "a male voice sounds an octave below the written notes": YuE2's finding -->
+                <NotesHelpFigure v-if="!ace" kind="octave" />
                 <p v-for="(x, i) in list('lanes.voice').slice(2)" :key="`d${i}`" v-html="x"></p>
               </section>
 
@@ -228,7 +248,7 @@ watch(() => props.open, async (o) => {
                 <NotesHelpFigure kind="chords" />
                 <p v-for="(x, i) in list('chords.p').slice(2)" :key="`b${i}`" v-html="x"></p>
                 <div v-if="can('musician')"><button type="button" class="nh-act" :aria-pressed="musicianView" @click="act('musician')">{{ actionLabel('musician') }}</button></div>
-                <p class="nh-note">{{ s('chords.note') }}</p>
+                <p class="nh-note">{{ s('chords.singNote') }}</p>
               </section>
 
               <!-- 6 -->

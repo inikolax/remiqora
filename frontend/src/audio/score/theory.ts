@@ -87,6 +87,30 @@ export function keyFrom(tonicName: string, mode: Mode): string {
   return tonicName + MODE_SUFFIX[mode]
 }
 
+/** The modes besides major and minor, in the order the key card lists them. */
+export const OTHER_MODES: Mode[] = ['dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian']
+
+const TONIC_SPELLINGS: string[][] = [['C'], ['Db', 'C#'], ['D'], ['Eb', 'D#'], ['E'], ['F'], ['Gb', 'F#'], ['G'], ['Ab', 'G#'], ['A'], ['Bb', 'A#'], ['B']]
+
+/**
+ * How the tonic of this mode is spelled: the spelling whose key signature has the fewest sharps or flats
+ * (B♭ mixolydian has 1 flat, A♯ mixolydian 9 sharps; C♯ minor has 4 sharps, D♭ minor 8 flats). A tie goes to the
+ * flat (E♭ minor, 6 flats, not D♯ minor), except F♯ over G♭.
+ */
+export function tonicSpelling(tonicPc: number, mode: Mode): string {
+  const options = TONIC_SPELLINGS[pc(tonicPc)]
+  const cost = (n: string): number => Math.abs(letterFifths(n) + MODE_FIFTHS[mode])
+  let best = options[0]
+  for (const n of options) if (cost(n) < cost(best)) best = n
+  if (options.length === 2 && cost(options[0]) === cost(options[1])) best = pc(tonicPc) === 6 ? 'F#' : options[0]
+  return best
+}
+
+/** The key (the K: value) of a tonic pitch class and a mode, the tonic spelled by its signature ("Bbmix", "C#m"). */
+export function keyForTonic(tonicPc: number, mode: Mode): string {
+  return keyFrom(tonicSpelling(tonicPc, mode), mode)
+}
+
 /** The seven pitch classes of the key's scale, tonic first. */
 export function scalePitchClasses(key: string): number[] {
   const k = parseKey(key) ?? parseKey('C')!
@@ -108,6 +132,15 @@ export function snapToScale(pitch: number, key: string, dir: 'nearest' | 'up' | 
     if (scale.includes(pc(pitch + d))) return pitch + d
   }
   return pitch
+}
+
+/** The next pitch of the key's scale above (dir 1) or below (-1) the pitch: one scale step, as the words view
+ *  and the piano roll's arrows move a note while "in key" is on. */
+export function scaleStep(pitch: number, key: string, dir: 1 | -1): number {
+  const scale = scalePitchClasses(key)
+  let q = pitch + dir
+  while (q > 0 && q < 127 && !scale.includes(pc(q))) q += dir
+  return Math.max(0, Math.min(127, q))
 }
 
 /** Scale degree of the pitch in the key (1..7), or null when it is outside the scale. */

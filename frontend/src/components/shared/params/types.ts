@@ -13,6 +13,8 @@ interface ParamBase {
   why?: string
   /** Shown under the row while the current value has a known cost (louder and clipped, noise...). */
   warn?: string
+  /** A quiet line under the row (what an "Auto" value stands for now). */
+  hint?: string
 }
 
 export interface ParamSlider extends ParamBase {
@@ -80,6 +82,8 @@ export interface ParamGroupSpec {
   rows: ParamRowSpec[]
   /** Column in the console's two-column layout. */
   column?: 0 | 1
+  /** A help icon in the group's heading: what it opens is the form's. */
+  help?: { topic: string; open: () => void }
 }
 
 export function rowChanged(r: ParamRowSpec): boolean {

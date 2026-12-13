@@ -1,0 +1,109 @@
+diff --git a/acemusic/backend/pytorch/lm_transformers.py b/acemusic/backend/pytorch/lm_transformers.py
+index 851d36b..44dc637 100644
+--- a/acemusic/backend/pytorch/lm_transformers.py
++++ b/acemusic/backend/pytorch/lm_transformers.py
+@@ -383,7 +383,7 @@ class AceMusicFlashTransformersLM(LMStages):
+         with torch.inference_mode():
+             # Only the last position is sampled: the output head is the whole 1 GiB embedding
+             # table, so asking for every prompt position would cost `seq * vocab` logits.
+-            logits = self.model(input_ids=tokens, cache=cache, use_cache=True, logits_to_keep=1).logits[0, -1].float()
++            logits = self.model(input_ids=tokens, past_key_values=cache, use_cache=True, logits_to_keep=1).logits[0, -1].float()
+             prefill = perf_counter() - prefill_started
+             log.info(
+                 "stage {}: prefilled {} tokens in {:.2f} s ({:.1f} tok/s), {} tokens to generate",
+@@ -424,7 +424,7 @@ class AceMusicFlashTransformersLM(LMStages):
+                 if index + 1 < remaining:
+                     step = torch.tensor([[token]], dtype=torch.long, device=self.device)
+                     logits = (
+-                        self.model(input_ids=step, cache=cache, use_cache=True, logits_to_keep=1).logits[0, -1].float()
++                        self.model(input_ids=step, past_key_values=cache, use_cache=True, logits_to_keep=1).logits[0, -1].float()
+                     )
+         return "length", None
+ 
+diff --git a/acemusic/lm/contract.py b/acemusic/lm/contract.py
+index 5018301..7dc7fc7 100644
+--- a/acemusic/lm/contract.py
++++ b/acemusic/lm/contract.py
+@@ -26,6 +26,12 @@ MAX_DURATION_SECONDS = 600
+ MAX_CODE_NEW_TOKENS = MAX_DURATION_SECONDS * MUSIC_TOKEN_RATE_HZ
+ DEFAULT_MAX_CODE_NEW_TOKENS = MAX_CODE_NEW_TOKENS
+ COT_RETRY_SEED_STRIDE = 1_000_003
++MUSIC_TOKEN_PATTERN = re.compile(r"<\|\d{5}\|>")
++
++
++def strip_music_tokens(text: str) -> str:
++    """Music tokens sampled into a text stage must not reach the plan's YAML or text fields."""
++    return MUSIC_TOKEN_PATTERN.sub("", text)
+ 
+ 
+ class TokenizerLike(Protocol):
+@@ -123,7 +129,7 @@ def extract_cot(text: str) -> tuple[str, bool]:
+ 
+ 
+ def parse_cot_metadata(cot_text: str) -> dict[str, Any]:
+-    body = cot_text.replace("<think>", "").replace("</think>", "").strip()
++    body = strip_music_tokens(cot_text.replace("<think>", "").replace("</think>", "").strip())
+     try:
+         parsed = yaml.safe_load(body)
+     except Exception as error:
+@@ -199,6 +205,8 @@ def replace_cot_field(cot_text: str, key: str, value: str) -> str:
+ 
+     start = cot_text.index("<think>") + len("<think>")
+     end = cot_text.index("</think>", start)
++    cot_text = cot_text[:start] + strip_music_tokens(cot_text[start:end]) + cot_text[end:]
++    end = cot_text.index("</think>", start)
+     body = cot_text[start:end]
+     node = yaml.compose(body)
+     if not isinstance(node, yaml.MappingNode):
+diff --git a/acemusic/lm/stages.py b/acemusic/lm/stages.py
+index 6fe87ef..c986e80 100644
+--- a/acemusic/lm/stages.py
++++ b/acemusic/lm/stages.py
+@@ -359,6 +359,11 @@ class LMStages:
+                 given[key] = str(int(value) if isinstance(value, float) and value.is_integer() else value)
+         if o.get("duration"):
+             given["duration"] = format(min(o["duration"], maximum), ".15g")
++        if o.get("lock_caption"):
++            # Local patch (upstream issue #38): the caption is written into the plan as given.
++            caption = " ".join(o["caption"].split())
++            # quoted when plain YAML would read it as something else (a colon, a leading symbol)
++            given["caption"] = json.dumps(caption, ensure_ascii=False) if re.search(r":(\s|$)|\s#|^[^\w(]", caption) else caption
+         preview = {}
+         preview_lines = 0
+         generated_tokens = 0
+@@ -471,6 +476,13 @@ class LMStages:
+                             state["ids"] = self.encode(forced)
+                             emit("checkpoint", state=state)
+                             continue
++                        if o.get("lock_caption") and "caption" in given:
++                            # Local patch (upstream issue #38): the model may go on writing the caption on
++                            # the next lines (YAML folds them into it, or fails on them); the plan keeps
++                            # the given line only, before it is read.
++                            plan = re.sub(
++                                r"(?m)^(caption:[^\n]*\n)((?:(?![a-z_]+:)(?!</think>)[^\n]*\n)+)", r"\1", plan, count=1
++                            )
+                         meta = contract.parse_cot_metadata(plan)
+                         if "duration" in given:
+                             # The plan holds the requested length as written; the 30-second floor of
+@@ -496,7 +508,7 @@ class LMStages:
+                         plan = contract.replace_cot_duration(plan, duration, units_per_second=1)
+                         meta = contract.parse_cot_metadata(plan)
+                     condition = {
+-                        "caption": meta.get("caption") or o["caption"],
++                        "caption": o["caption"] if o.get("lock_caption") else (meta.get("caption") or o["caption"]),
+                         "lyrics": o["lyrics"],
+                         "duration_seconds": duration,
+                         "bpm": meta.get("bpm"),
+diff --git a/acemusic/options.py b/acemusic/options.py
+index 0d7bb0a..0340a57 100644
+--- a/acemusic/options.py
++++ b/acemusic/options.py
+@@ -77,6 +77,8 @@ def validate_options(values: dict) -> dict:
+         "lyrics": str(values.get("lyrics") or "").strip(),
+         "abc": bool(values.get("abc", True)),
+         "music": bool(values.get("music", True)),
++        # Local patch (upstream issue #38): keep the user's caption as the plan's caption and condition on it.
++        "lock_caption": bool(values.get("lock_caption", False)),
+     }
+     if not out["caption"] or len(out["caption"]) + len(out["lyrics"]) > 4096:
+         raise ValueError("caption is required and combined text must fit 4096 characters")

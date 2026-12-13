@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Nuty",
       "draw": "Narysuj",
-      "drawNote": "«Narysuj» otwiera Nuty po prawej ze szkieletem z tekstu: sekcje z tagów [Verse], [Chorus], akord zastępczy w każdym takcie.",
       "emptyLead": "Bez nut YuE2 sam pisze melodię. Z nutami śpiewa twoją.",
-      "emptyTitle": "Jeszcze nie ma nut",
       "fromSong": "Z utworu",
       "fromSongDots": "Z utworu…",
       "hasScore": "formularz ma partyturę",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Szybkie piosenki i instrumentale z opisu, tagów i tekstu; z utworem referencyjnym także cover, przemalowany fragment, dodana lub wyjęta partia, kontynuacja.",
         "sa3": "Instrumentale i efekty dźwiękowe z opisu, szybko. W aranżerze AI edytora przemalowuje, kontynuuje i robi covery, słuchając audio wokół zakresu.",
-        "yue": "Pisze całą piosenkę z wokalem i potrafi zbudować ją wokół zadanej melodii (karta Melodia i przestrzeń Nuty, z SheetSage2). Zamienia też utwór na MIDI."
+        "yue": "Pisze całą piosenkę z wokalem i potrafi zbudować ją wokół zadanej melodii (wybór Melodia w formularzu i przestrzeń Nuty, z SheetSage2). Zamienia też utwór na MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Opisz piosenkę",
-          "text": "Na karcie Utwór wpisz tekst i styl albo zapisz pomysł jednym zdaniem w linii nad formularzem, a asystent wypełni pola. Wybierz długość i liczbę wersji."
+          "text": "W formularzu wpisz tekst i styl albo zapisz pomysł jednym zdaniem w linii nad formularzem, a asystent wypełni pola. Wybierz długość i liczbę wersji."
         },
         {
           "title": "Wybierz najlepszą wersję",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Więcej o nutach",
-        "text": "Nuty to przestrzeń robocza YuE2: przycisk Nuty pod YuE2 w pasku Utwórz. Pokazuje i edytuje melodię piosenki jako partyturę; partytura może pochodzić z gotowego utworu (Z utworu…, SheetSage2) lub z pliku MIDI i trafia do formularza YuE2 na karcie Melodia.",
+        "text": "Nuty to przestrzeń robocza YuE2: przycisk Nuty pod YuE2 w pasku Utwórz. Pokazuje i edytuje melodię piosenki jako partyturę; partytura może pochodzić z gotowego utworu (Z utworu…, SheetSage2) lub z pliku MIDI i trafia prosto do formularza YuE2.",
         "title": "Nuty"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "Otwórz «Narysuj od zera»",
       "musicianOff": "Ukryj cyfry rzymskie",
       "musicianOn": "Pokaż cyfry rzymskie",
-      "simple": "Otwórz widok prosty",
+      "simple": "Otwórz widok «Według słów»",
       "snapIsOn": "«W tonacji» jest włączone",
       "snapOn": "Włącz «W tonacji»"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Mniej nut niż sylab w tekście",
             "means": "Znacznie mniej nut niż sylab: YuE2 dopowie resztę i może odejść od twoich nut.",
-            "fix": "Dopisz nuty (w widoku prostym przyciskiem «dodaj») albo użyj «Z utworu…»."
+            "fix": "Dopisz nuty (w widoku «Według słów» przyciskiem «dodaj») albo użyj «Z utworu…»."
           },
           {
             "check": "Nuty powyżej lub poniżej głosu",
@@ -593,16 +591,16 @@ export default {
               "Pokaż refren: kliknij część Refren → «Pokaż całą sekcję».",
               "Narzędziem Zaznacz obrysuj ramką nuty refrenu na ścieżce Wokal.",
               "Naciśnij ↑: każde naciśnięcie to półton w górę. 3–5 półtonów jest wyraźnie słychać; Shift + ↑ skacze o oktawę.",
-              "Albo w widoku prostym: przyciski «Podciągnij o stopień» przy każdym wersie refrenu.",
+              "Albo w widoku «Według słów»: przyciski «Podciągnij o stopień» przy każdym wersie refrenu.",
               "Spójrz na sprawdzenie: nuty nie powinny wychodzić poza zakres głosu."
             ]
           },
           {
             "title": "Utwór nie trzyma się nut",
             "steps": [
-              "Sprawdź plan na karcie Melodia: powinien to być «Podążaj za melodią» lub «Melodia i akordy», nie «Bez planu».",
+              "Sprawdź wybór Melodia w formularzu: powinno być «Moja», nie «YuE2 ją pisze».",
               "Otwórz sprawdzenie. Częste przyczyny to «Mniej nut niż sylab» i «Części nie zgadzają się z tekstem».",
-              "Jedna nuta na sylabę: w widoku prostym licznik każdego wersu powinien się zgadzać.",
+              "Jedna nuta na sylabę: w widoku «Według słów» licznik każdego wersu powinien się zgadzać.",
               "Męski głos śpiewa oktawę niżej niż zapisane nuty — porównuj kształt melodii, nie jej wysokość.",
               "Zrób 2–3 wersje: model wciąż trochę improwizuje i jedna wersja jest zwykle bliższa."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "Słowa się nie mieszczą",
             "steps": [
-              "Otwórz «Prosty»: zatłoczony wers pokazuje «brakuje nut».",
+              "Otwórz «Według słów»: zatłoczony wers pokazuje «brakuje nut».",
               "Naciśnij «dodaj» — najdłuższe nuty zostaną podzielone.",
               "Albo sam podziel długie nuty narzędziem Podziel (C).",
               "Jeśli wers wciąż jest ciasny, daj mu więcej miejsca: przeciągnij krawędź części lub użyj «Dodaj sekcję po». Albo skróć wers tekstu."
@@ -633,7 +631,7 @@ export default {
               "Masz MIDI — «Importuj MIDI»: wybierz partię wokalną jako Wokal, włącz «Dopasuj oktawę do głosu» i wpisz prawdziwe tempo utworu.",
               "To już wersja YuE2 — «Otwórz nuty» przy wersji, potem «Do formularza».",
               "Po imporcie: «Oznacz części według tekstu», potem sprawdzenie.",
-              "Twoje słowa prawdopodobnie ułożą się inaczej niż w oryginale — dopasuj je w widoku prostym."
+              "Twoje słowa prawdopodobnie ułożą się inaczej niż w oryginale — dopasuj je w widoku «Według słów»."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano roll</b> — główny widok, w którym rysujesz i edytujesz.",
           "<b>Pięciolinia</b> — te same nuty jak w zeszycie nutowym, dla tych, którzy czytają nuty: do oglądania i słuchania.",
-          "<b>Prosty</b> — melodia jako kropki nad tekstem; zobacz «Widok prosty»."
+          "<b>Według słów</b> — melodia jako kropki nad tekstem; zobacz «Według słów»."
         ],
         "viewsTitle": "Trzy widoki"
       },
       "simple": {
         "p": [
-          "«Prosty» to widok dla tych, którym piano roll sprawia trudność. Każdy wers tekstu to karta: kropki stoją nad sylabami, a linia między nimi pokazuje, dokąd idzie melodia — w górę czy w dół.",
+          "«Według słów» to widok dla tych, którym piano roll sprawia trudność. Każdy wers tekstu to karta: kropki stoją nad sylabami, a linia między nimi pokazuje, dokąd idzie melodia — w górę czy w dół.",
           "<b>Przeciągnij kropkę w górę lub w dół</b> (albo wybierz ją i naciśnij ↑ ↓), aby podnieść lub obniżyć nutę. Z «W tonacji» kropka stąpa tylko po nutach tonacji, nigdy poza nią. Kliknięcie sylaby odtwarza jej nutę.",
           "<b>Licznik</b> «5 sylab · 5 nut» pokazuje, czy nut wystarcza na słowa. Najlepiej jedna nuta na sylabę.",
           "<b>«+1 śpiewane jako melizmat»</b> — więcej nut niż sylab: nadmiarowe są śpiewane przeciągnięte na jednej sylabie («jee-e-eah»). To w porządku i często piękne.",
           "<b>«Brakuje nut — dodaj»</b> — więcej sylab niż nut. Przycisk «dodaj» dzieli najdłuższe nuty wersu, aby każda sylaba dostała własną.",
           "Rytm, czyli długości nut, nie zmienia się tutaj — do tego służy piano roll. Przyciski przy wersie odtwarzają go i przesuwają cały wers w górę lub w dół."
         ],
-        "title": "Widok prosty: melodia nad słowami",
-        "toc": "Widok prosty"
+        "title": "Według słów: melodia nad słowami",
+        "toc": "Według słów"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Inne sposoby",
         "intro": "Jeszcze nie ma nut? Wszystkie trzy sposoby są na pustym ekranie Nut.",
-        "sparse": "YuE2 śpiewa jedną nutę na sylabę. Jeśli transkrypcja MIDI ma znacznie mniej nut, niż tekst ma sylab (automatyczne transkrypcje często tak mają), model musi dopowiedzieć resztę i utwór przestaje trzymać się nut. Sprawdzenie ostrzega o tym. Uzupełnij melodię w piano roll lub widoku prostym — albo weź nuty «Z utworu…».",
+        "sparse": "YuE2 śpiewa jedną nutę na sylabę. Jeśli transkrypcja MIDI ma znacznie mniej nut, niż tekst ma sylab (automatyczne transkrypcje często tak mają), model musi dopowiedzieć resztę i utwór przestaje trzymać się nut. Sprawdzenie ostrzega o tym. Uzupełnij melodię w piano roll lub w widoku «Według słów» — albo weź nuty «Z utworu…».",
         "sparseTitle": "Dlaczego «rzadkie» MIDI daje słabe wyniki",
         "title": "Trzy szybkie starty",
         "toc": "Trzy szybkie starty",
@@ -830,7 +828,7 @@ export default {
             "when": "Gdy wybrałeś akordy i chcesz dokładnie tej harmonii."
           }
         ],
-        "plansIntro": "Plan wybiera się w formularzu, na karcie Melodia. Mówi YuE2, co zrobić z twoimi nutami.",
+        "plansIntro": "Plan wybiera się w formularzu, w Ustawieniach; przy własnych nutach jest zawsze włączony. Mówi YuE2, co zrobić z twoimi nutami.",
         "plansTitle": "Trzy plany melodii",
         "title": "Czym są nuty i po co YuE2 ich potrzebuje",
         "toc": "Po co nuty"

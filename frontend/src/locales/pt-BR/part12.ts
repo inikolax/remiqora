@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano roll",
         "sheet": "Partitura",
-        "simple": "Simples"
+        "simple": "Por palavras"
       },
       "soon": "Melodia sobre a letra: em breve",
       "soonShort": "em breve"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "O acesso ao MIDI não foi permitido: toque com o mouse"
     },
     "empty": {
-      "title": "Ainda sem melodia",
       "lead": "A partitura diz ao YuE2 como cantar: a melodia vocal, as pausas do instrumento e os acordes. Sem ela, o modelo inventa a melodia sozinho.",
       "drawTitle": "Desenhar do zero",
       "drawLead": "Um esqueleto a partir da letra: só falta desenhar as notas",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "Importar MIDI",
       "midiLead": "De uma DAW, um app de notação ou um site",
       "drop": "Solte um arquivo .mid aqui",
-      "orPick": "ou escolha um arquivo",
       "midiNote": "Duas partes são mantidas: os extras (bateria, baixo) ficam de fora.",
       "or": "ou",
       "playPiano": "toque no piano",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Arraste um ponto para cima ou para baixo (ou aperte ↑ ↓): a nota se move ao longo da escala. Clique em uma sílaba para ouvir sua nota. O ritmo se edita no piano roll.",
       "hintFree": "Arraste um ponto para cima ou para baixo (ou aperte ↑ ↓): a nota se move por semitons. Clique em uma sílaba para ouvir sua nota. O ritmo se edita no piano roll.",
       "noLyricsTitle": "Primeiro a letra",
-      "noLyrics": "Escreva a letra na aba Música: cada linha ganha uma melodia própria sobre suas palavras.",
+      "noLyrics": "Escreva a letra no formulário: cada linha ganha uma melodia própria sobre suas palavras.",
       "noVocalTitle": "A partitura ainda não tem notas de vocal",
       "noVocal": "Pegue a melodia de uma música pronta, toque-a no piano ou desenhe-a com o lápis no piano roll.",
       "fromSong": "De uma música…",

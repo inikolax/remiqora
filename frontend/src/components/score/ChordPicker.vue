@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { commonExtraChords, diatonicTriads, displayChord, parseChord, parseKey, pcName, setChord, chordRoman } from '../../audio/score'
+import { commonExtraChords, diatonicTriads, displayChord, parseKey, pcName, setChord, chordRoman } from '../../audio/score'
 import { pianoKey } from '../../audio/pianoSynth'
-import { useScoreEditor } from './useScoreEditor'
+import { chordVoicing, useScoreEditor } from './useScoreEditor'
 import { musicianView } from './scoreUi'
 import ScoreIcon from './ScoreIcon.vue'
+import { useNotesEngine } from './checksEngine'
 
 /**
  * A bar's chord: the key's triads first (YuE2 keeps simple triads best), the usual borrowed ones, then 7ths and
@@ -15,6 +16,8 @@ const props = defineProps<{ bar: number; beat: number }>()
 const emit = defineEmits<{ close: [] }>()
 const ed = useScoreEditor()
 const { t } = useI18n()
+/** "YuE2 keeps these best" is YuE2's: beside ACE Music the hint only names the triads. */
+const notesEngine = useNotesEngine()
 
 const key = computed(() => ed.score.value.key)
 const minor = computed(() => parseKey(key.value)?.minorLike ?? false)
@@ -39,15 +42,11 @@ const more = computed(() => {
   return [...new Set(out)]
 })
 const moreOpen = ref(false)
-const halfBeat = computed(() => ed.score.value.meter[0] / 2)
+const halfBeat = computed(() => ed.meterAt(props.bar)[0] / 2)
 const twoInBar = computed(() => ed.score.value.chords.filter((c) => c.bar === props.bar).length > 1)
 
 function listen(name = current.value): void {
-  const c = parseChord(name)
-  if (!c) return
-  const root = 48 + c.root
-  if (c.bassPc != null) pianoKey(36 + c.bassPc, 80)
-  for (const pc of c.pcs) pianoKey(root + ((pc - c.root + 12) % 12), 85)
+  for (const n of chordVoicing(name)) pianoKey(n, 85)
 }
 function pick(name: string): void {
   ed.commit(setChord(ed.score.value, props.bar, props.beat, name))
@@ -73,32 +72,39 @@ function toggleTwo(): void {
 <template>
   <div class="p-3">
     <p class="se-h">{{ t('score.chords.title', { n: bar + 1 }) }}<template v-if="beat > 0"> · {{ t('score.chords.beat', { n: beat + 1 }) }}</template></p>
-    <p class="se-d mb-2.5">{{ t('score.chords.hint', { key: displayChord(key) }) }}</p>
+    <p class="se-d mb-2.5">{{ t(notesEngine === 'ace_music' ? 'score.chords.hintAce' : 'score.chords.hint', { key: displayChord(key) }) }}</p>
+    <!-- the key's triads as tiles: the choice most songs need -->
     <div class="grid grid-cols-3 gap-1.5">
       <button
-        v-for="c in triads" :key="c.name" type="button"
-        class="flex h-11 flex-col items-center justify-center rounded-lg border leading-tight"
-        :class="current === c.name ? 'border-[#ec4899] bg-[#ec4899]/15 text-[#f9a8d4]' : 'border-border bg-panel-2 hover:border-[#3d3d4d]'"
-        :aria-pressed="current === c.name" @click="pick(c.name)"
-      ><b class="text-sm font-semibold">{{ displayChord(c.name) }}</b><small v-if="musicianView" class="font-mono text-[10px] text-[#8a8a9c]">{{ c.roman }}</small></button>
+        v-for="c in triads" :key="c.name" type="button" class="sc-tile h-10"
+        :class="{ on: current === c.name }" :aria-pressed="current === c.name" @click="pick(c.name)"
+      ><b class="text-[13px] font-semibold">{{ displayChord(c.name) }}</b><small v-if="musicianView" class="font-mono text-[10px] text-[#8a8a9c]">{{ c.roman }}</small></button>
     </div>
-    <p class="se-lab mb-1.5 mt-3">{{ minor ? t('score.chords.oftenMinor') : t('score.chords.oftenMajor') }}</p>
-    <div class="flex flex-wrap gap-1.5">
-      <button v-for="c in extras" :key="c.name" type="button" class="rounded-md border px-2 py-0.5 text-[11.5px]" :class="current === c.name ? 'border-[#ec4899] text-[#f9a8d4]' : 'border-border text-text-dim hover:text-text'" :aria-pressed="current === c.name" @click="pick(c.name)">
-        {{ displayChord(c.name) }}<small v-if="c.roman && musicianView" class="ms-1 text-[#8a8a9c]">{{ c.roman }}</small>
+    <p class="mb-1.5 mt-3 text-[12px] text-[#8a8a9c]">{{ minor ? t('score.chords.oftenMinor') : t('score.chords.oftenMajor') }}</p>
+    <div class="grid grid-cols-3 gap-1.5">
+      <button v-for="c in extras" :key="c.name" type="button" class="sc-tile h-8" :class="{ on: current === c.name }" :aria-pressed="current === c.name" @click="pick(c.name)">
+        <span class="text-[12.5px]">{{ displayChord(c.name) }}<small v-if="c.roman && musicianView" class="ms-1 text-[10px] text-[#8a8a9c]">{{ c.roman }}</small></span>
       </button>
     </div>
-    <button type="button" class="se-lab mb-1.5 mt-3 flex items-center gap-1 hover:text-text" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
+    <button type="button" class="mb-1.5 mt-3 flex items-center gap-1 text-[12px] text-[#8a8a9c] hover:text-text" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
       {{ t('score.chords.more') }}<ScoreIcon :name="moreOpen ? 'up' : 'down'" class="h-3 w-3" />
     </button>
-    <div v-if="moreOpen" class="flex flex-wrap gap-1.5">
-      <button v-for="c in more" :key="c" type="button" class="rounded-md border px-2 py-0.5 text-[11.5px]" :class="current === c ? 'border-[#ec4899] text-[#f9a8d4]' : 'border-border text-text-dim hover:text-text'" :title="musicianView ? chordRoman(c, key) : undefined" @click="pick(c)">{{ displayChord(c) }}</button>
+    <div v-if="moreOpen" class="grid grid-cols-3 gap-1.5">
+      <button v-for="c in more" :key="c" type="button" class="sc-tile h-8" :class="{ on: current === c }" :aria-pressed="current === c" :title="musicianView ? chordRoman(c, key) : undefined" @click="pick(c)"><span class="text-[12.5px]">{{ displayChord(c) }}</span></button>
     </div>
-    <div class="mt-3 flex flex-wrap gap-1.5 border-t border-border pt-2.5">
-      <button type="button" class="se-btn" :disabled="!current" @click="listen()"><ScoreIcon name="play" fill />{{ t('score.chords.listen') }}</button>
-      <button type="button" class="se-btn" :disabled="beat > 0" @click="toggleTwo">{{ twoInBar ? t('score.chords.oneInBar') : t('score.chords.twoInBar') }}</button>
-      <span class="flex-1"></span>
-      <button type="button" class="se-btn plain" :disabled="!current" @click="remove">{{ t('score.chords.remove') }}</button>
+    <!-- what else can be done with this bar's chord: rows with icons, not a second set of bordered buttons -->
+    <div class="se-list -mx-1.5 -mb-1.5 mt-2.5 border-t border-[#33333f] !px-0 pt-1.5">
+      <button type="button" class="it" :disabled="!current" @click="listen()"><ScoreIcon name="play" />{{ t('score.chords.listen') }}</button>
+      <button type="button" class="it" :disabled="beat > 0" @click="toggleTwo"><ScoreIcon name="section" />{{ twoInBar ? t('score.chords.oneInBar') : t('score.chords.twoInBar') }}</button>
+      <button type="button" class="it" :disabled="!current" @click="remove"><ScoreIcon name="trash" />{{ t('score.chords.remove') }}</button>
     </div>
   </div>
 </template>
+
+<style scoped>
+.sc-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;border-radius:8px;border:1px solid var(--color-border);background:var(--color-panel-2);color:var(--color-text)}
+.sc-tile:hover{border-color:#3d3d4d}
+.sc-tile.on{border-color:rgba(236,72,153,.7);background:rgba(236,72,153,.15);color:#f9a8d4}
+.se-list .it:disabled{opacity:.4;cursor:default}
+.se-list .it:disabled:hover{background:transparent}
+</style>

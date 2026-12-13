@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano roll",
         "sheet": "Partition",
-        "simple": "Simple"
+        "simple": "Par les mots"
       },
       "soon": "Mélodie sur les paroles : bientôt",
       "soonShort": "bientôt"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "L’accès MIDI n’a pas été autorisé : jouez à la souris"
     },
     "empty": {
-      "title": "Pas encore de mélodie",
       "lead": "La partition indique à YuE2 comment chanter : la mélodie vocale, les pauses de l’instrument et les accords. Sans elle, le modèle invente la mélodie lui-même.",
       "drawTitle": "Dessiner de zéro",
       "drawLead": "Un squelette tiré des paroles : il ne reste que les notes à dessiner",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "Importer du MIDI",
       "midiLead": "D’un DAW, d’une appli de notation ou d’un site web",
       "drop": "Déposez un fichier .mid ici",
-      "orPick": "ou choisissez un fichier",
       "midiNote": "Deux parties sont conservées : le reste (batterie, basse) est écarté.",
       "or": "ou",
       "playPiano": "jouez-la au piano",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Glissez un point vers le haut ou le bas (ou appuyez sur ↑ ↓) : la note se déplace le long de la gamme. Cliquez sur une syllabe pour entendre sa note. Le rythme se modifie dans le piano roll.",
       "hintFree": "Glissez un point vers le haut ou le bas (ou appuyez sur ↑ ↓) : la note se déplace par demi-tons. Cliquez sur une syllabe pour entendre sa note. Le rythme se modifie dans le piano roll.",
       "noLyricsTitle": "D’abord les paroles",
-      "noLyrics": "Écrivez les paroles dans l’onglet Chanson : chaque ligne devient une mélodie propre sur ses mots.",
+      "noLyrics": "Écrivez les paroles dans le formulaire : chaque ligne devient une mélodie propre sur ses mots.",
       "noVocalTitle": "La partition n’a pas encore de notes vocales",
       "noVocal": "Reprenez la mélodie d’un morceau terminé, jouez-la au piano ou dessinez-la au crayon dans le piano roll.",
       "fromSong": "D’un morceau…",

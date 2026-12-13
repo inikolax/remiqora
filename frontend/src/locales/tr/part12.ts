@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piyano rulosu",
         "sheet": "Notalar",
-        "simple": "Basit"
+        "simple": "Sözlere göre"
       },
       "soon": "Sözlerin üstünde melodi: yakında",
       "soonShort": "yakında"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "MIDI erişimine izin verilmedi: fareyle çal"
     },
     "empty": {
-      "title": "Henüz melodi yok",
       "lead": "Nota, YuE2'ye nasıl söyleyeceğini anlatır: vokal melodisi, enstrümanın araları ve akorlar. Nota olmadan model melodiyi kendisi uydurur.",
       "drawTitle": "Sıfırdan çiz",
       "drawLead": "Sözlerden bir iskelet: yalnızca notaları çizmek kalır",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "MIDI içe aktar",
       "midiLead": "Bir DAW'dan, nota programından veya bir siteden",
       "drop": "Bir .mid dosyasını buraya bırak",
-      "orPick": "veya bir dosya seç",
       "midiNote": "İki parti korunur: ekstralar (davul, bas) dışarıda bırakılır.",
       "or": "veya",
       "playPiano": "piyanoda çal",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Bir noktayı yukarı veya aşağı sürükle (veya ↑ ↓ tuşlarına bas): nota gam boyunca hareket eder. Notasını duymak için bir heceye tıkla. Ritim piyano rulosunda düzenlenir.",
       "hintFree": "Bir noktayı yukarı veya aşağı sürükle (veya ↑ ↓ tuşlarına bas): nota yarım tonlarla hareket eder. Notasını duymak için bir heceye tıkla. Ritim piyano rulosunda düzenlenir.",
       "noLyricsTitle": "Önce sözler",
-      "noLyrics": "Sözleri Şarkı sekmesine yaz: her satır, kendi sözlerinin üstünde ayrı bir melodi olur.",
+      "noLyrics": "Sözleri forma yaz: her satır, kendi sözlerinin üstünde ayrı bir melodi olur.",
       "noVocalTitle": "Notada henüz vokal notası yok",
       "noVocal": "Hazır bir şarkının melodisini al, piyanoda çal veya piyano rulosunda kalemle çiz.",
       "fromSong": "Bir şarkıdan…",

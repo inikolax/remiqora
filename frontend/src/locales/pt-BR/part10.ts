@@ -426,7 +426,7 @@ export default {
         {
           "label": "Trabalhar a partir de uma faixa",
           "ace": "Cover, repintar uma seção, adicionar uma parte, extrair uma parte, continuar",
-          "yue": "Uma música na melodia de outra faixa: a aba Melodia, com o SheetSage2 ou um arquivo MIDI",
+          "yue": "Uma música na melodia de outra faixa: Melodia, depois Minha no formulário, com o SheetSage2 ou um arquivo MIDI",
           "sa3": "Repintar um trecho, continuar, um cover em outro estilo (áudio para áudio); sem partes sobre uma mixagem"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Na aba Música, descreva a música em palavras simples (A partir de uma descrição) ou dê tags de estilo e letra com marcadores [Verse] / [Chorus] (Letra e estilo próprios), ou marque Sem vocal. Na aba De uma faixa, uma faixa de referência faz um cover, repinta uma seção, extrai ou adiciona uma parte, ou termina uma composição. A duração é de 10 a 300 s, com 1, 2 ou 4 takes por execução. Ajustes tem Simples (passos, duração, andamento, modo, formato) e Manual (cada parâmetro); um LoRA treinado é ativado ali, com intensidade de 0 a 1."
       },
       "yue": {
-        "text": "O YuE2-3B escreve músicas inteiras com vocal. A aba Música guarda a letra, o estilo, a duração e a qualidade. A aba Melodia define o plano da melodia: Sem plano vai direto ao áudio, Seguir uma melodia mantém uma melodia dada e inventa o acompanhamento, Melodia e acordes escreve primeiro um plano dos dois. O SheetSage2 (De uma música…) escreve a melodia de uma faixa como uma partitura ABC, que você pode editar e devolver ao YuE2."
+        "text": "O YuE2-3B escreve músicas inteiras com vocal. O formulário guarda a letra, o estilo, a melodia e a duração; a qualidade, a semente e o ajuste fino ficam em Ajustes. A melodia é a que o YuE2 escreve ou a sua: suas notas são desenhadas, tiradas de uma faixa ou de um arquivo MIDI, ou escritas pelo YuE2 para você corrigir. Ajustes também tem o plano da melodia: Sem plano vai direto ao áudio, Seguir uma melodia inventa o acompanhamento de uma melodia, Melodia e acordes escreve primeiro um plano dos dois. O SheetSage2 (De uma música…) escreve a melodia de uma faixa como uma partitura ABC, que você pode editar e devolver ao YuE2."
       },
       "sa3": {
         "text": "O Stable Audio 3 faz música instrumental e efeitos sonoros a partir de uma descrição em segundos: escolha Música ou Som, descreva como uma biblioteca de samples faria (gênero, instrumentos, clima, andamento, ou a fonte de um som e como é produzido), defina a duração e o número de takes. Não há vocal. O mesmo motor atende o arranjador de IA e os Samples do editor, onde repinta, continua e faz covers ouvindo o áudio dos dois lados do trecho. Os pesos principais têm acesso restrito: aceite a licença no Hugging Face, salve seu token e baixe um modelo em Modelos e configurações."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Qualidade (aba Música): Rascunho é o modelo q4_0, Normal q8_0, Final bf16 com 32 passos de decodificação e proximidade do estilo 1.2.",
-          "Duração (aba Música): os minutos viram Não menos que e Não mais que; o modelo produz 25 tokens por segundo de som.",
+          "Qualidade (Ajustes): Rascunho é o modelo q4_0, Normal q8_0, Final bf16 com 32 passos de decodificação e proximidade do estilo 1.2.",
+          "Duração: os minutos viram Não menos que e Não mais que; o modelo produz 25 tokens por segundo de som.",
           "Canto: Mais firme é Ousadia 0.85, Mais ousado 1.1.",
           "Repetições: Menos é Penalidade de repetição 1.3 com Memória de repetição 80.",
           "Partitura: Mais cuidadosa é uma Ousadia da partitura de 0.55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "A melodia é incoerente",
-            "fix": "Se o plano estiver desligado, ele passa para Melodia e acordes (um plano que você já escolheu permanece), e Partitura vai para Mais cuidadosa (Ousadia da partitura 0.55), então a partitura é escrita com mais cautela. Ou pegue uma melodia de uma música na aba Melodia: uma partitura dada substitui o plano, e então só a escolha do plano importa."
+            "fix": "Se o plano estiver desligado, ele passa para Melodia e acordes (um plano que você já escolheu permanece), e Partitura vai para Mais cuidadosa (Ousadia da partitura 0.55), então a partitura é escrita com mais cautela. Ou pegue uma melodia de uma música (Melodia, depois Minha): uma partitura dada substitui o plano, e então só a escolha do plano importa."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "O plano da melodia",
-        "intro": "O plano da melodia decide se o modelo escreve um plano musical antes do áudio e como usa a partitura ABC da aba Melodia.",
+        "intro": "O plano da melodia decide se o modelo escreve um plano musical antes do áudio e como usa as notas dadas no formulário.",
         "melodyNote": "Dê a melodia na partitura ABC sob o plano: De uma música… (SheetSage2), um arquivo MIDI ou o piano. Sem partitura, o modelo escreve seu próprio plano só de melodia.",
-        "precisionNote": "A precisão do modelo (q8_0, q4_0, bf16) não tem a ver com o plano: quem a define é Qualidade na aba Música. O q4_0 economiza memória de vídeo com uma pequena perda de qualidade, seja qual for o plano.",
+        "precisionNote": "A precisão do modelo (q8_0, q4_0, bf16) não tem a ver com o plano: quem a define é Qualidade em Ajustes. O q4_0 economiza memória de vídeo com uma pequena perda de qualidade, seja qual for o plano.",
         "abcFooter": "O mais fácil é não escrever ABC do zero, e sim pegá-lo de uma música com De uma música… (SheetSage2) e depois retocar à mão os compassos de que precisar."
       }
     },
@@ -1031,7 +1031,7 @@ export default {
     "linesAbout": "Versos: {n}, cerca de {time}",
     "linesAboutHint": "Uma estimativa com base nas suas músicas anteriores: cerca de {s} s por verso. Para a duração Auto.",
     "manual": {
-      "abcGiven": "a partitura da aba Melodia",
+      "abcGiven": "as notas do formulário",
       "changed": "{n} de {total} alterados",
       "console": "Console: todos os grupos de uma vez",
       "consoleTitle": "Console do YuE2",

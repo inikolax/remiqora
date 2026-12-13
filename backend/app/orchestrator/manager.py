@@ -37,6 +37,9 @@ class OrchestratorManager:
         self._watchdog: asyncio.Task | None = None
         # The engine settings each running model was started with (app/engine_settings.py).
         self.started_settings: dict[str, dict[str, str]] = {}
+        # The overrides a running model was started with for one job (switch_to / restart), {} for none: a later job
+        # that asks for nothing sees the engine does not run on the saved settings (gen_queue._ensure_ace_dit).
+        self.started_overrides: dict[str, dict[str, str]] = {}
 
     def start_watchdog(self) -> None:
         if self._watchdog is None:
@@ -95,7 +98,9 @@ class OrchestratorManager:
             },
         }
 
-    async def switch_to(self, model_id: str) -> None:
+    async def switch_to(self, model_id: str, overrides: dict[str, str] | None = None) -> None:
+        """Makes `model_id` the running engine. `overrides` (on top of its saved settings) apply only when it has
+        to be started; a running engine is left as it is (see restart())."""
         if model_id not in MODELS:
             raise ValueError(f"unknown model '{model_id}'")
         stop_requests = self._stop_requests
@@ -120,7 +125,30 @@ class OrchestratorManager:
             from ..assistant import server as assistant_server
 
             await assistant_server.release_gpu()
-            await self._start_model(model_id)
+            await self._start_model(model_id, overrides)
+
+    async def restart(self, model_id: str, overrides: dict[str, str]) -> None:
+        """Stops the engine and starts it again with `overrides` on top of its saved settings, for this run only
+        (ACE-Step with the DiT a job asks for). started_settings keeps the saved settings, so the Models page does
+        not report a pending restart for what a job picked."""
+        if model_id not in MODELS:
+            raise ValueError(f"unknown model '{model_id}'")
+        stop_requests = self._stop_requests
+        async with self._lock:
+            if self._stop_requests != stop_requests:
+                raise StartCancelled(f"start of '{model_id}' was cancelled")
+            for mid in [m for m in dict.fromkeys((model_id, self.state.active_model)) if m is not None and m in self._processes]:
+                if mid != model_id and ALLOW_CONCURRENT_MODELS:
+                    continue
+                if not await self._stop_model(mid):
+                    raise StopFailed(
+                        f"could not stop '{mid}' before starting '{model_id}': "
+                        f"{self.state.models[mid].error_message or 'its processes are still running'}"
+                    )
+            from ..assistant import server as assistant_server
+
+            await assistant_server.release_gpu()
+            await self._start_model(model_id, overrides)
 
     async def stop_active(self) -> None:
         self._cancel_pending_starts()
@@ -139,15 +167,18 @@ class OrchestratorManager:
             for model_id in list(self._processes):
                 await self._stop_model(model_id)
 
-    async def _start_model(self, model_id: str) -> None:
+    async def _start_model(self, model_id: str, overrides: dict[str, str] | None = None) -> None:
         rs = self.state.models[model_id]
         rs.status = ModelStatus.STARTING
         rs.error_message = None
         started: list[ManagedProcess] = []
         cancel = self._cancel_start[model_id] = asyncio.Event()
         try:
+            if model_id == "ace_music":
+                # what it starts with stays its runtime until the user picks another (engine_settings)
+                engine_settings.pin_ace_music_lm()
             settings = engine_settings.get(model_id) if model_id in engine_settings.DEFAULTS else {}
-            for spec in engine_settings.processes_for(model_id):
+            for spec in engine_settings.processes_for(model_id, overrides):
                 if cancel.is_set():
                     raise StartCancelled(f"start of '{model_id}' was cancelled")
                 proc = ManagedProcess(spec)
@@ -156,6 +187,7 @@ class OrchestratorManager:
                 await proc.wait_healthy(cancel)
             self._processes[model_id] = started
             self.started_settings[model_id] = settings
+            self.started_overrides[model_id] = dict(overrides or {})
             rs.status = ModelStatus.RUNNING
             self.state.active_model = model_id
         except StartCancelled:
@@ -217,6 +249,7 @@ class OrchestratorManager:
                 self.state.active_model = None
             return False
         self.started_settings.pop(model_id, None)
+        self.started_overrides.pop(model_id, None)
         rs.status = ModelStatus.STOPPED
         rs.error_message = None
         if self.state.active_model == model_id:

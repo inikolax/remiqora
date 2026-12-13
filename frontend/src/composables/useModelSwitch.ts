@@ -8,12 +8,14 @@ export const MODEL_ROUTES: Record<ModelId, string> = {
   ace_step: 'ace-step',
   yue2: 'yue2',
   stable_audio: 'stable-audio',
+  ace_music: 'create',
 }
 
 export const MODEL_LABELS: Record<GpuModelId, string> = {
   ace_step: 'ACE-Step 1.5',
   yue2: 'YuE2-3B',
   stable_audio: 'Stable Audio 3',
+  ace_music: 'ACE Music V1 Flash',
   // the cover maker is no brand a user knows: its label says what it does, in the interface's language
   get cover() { return i18n.global.t('covers.engine') },
 }
@@ -23,6 +25,7 @@ export const MODEL_FEATURE: Record<ModelId, FeatureId | null> = {
   ace_step: null,
   yue2: 'yue2',
   stable_audio: 'stableAudio',
+  ace_music: 'aceMusic',
 }
 
 /**

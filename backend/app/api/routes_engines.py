@@ -4,14 +4,15 @@ Stable Audio 3's weights have their own routes (routes_sa3_weights.py)."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import engine_parts, engine_settings, features, sa3_weights
+from .. import db, engine_parts, engine_settings, features, midi, sa3_weights
 from ..orchestrator.manager import manager
 from ..orchestrator.state import ModelStatus
 from ..sfx_cpu import BASE_URL as CPU_BASE_URL
@@ -20,7 +21,7 @@ from .routes_proxy import _proxy_to
 
 router = APIRouter(prefix="/api", tags=["engines"])
 
-ENGINES = ("ace_step", "yue2", "stable_audio", "demucs", "cover")
+ENGINES = ("ace_step", "yue2", "stable_audio", "demucs", "cover", "ace_music")
 
 
 def _engine(engine: str) -> dict:
@@ -45,6 +46,15 @@ def _engine(engine: str) -> dict:
     elif engine == "demucs":
         out["ready"] = features.has_demucs()
         out["on_disk"] = _demucs_bytes()
+    elif engine == "ace_music":
+        # ready: the engine's environment is there, so its weights can be downloaded from the page (has_ace_music in
+        # /system/features says whether it can generate)
+        out["ready"] = engine_parts.engine_ready(engine)
+        out["parts"] = engine_parts.snapshot(engine)
+        out["on_disk"] = engine_parts.engine_bytes(engine)
+        out["lms"] = features.ace_music_lms()
+        # which choices of the `lm` setting can run here (vLLM needs its own environment)
+        out["runtimes"] = features.ace_music_runtimes()
     elif engine == "stable_audio":
         out["ready"] = features.has_stable_audio_env()
         out["on_disk"] = sa3_weights.total_bytes()
@@ -73,8 +83,103 @@ async def engines() -> dict:
     return await asyncio.to_thread(_snapshot)
 
 
+@router.get("/engines/ace_music/examples")
+async def ace_music_examples() -> dict:
+    """ACE Music's own 200 example songs (caption + lyrics, 30 languages, 40 instrumentals), read from the engine's
+    install, so they are offered as presets without copying them into Remiqora."""
+    from ..config import ACE_MUSIC_DIR
+
+    path = ACE_MUSIC_DIR / "src" / "acemusic" / "data" / "examples.json"
+    if not path.is_file():
+        raise HTTPException(404, "ACE Music examples are not installed")
+    data = await asyncio.to_thread(lambda: json.loads(path.read_text(encoding="utf-8")))
+    items = data if isinstance(data, list) else data.get("examples") or []
+    keep = ("id", "language", "family", "style", "caption", "lyrics")
+    return {"examples": [{k: e.get(k) for k in keep} for e in items if isinstance(e, dict) and e.get("caption")]}
+
+
+_restoring: set[asyncio.Task] = set()
+
+
+def _restore_engine(model_id: str) -> None:
+    """Starts the engine that had the GPU before a transcription, in the background (a Create meanwhile starts its
+    own engine through the queue; the manager runs one switch at a time)."""
+    from ..gen_queue import queue
+
+    async def run() -> None:
+        # The task is created inside the route's `finally`, while gpu_borrow is still held: let the lock go and the
+        # queue's waiting job start first, then leave the engine alone when a job runs or waits (it starts the engine
+        # it needs, with its own overrides, and a switch here would only cost it extra starts).
+        await asyncio.sleep(0)
+        if queue.current is not None or db.next_queued_job() is not None:
+            return
+        # notes to MIDI (MuScriptor) runs in YuE2's server too: switching away would stop it half way
+        if midi.busy():
+            return
+        try:
+            await manager.switch_to(model_id)
+        except Exception:  # noqa: BLE001 - best effort: the next Create starts the engine anyway
+            pass
+
+    task = asyncio.create_task(run())
+    _restoring.add(task)
+    task.add_done_callback(_restoring.discard)
+
+
+@router.post("/engines/ace_music/transcribe")
+async def ace_music_transcribe(file: UploadFile = File(...)) -> dict:
+    """A song's melody, chords and sections as ABC for the notes editor (SheetSage2; the GPU goes to YuE2's server for
+    it). Refused while a take is being generated: the GPU belongs to that take."""
+    import shutil
+    import tempfile
+    import time
+    from pathlib import Path
+
+    from ..config import DATA_DIR
+    from ..gen_queue import JobError, SheetSageTimeout, gpu_borrow, queue, sheetsage_transcribe
+    from .routes_tracks import check_upload_size
+
+    check_upload_size(file)
+    if queue.current is not None or gpu_borrow.locked():
+        raise HTTPException(409, "a take is being generated: wait for it, then try again")
+    # the engine that had the GPU comes back once the score is written (SheetSage2 needs the GPU for a few seconds)
+    previous = manager.state.active_model
+    # the queue starts no job until it is given back (gen_queue.gpu_borrow)
+    async with gpu_borrow:
+        if queue.current is not None:
+            # a job that was waiting for the lock started first
+            raise HTTPException(409, "a take is being generated: wait for it, then try again")
+        work =Path(tempfile.mkdtemp(prefix="transcribe-", dir=DATA_DIR))
+        try:
+            src = work / ("song" + (Path(file.filename or "").suffix or ".audio"))
+
+            def copy() -> None:
+                with src.open("wb") as out:
+                    shutil.copyfileobj(file.file, out)
+
+            await asyncio.to_thread(copy)
+            started = time.monotonic()
+            abc = await sheetsage_transcribe(src, work / "song.wav")
+            return {"abc": abc, "seconds": round(time.monotonic() - started, 1), "restoring": previous}
+        except SheetSageTimeout as exc:
+            raise HTTPException(504, str(exc)) from exc
+        except JobError as exc:
+            text = str(exc)
+            if "not installed" in text:
+                raise HTTPException(409, text) from exc
+            if "wrote no score" in text:
+                raise HTTPException(422, text) from exc
+            raise HTTPException(500, text) from exc
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            if previous and previous != "yue2":
+                _restore_engine(previous)
+
+
 @router.put("/engines/{engine}/settings")
 async def put_settings(engine: str, body: dict) -> dict:
+    if engine == "ace_music" and body.get("lm") and body["lm"] not in features.ace_music_runtimes():
+        raise HTTPException(400, f"{body['lm']} is not installed here")
     try:
         engine_settings.save(engine, body)
     except KeyError as exc:

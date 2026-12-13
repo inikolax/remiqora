@@ -22,7 +22,7 @@ export default {
       "views": {
         "roll": "Piano roll",
         "sheet": "Not",
-        "simple": "Sederhana"
+        "simple": "Per kata"
       },
       "soon": "Melodi di atas lirik: segera hadir",
       "soonShort": "segera"
@@ -287,7 +287,6 @@ export default {
       "midiDenied": "Akses MIDI tidak diizinkan: mainkan dengan mouse"
     },
     "empty": {
-      "title": "Belum ada melodi",
       "lead": "Partitur memberi tahu YuE2 cara bernyanyi: melodi vokal, jeda instrumen, dan akor. Tanpanya model mengarang melodi sendiri.",
       "drawTitle": "Gambar dari nol",
       "drawLead": "Kerangka dari lirik: tinggal menggambar notnya",
@@ -302,7 +301,6 @@ export default {
       "midiTitle": "Impor MIDI",
       "midiLead": "Dari DAW, aplikasi notasi, atau situs web",
       "drop": "Letakkan berkas .mid di sini",
-      "orPick": "atau pilih berkas",
       "midiNote": "Dua bagian dipertahankan: tambahan (drum, bass) dibuang.",
       "or": "atau",
       "playPiano": "mainkan di piano",
@@ -365,7 +363,7 @@ export default {
       "hintKey": "Seret titik ke atas atau bawah (atau tekan ↑ ↓): not bergerak mengikuti tangga nada. Klik suku kata untuk mendengar notnya. Ritme diedit di piano roll.",
       "hintFree": "Seret titik ke atas atau bawah (atau tekan ↑ ↓): not bergerak per setengah nada. Klik suku kata untuk mendengar notnya. Ritme diedit di piano roll.",
       "noLyricsTitle": "Lirik dulu",
-      "noLyrics": "Tulis lirik di tab Lagu: setiap baris menjadi melodi tersendiri di atas katanya.",
+      "noLyrics": "Tulis lirik di formulir: setiap baris menjadi melodi tersendiri di atas katanya.",
       "noVocalTitle": "Partitur belum punya not vokal",
       "noVocal": "Ambil melodi dari lagu jadi, mainkan di piano, atau gambar dengan pensil di piano roll.",
       "fromSong": "Dari lagu…",

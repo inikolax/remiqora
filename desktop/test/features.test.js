@@ -11,18 +11,18 @@ const { runChecks } = require('../src/bootstrap/checks');
 const { layout, IS_WINDOWS } = require('../src/paths');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'remiqora-features-'));
-const nothing = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false };
+const nothing = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] };
 const ids = (sel) => buildComponents({ L: layout(tmp(), 'win32-x64', manifest), manifest, platform: 'win32-x64', resources: { acePatch: 'x', backend: 'x' }, selection: sel }).map((c) => c.id);
 
 test('a fresh install gets the defaults, an older one keeps everything', () => {
   assert.deepEqual(resolveSelection(null, nothing), { ...DEFAULT_SELECTION, yue2Precisions: ['q8_0'] });
-  assert.deepEqual(resolveSelection(null, nothing, { legacyInstall: true }), { yue2: true, yue2Precisions: ['q8_0', 'q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false });
+  assert.deepEqual(resolveSelection(null, nothing, { legacyInstall: true }), { yue2: true, yue2Precisions: ['q8_0', 'q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] });
 });
 
 test('the selection never drops what is installed, and YuE2 always has a precision', () => {
-  const installed = { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false };
+  const installed = { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] };
   const sel = resolveSelection({ yue2: false, yue2Precisions: [], demucs: false, aceBase: true }, installed);
-  assert.deepEqual(sel, { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: true, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false });
+  assert.deepEqual(sel, { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: true, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] });
   assert.deepEqual(resolveSelection({ yue2: true, yue2Precisions: [] }, nothing).yue2Precisions, ['q8_0']);
 });
 
@@ -40,7 +40,8 @@ test('components left out with their feature', () => {
   assert.deepEqual(ids({ ...nothing, stableAudio: true }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'stable-audio']);
   assert.deepEqual(ids({ ...nothing, assistant: true }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'prompt-assistant']);
   assert.deepEqual(ids({ ...nothing, cover: true }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'cover-server', 'cover-models']);
-  assert.deepEqual(excludedComponents({ yue2: true, demucs: false, aceBase: false, aceXl: false, stableAudio: false, assistant: false, cover: false }), ['demucs', 'ace-base-model', 'ace-xl-model', 'stable-audio', 'sa3-models', 'prompt-assistant', 'cover-server', 'cover-models']);
+  assert.deepEqual(ids({ ...nothing, aceMusic: true, aceMusicLms: ['int4'] }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'ace-music-bin', 'ace-music-env', 'ace-music-models']);
+  assert.deepEqual(excludedComponents({ yue2: true, demucs: false, aceBase: false, aceXl: false, stableAudio: false, assistant: false, cover: false }), ['demucs', 'ace-base-model', 'ace-xl-model', 'stable-audio', 'sa3-models', 'prompt-assistant', 'cover-server', 'cover-models', 'ace-music-bin', 'ace-music-env', 'ace-music-models']);
   assert.ok(!excludedComponents({ ...nothing, cover: true }).includes('cover-server'));
 });
 
@@ -54,13 +55,13 @@ test('sizes: YuE2 grows with each precision', () => {
 
 test('what is installed is read from disk', () => {
   const L = layout(tmp(), 'win32-x64', manifest);
-  assert.deepEqual(detectInstalled(L), nothing);
+  assert.deepEqual(detectInstalled(L, manifest, 'win32-x64'), nothing);
   const put = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); };
   put(path.join(L.yue2Bin, IS_WINDOWS ? 'audiocpp_server.exe' : 'audiocpp_server'));
   put(path.join(L.yue2, 'models', 'Yue2-3B-GGUF', 'yue2-3b-q4_0.gguf'));
   fs.mkdirSync(path.join(L.demucs, '.venv'), { recursive: true });
   fs.mkdirSync(path.join(L.stableAudio, '.venv'), { recursive: true });
-  assert.deepEqual(detectInstalled(L), { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false });
+  assert.deepEqual(detectInstalled(L, manifest, 'win32-x64'), { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] });
 });
 
 test('the Stable Audio 3 step follows its server sources', () => {
@@ -115,9 +116,9 @@ test('a checkpoint counts as installed only with its text encoder, in any snapsh
   const snap = path.join(L.hfHome, 'hub', 'models--stabilityai--stable-audio-3-small-sfx', 'snapshots', 'abc123');
   const put = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); };
   put(path.join(snap, 'model.safetensors'));
-  assert.deepEqual(detectInstalled(L).sa3Models, [], 'the DiT alone is not enough');
+  assert.deepEqual(detectInstalled(L, manifest, 'win32-x64').sa3Models, [], 'the DiT alone is not enough');
   put(path.join(snap, 't5gemma-b-b-ul2', 'model.safetensors'));
-  assert.deepEqual(detectInstalled(L).sa3Models, ['small-sfx']);
+  assert.deepEqual(detectInstalled(L, manifest, 'win32-x64').sa3Models, ['small-sfx']);
   const step = buildComponents({ L, manifest, platform: 'win32-x64', resources: { acePatch: 'x', backend: 'x' }, selection: { ...nothing, stableAudio: true, sa3Models: ['small-sfx'] } })
     .find((c) => c.id === 'sa3-models');
   assert.equal(await step.verify(), true);
@@ -191,19 +192,177 @@ test('album covers count as installed with the server and every weight at its si
   // small stand-ins for the weights: the real ones are 9 GB
   const fake = { ...manifest, cover: { ...manifest.cover, models: [{ name: 'a.gguf', bytes: 3 }, { name: 'b.safetensors', bytes: 2 }] } };
   const put = (file, bytes) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.alloc(bytes)); };
-  assert.equal(detectInstalled(L, fake).cover, false);
+  assert.equal(detectInstalled(L, fake, 'win32-x64').cover, false);
   put(path.join(L.sdcpp, 'bin', IS_WINDOWS ? 'sd-server.exe' : 'sd-server'), 1);
   put(path.join(L.sdcpp, 'models', 'a.gguf'), 3);
   put(path.join(L.sdcpp, 'models', 'b.safetensors'), 1);
-  assert.equal(detectInstalled(L, fake).cover, false, 'a weight cut short does not count');
+  assert.equal(detectInstalled(L, fake, 'win32-x64').cover, false, 'a weight cut short does not count');
   const step = () => buildComponents({ L, manifest: fake, platform: 'win32-x64', resources: { acePatch: 'x', backend: 'x' }, selection: { ...nothing, cover: true } });
   assert.equal(await step().find((c) => c.id === 'cover-models').verify(), false);
   put(path.join(L.sdcpp, 'models', 'b.safetensors'), 2);
-  assert.equal(detectInstalled(L, fake).cover, true);
+  assert.equal(detectInstalled(L, fake, 'win32-x64').cover, true);
   assert.equal(await step().find((c) => c.id === 'cover-server').verify(), true);
   assert.equal(await step().find((c) => c.id === 'cover-models').verify(), true);
   // files already there are kept: nothing is downloaded
   const events = [];
   await step().find((c) => c.id === 'cover-models').install({ signal: undefined }, (e) => events.push(e));
   assert.equal(events.at(-1).done, 5);
+});
+
+// ---- ACE Music V1 Flash ----
+const { aceMusicOffered, aceMusicMlx, aceMusicBytes, ACE_MUSIC_LMS, aceMusicNoVllmMarker, settledAceMusicLms } = require('../src/bootstrap/features');
+const amComponents = (L, sel, platform = 'win32-x64') => Object.fromEntries(buildComponents({ L, manifest, platform, resources: { acePatch: 'x', aceMusicPatch: 'x', backend: 'x' }, selection: sel }).map((c) => [c.id, c]));
+const putAm = (L, rel, text = '') => { const f = path.join(L.aceMusic, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+const putAmFolder = (L, folder) => { putAm(L, `models/${folder}/config.json`, '{}'); putAm(L, `models/${folder}/weights.safetensors`, 'x'); };
+const putAmVllm = (L) => putAm(L, IS_WINDOWS ? 'src/.venv/Lib/site-packages/vllm/__init__.py' : 'src/.venv/lib/python3.13/site-packages/vllm/__init__.py');
+
+test('ACE Music is offered on Windows and Apple silicon, unticked, with INT4 when it is picked', () => {
+  assert.equal(aceMusicOffered(manifest, 'win32-x64'), true);
+  assert.equal(aceMusicOffered(manifest, 'darwin-arm64'), true);
+  assert.equal(aceMusicOffered(manifest, 'darwin-x64'), false);
+  assert.equal(aceMusicOffered(manifest, 'linux-x64'), false);
+  // MLX on Apple silicon only
+  assert.equal(aceMusicMlx(manifest, 'darwin-arm64'), true);
+  assert.equal(aceMusicMlx(manifest, 'win32-x64'), false);
+  assert.equal(DEFAULT_SELECTION.aceMusic, false);
+  assert.deepEqual(resolveSelection({ ...DEFAULT_SELECTION, aceMusic: true }, nothing).aceMusicLms, ['int4']);
+  // the language models count only with ACE Music picked; the ones on disk always do
+  assert.deepEqual(resolveSelection({ ...DEFAULT_SELECTION, aceMusic: false, aceMusicLms: ['fp8'] }, nothing).aceMusicLms, []);
+  assert.deepEqual(resolveSelection({ ...DEFAULT_SELECTION, aceMusic: true, aceMusicLms: ['fp8', 'int4'] }, { ...nothing, aceMusicLms: ['bf16'] }).aceMusicLms, ['int4', 'bf16', 'fp8']);
+  // a pick saved before ACE Music existed has no key: not picked
+  assert.equal(resolveSelection({ yue2: true, yue2Precisions: ['q8_0'] }, nothing).aceMusic, false);
+});
+
+test('ACE Music sizes: the binary, source, environment and weights, plus each language model picked', () => {
+  const am = manifest.aceMusic;
+  const base = am.assets['win32-x64'].bytes + am.source.bytes + am.env.approxBytes + am.common.bytes;
+  assert.equal(aceMusicBytes(manifest, 'win32-x64', ['int4']), base + am.lms.int4.bytes);
+  assert.equal(aceMusicBytes(manifest, 'win32-x64', ['int4', 'bf16']), base + am.lms.int4.bytes + am.lms.bf16.bytes);
+  assert.equal(aceMusicBytes(manifest, 'linux-x64', ['int4']), 0);
+  // Apple silicon: its own binary and environment, and the fixed MLX language model with the draft model, whatever is picked
+  const mac = am.assets['darwin-arm64'].bytes + am.source.bytes + am.env['darwin-arm64'].approxBytes + am.common.bytes + am.mlx.bytes;
+  assert.equal(aceMusicBytes(manifest, 'darwin-arm64', ['int4']), mac);
+  assert.equal(aceMusicBytes(manifest, 'darwin-arm64', ['int4', 'bf16', 'fp8']), mac);
+  assert.equal(am.mlx.bytes, Object.values(am.mlx.parts).reduce((a, b) => a + b, 0));
+  assert.deepEqual(Object.keys(am.mlx.parts), am.mlx.folders);
+  const sizes = featureSizes(manifest, 'win32-x64', { yue2Precisions: ['q8_0'], aceMusicLms: ['fp8'] });
+  assert.equal(sizes.aceMusic, base + am.lms.fp8.bytes);
+  assert.deepEqual(Object.keys(sizes.aceMusicLms), ACE_MUSIC_LMS);
+  // the pinned Windows build, as published with the release
+  assert.equal(am.assets['win32-x64'].sha256, '1e0a8d0fa4d1ea898d297ab88a7daf48e61bb10fc186f991f806470c2fba3eaa');
+  assert.match(am.source.url, new RegExp(am.commit));
+  assert.match(am.hf.revision, /^[0-9a-f]{40}$/);
+});
+
+test('ACE Music on disk: the backend\'s test (binary, Python, config, dit, decoder and a language model it can run)', () => {
+  const L = layout(tmp(), 'win32-x64', manifest);
+  putAm(L, `bin/${IS_WINDOWS ? 'acemusic.exe' : 'acemusic'}`);
+  putAm(L, IS_WINDOWS ? 'src/.venv/Scripts/python.exe' : 'src/.venv/bin/python');
+  putAm(L, 'models/config.json', '{}');
+  putAmFolder(L, 'dit');
+  putAmFolder(L, 'decoder');
+  assert.equal(detectInstalled(L, manifest, 'win32-x64').aceMusic, false, 'no language model yet');
+  putAmFolder(L, 'lm-int4');
+  assert.deepEqual(detectInstalled(L, manifest, 'win32-x64').aceMusicLms, ['int4']);
+  // INT4 runs only in vLLM: without it (a fallback stopped half way) ACE Music is not installed, so the app opens
+  assert.equal(detectInstalled(L, manifest, 'win32-x64').aceMusic, false, 'INT4 without vLLM cannot run');
+  putAmVllm(L);
+  assert.equal(detectInstalled(L, manifest, 'win32-x64').aceMusic, true);
+  // a file Hugging Face's downloader has not finished makes the folder incomplete
+  putAm(L, 'models/.cache/huggingface/download/lm-int4/abc.incomplete');
+  assert.deepEqual(detectInstalled(L, manifest, 'win32-x64').aceMusicLms, []);
+  assert.equal(detectInstalled(L, manifest, 'win32-x64').aceMusic, false);
+  // BF16 runs in Transformers, without vLLM too
+  const L2 = layout(tmp(), 'win32-x64', manifest);
+  putAm(L2, `bin/${IS_WINDOWS ? 'acemusic.exe' : 'acemusic'}`);
+  putAm(L2, IS_WINDOWS ? 'src/.venv/Scripts/python.exe' : 'src/.venv/bin/python');
+  putAm(L2, 'models/config.json', '{}');
+  for (const f of ['dit', 'decoder', 'lm']) putAmFolder(L2, f);
+  assert.equal(detectInstalled(L2, manifest, 'win32-x64').aceMusic, true);
+});
+
+test('a half-finished ACE Music does not hold the app back: the start checks only what is installed', () => {
+  const L = layout(tmp(), 'win32-x64', manifest);
+  putAm(L, `bin/${IS_WINDOWS ? 'acemusic.exe' : 'acemusic'}`);
+  putAm(L, IS_WINDOWS ? 'src/.venv/Scripts/python.exe' : 'src/.venv/bin/python');
+  putAm(L, 'models/config.json', '{}');
+  for (const f of ['dit', 'decoder', 'lm-int4']) putAmFolder(L, f);
+  // what main.js's coreContext() picks: nothing but what is on disk
+  const core = resolveSelection(nothing, detectInstalled(L, manifest, 'win32-x64'));
+  assert.equal(core.aceMusic, false);
+  assert.ok(!ids(core).includes('ace-music-env'));
+});
+
+test('ACE Music\'s language models once installed: the ones on disk, so one removed is not downloaded again', () => {
+  const L = layout(tmp(), 'win32-x64', manifest);
+  const installed = { ...nothing, aceMusic: true, aceMusicLms: ['bf16'] };
+  // INT4 picked at the first run, removed later on the Models page: not asked for again
+  assert.deepEqual(settledAceMusicLms(['int4', 'bf16'], installed, L), ['bf16']);
+  // before ACE Music is installed (a first install stopped half way) the pick stays
+  assert.deepEqual(settledAceMusicLms(['int4', 'fp8'], { ...nothing, aceMusicLms: [] }, L), ['int4', 'fp8']);
+  // INT4 left out because vLLM could not be installed: it stays picked, to come with vLLM after an update
+  putAm(L, 'src/.remiqora-no-vllm', 'x');
+  assert.deepEqual(settledAceMusicLms(['int4'], installed, L), ['int4', 'bf16']);
+  assert.equal(path.basename(aceMusicNoVllmMarker(L)), '.remiqora-no-vllm');
+});
+
+test('ACE Music models: the picked language models, and BF16 instead of the vLLM ones when the environment has no vLLM', async () => {
+  const L = layout(tmp(), 'win32-x64', manifest);
+  const sel = { ...nothing, aceMusic: true, aceMusicLms: ['int4'] };
+  const models = amComponents(L, sel)['ace-music-models'];
+  assert.equal(models.weight, manifest.aceMusic.common.bytes + manifest.aceMusic.lms.int4.bytes);
+  putAm(L, 'models/config.json', '{}');
+  for (const f of ['dit', 'decoder', 'lm-int4']) putAmFolder(L, f);
+  // no environment yet: vLLM is what the sync tries first, so INT4 is what is needed
+  assert.equal(await models.verify(), true);
+  putAm(L, IS_WINDOWS ? 'src/.venv/Scripts/python.exe' : 'src/.venv/bin/python');
+  assert.equal(await models.verify(), false, 'an environment without vLLM: the BF16 model is needed');
+  assert.equal(amComponents(L, sel)['ace-music-models'].weight, manifest.aceMusic.lms.bf16.bytes, 'the weight is what is missing');
+  putAmVllm(L);
+  assert.equal(await models.verify(), true);
+  // the version is the revision alone: other models picked, added or removed do not make the step look unfinished;
+  // a model added later runs it again because it is not on disk
+  const more = amComponents(L, { ...sel, aceMusicLms: ['int4', 'fp8'] })['ace-music-models'];
+  assert.equal(more.version, models.version);
+  assert.equal(more.version, manifest.aceMusic.hf.revision.slice(0, 7));
+  assert.equal(await more.verify(), false);
+  assert.equal(more.weight, manifest.aceMusic.lms.fp8.bytes);
+});
+
+test('ACE Music on Apple silicon: the MLX environment and the fixed language model with the draft model', async () => {
+  const L = layout(tmp(), 'darwin-arm64', manifest);
+  const am = manifest.aceMusic;
+  const c = amComponents(L, { ...nothing, aceMusic: true, aceMusicLms: ['int4', 'fp8'] }, 'darwin-arm64');
+  assert.equal(c['ace-music-env'].version, `${am.commit.slice(0, 7)}-mlx`);
+  assert.equal(c['ace-music-env'].weight, am.source.bytes + am.env['darwin-arm64'].approxBytes);
+  // the picks do not count: lm-mlx-4bit and drafter next to dit and decoder
+  assert.equal(c['ace-music-models'].weight, am.common.bytes + am.mlx.bytes);
+  assert.equal(c['ace-music-bin'].weight, am.assets['darwin-arm64'].bytes);
+  putAm(L, 'models/config.json', '{}');
+  for (const f of ['dit', 'decoder', 'lm-mlx-4bit']) putAmFolder(L, f);
+  assert.equal(await c['ace-music-models'].verify(), false, 'the draft model is part of the step');
+  assert.equal(amComponents(L, { ...nothing, aceMusic: true, aceMusicLms: ['int4'] }, 'darwin-arm64')['ace-music-models'].weight, am.mlx.parts.drafter);
+  putAmFolder(L, 'drafter');
+  assert.equal(await c['ace-music-models'].verify(), true);
+  putAm(L, 'models/.cache/huggingface/download/drafter/x.incomplete');
+  assert.equal(await c['ace-music-models'].verify(), false, 'a draft model cut short');
+});
+
+test('ACE Music on disk on Apple silicon: the 4-bit MLX model (or the BF16 one) and no vLLM', () => {
+  const L = layout(tmp(), 'darwin-arm64', manifest);
+  putAm(L, `bin/${IS_WINDOWS ? 'acemusic.exe' : 'acemusic'}`);
+  putAm(L, IS_WINDOWS ? 'src/.venv/Scripts/python.exe' : 'src/.venv/bin/python');
+  putAm(L, 'models/config.json', '{}');
+  putAmFolder(L, 'dit');
+  putAmFolder(L, 'decoder');
+  assert.equal(detectInstalled(L, manifest, 'darwin-arm64').aceMusic, false, 'no language model yet');
+  // the CUDA ones do not run on MLX
+  putAmFolder(L, 'lm-int4');
+  assert.equal(detectInstalled(L, manifest, 'darwin-arm64').aceMusic, false);
+  putAmFolder(L, 'lm-mlx-4bit');
+  const found = detectInstalled(L, manifest, 'darwin-arm64');
+  assert.equal(found.aceMusic, true, 'without the draft model too: it only speeds the language model up');
+  assert.deepEqual(found.aceMusicLms, [], 'nothing to pick on MLX');
+  // the same folder on Windows is not an install there
+  assert.equal(detectInstalled(L, manifest, 'win32-x64').aceMusic, false);
 });

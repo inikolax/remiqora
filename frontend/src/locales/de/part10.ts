@@ -426,7 +426,7 @@ export default {
         {
           "label": "Arbeit mit einem Titel",
           "ace": "Cover, einen Abschnitt neu malen, einen Part hinzufügen, einen Part extrahieren, fortsetzen",
-          "yue": "Ein Song zur Melodie eines anderen Titels: Tab „Melodie“, mit SheetSage2 oder einer MIDI-Datei",
+          "yue": "Ein Song zur Melodie eines anderen Titels: „Melodie“, dann „Eigene“ im Formular, mit SheetSage2 oder einer MIDI-Datei",
           "sa3": "Einen Bereich neu malen, fortsetzen, ein Cover in anderem Stil (Audio zu Audio); keine Parts über einem Mix"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Beschreibe im Tab „Song“ die Musik in einfachen Worten (Aus einer Beschreibung) oder gib Stil-Tags und Lyrics mit den Markern [Verse] / [Chorus] an (Eigene Lyrics und Stil), oder hake „Ohne Gesang“ an. Im Tab „Aus einem Titel“ macht ein Referenztitel ein Cover, malt einen Abschnitt neu, extrahiert oder ergänzt einen Part oder vollendet eine Komposition. Die Länge beträgt 10–300 s, mit 1, 2 oder 4 Varianten pro Durchlauf. Die Feinabstimmung hat „Einfach“ (Schritte, Länge, Tempo, Tongeschlecht, Format) und „Manuell“ (jeder Parameter); eine trainierte LoRA schaltest du dort ein, mit einer Stärke von 0 bis 1."
       },
       "yue": {
-        "text": "YuE2-3B schreibt ganze Songs mit Gesang. Der Tab „Song“ enthält die Lyrics, den Stil, die Länge und die Qualität. Der Tab „Melodie“ legt den Melodieplan fest: „Kein Plan“ geht direkt zum Audio, „Einer Melodie folgen“ behält eine vorgegebene Melodie und erfindet die Begleitung, „Melodie und Akkorde“ schreibt zuerst einen Plan für beides. SheetSage2 (Aus einem Song…) schreibt die Melodie eines Titels als ABC-Partitur auf, die du bearbeiten und wieder an YuE2 geben kannst."
+        "text": "YuE2-3B schreibt ganze Songs mit Gesang. Das Formular enthält die Lyrics, den Stil, die Melodie und die Länge; Qualität, Seed und Feinabstimmung stehen unter „Einstellungen“. Die Melodie ist die von YuE2 oder deine eigene: Deine Noten werden gezeichnet, aus einem Song oder einer MIDI-Datei genommen oder von YuE2 für dich geschrieben, damit du sie korrigierst. „Einstellungen“ enthält auch den Melodieplan: „Kein Plan“ geht direkt zum Audio, „Einer Melodie folgen“ erfindet die Begleitung zu einer Melodie, „Melodie und Akkorde“ schreibt zuerst einen Plan für beides. SheetSage2 (Aus einem Song…) schreibt die Melodie eines Titels als ABC-Partitur auf, die du bearbeiten und wieder an YuE2 geben kannst."
       },
       "sa3": {
         "text": "Stable Audio 3 macht in Sekunden instrumentale Musik und Soundeffekte aus einer Beschreibung: Wähle Musik oder Sound, beschreibe es so, wie es eine Sample-Bibliothek tun würde (Genre, Instrumente, Stimmung, Tempo, oder die Quelle eines Sounds und wie er entsteht), stelle die Länge und die Zahl der Varianten ein. Es gibt keinen Gesang. Dieselbe Engine bedient den KI-Arrangeur und die Samples des Editors, wo sie neu malt, fortsetzt und Covers macht, indem sie das Audio auf beiden Seiten des Bereichs anhört. Die Hauptgewichte sind gesperrt: Akzeptiere die Lizenz auf Hugging Face, speichere dein Token und lade ein Modell unter „Modelle und Einstellungen“ herunter."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Qualität (Tab Song): Entwurf ist das Modell q4_0, Normal q8_0, Final bf16 mit 32 Dekodierschritten und Nähe zum Stil 1,2.",
-          "Länge (Tab Song): Minuten werden zu „Nicht kürzer als“ und „Nicht länger als“; das Modell erzeugt 25 Tokens pro Sekunde Klang.",
+          "Qualität („Einstellungen“): Entwurf ist das Modell q4_0, Normal q8_0, Final bf16 mit 32 Dekodierschritten und Nähe zum Stil 1,2.",
+          "Länge: Minuten werden zu „Nicht kürzer als“ und „Nicht länger als“; das Modell erzeugt 25 Tokens pro Sekunde Klang.",
           "Gesang: Ruhiger ist Wagemut 0,85, Mutiger 1,1.",
           "Wiederholungen: Weniger ist Wiederholungsstrafe 1,3 mit Wiederholungsgedächtnis 80.",
           "Partitur: Vorsichtiger ist ein Partitur-Wagemut von 0,55."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "Melodie ist unzusammenhängend",
-            "fix": "Ist der Plan aus, wechselt er auf „Melodie und Akkorde“ (ein schon gewählter Plan bleibt), und „Partitur“ geht auf „Vorsichtiger“ (Partitur-Wagemut 0,55), sodass die Partitur behutsamer geschrieben wird. Oder nimm im Tab „Melodie“ eine Melodie aus einem Song: Eine vorgegebene Partitur ersetzt den Plan, und dann zählt nur die Wahl des Plans."
+            "fix": "Ist der Plan aus, wechselt er auf „Melodie und Akkorde“ (ein schon gewählter Plan bleibt), und „Partitur“ geht auf „Vorsichtiger“ (Partitur-Wagemut 0,55), sodass die Partitur behutsamer geschrieben wird. Oder nimm eine Melodie aus einem Song („Melodie“, dann „Eigene“): Eine vorgegebene Partitur ersetzt den Plan, und dann zählt nur die Wahl des Plans."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Der Melodieplan",
-        "intro": "Der Melodieplan entscheidet, ob das Modell vor dem Audio einen musikalischen Plan schreibt und wie es die ABC-Partitur im Tab „Melodie“ verwendet.",
+        "intro": "Der Melodieplan entscheidet, ob das Modell vor dem Audio einen musikalischen Plan schreibt und wie es die im Formular angegebenen Noten verwendet.",
         "melodyNote": "Gib die Melodie in der ABC-Partitur unter dem Plan an: Aus einem Song… (SheetSage2), eine MIDI-Datei oder das Klavier. Ohne Partitur schreibt das Modell einen eigenen reinen Melodieplan.",
-        "precisionNote": "Die Modellgenauigkeit (q8_0, q4_0, bf16) hat mit dem Plan nichts zu tun: Die „Qualität“ im Tab „Song“ legt sie fest. q4_0 spart Grafikspeicher bei kleinem Qualitätsverlust, egal welcher Plan.",
+        "precisionNote": "Die Modellgenauigkeit (q8_0, q4_0, bf16) hat mit dem Plan nichts zu tun: Die „Qualität“ unter „Einstellungen“ legt sie fest. q4_0 spart Grafikspeicher bei kleinem Qualitätsverlust, egal welcher Plan.",
         "abcFooter": "Am einfachsten schreibst du ABC nicht von Grund auf, sondern nimmst es mit „Aus einem Song…“ (SheetSage2) aus einem Song und überarbeitest dann die nötigen Takte von Hand."
       }
     },
@@ -1025,13 +1025,13 @@ export default {
       "hint": "Etwa {n} Min.: Ein kürzerer Text wird bis zu dieser Länge gesungen und weitergespielt, ein längerer wird dort abgeschnitten.",
       "label": "Länge",
       "minutes": "{n} Min.",
-      "ownHint": "Von Hand in der Feinabstimmung gesetzt (Min / Max Tokens)."
+      "ownHint": "Von Hand unter „Einstellungen“ gesetzt (Min / Max Tokens)."
     },
     "lines": "Zeilen: {n}",
     "linesAbout": "Zeilen: {n}, etwa {time}",
     "linesAboutHint": "Eine Schätzung aus deinen früheren Songs: etwa {s} s pro Zeile. Für die Länge „Auto“.",
     "manual": {
-      "abcGiven": "die Partitur aus dem Tab „Melodie“",
+      "abcGiven": "die Noten aus dem Formular",
       "changed": "{n} von {total} geändert",
       "console": "Konsole: alle Gruppen auf einmal",
       "consoleTitle": "YuE2-Konsole",

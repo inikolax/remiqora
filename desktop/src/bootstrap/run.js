@@ -34,7 +34,9 @@ async function runSetup(ctx, emit = () => {}) {
 
   for (const c of all) {
     ctx.signal?.throwIfAborted();
-    if (done.has(c.id)) { emit({ type: 'component', id: c.id, status: 'done' }); continue; }
+    // Checked again before it is passed over: a step earlier in this run can change what a later one needs (ACE Music's
+    // environment made without vLLM wants the BF16 language model, which its models step had no reason to fetch).
+    if (done.has(c.id) && (await c.verify(ctx))) { emit({ type: 'component', id: c.id, status: 'done' }); continue; }
     if (skip.has(c.id)) { emit({ type: 'component', id: c.id, status: 'skipped' }); continue; }
 
     emit({ type: 'component', id: c.id, status: 'running' });

@@ -1,26 +1,35 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { Component } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { usePlayerStore } from '../../stores/player'
 import type { PlayerTrack } from '../../stores/player'
 import { useMarksStore } from '../../stores/marks'
-import { useCoversStore } from '../../stores/covers'
-import { useScoreWorkspace } from '../../stores/scoreWorkspace'
-import { useNotesView } from '../../composables/useNotesView'
+import { useFeaturesStore } from '../../stores/features'
+import { normalizeNotesFrom, useScoreWorkspace } from '../../stores/scoreWorkspace'
+import type { NotesFrom } from '../../stores/scoreWorkspace'
+import { notesCardTitle, notesWhere } from '../../utils/notesFromText'
+import { hasNotes as engineHasNotes, useNotesView } from '../../composables/useNotesView'
+import { useAceMusicStore } from '../../stores/aceMusic'
+import type { AmJob } from '../../stores/aceMusic'
+import { useAceMusicLive } from '../../composables/useAceMusicLive'
+import { useSingFromNotes } from '../../composables/useSingFromNotes'
+import type { SingEngine } from '../../composables/useSingFromNotes'
+import { downloadScore } from '../../utils/scoreExport'
+import type { ScoreFormat } from '../../utils/scoreExport'
+import { abcToScore } from '../../audio/score'
 import { ENGINE_SHORT, useTakes } from '../../composables/useTakes'
 import type { Take } from '../../composables/useTakes'
-import type { ModelId } from '../../types'
-import * as tracksApi from '../../api/tracks'
 import { formatClock, formatDayTime } from '../../composables/formatCreated'
 import { downloadFormat, downloadSavedTrack, setDownloadFormat } from '../../composables/useTrackDownload'
 import type { DownloadFormat } from '../../composables/useTrackDownload'
 import { useDismiss } from '../../composables/useDismiss'
 import { confirmTrackDeletion } from '../../composables/useTrackUsage'
 import { songName } from '../../utils/trackTitle'
+import { MODEL_LABELS } from '../../composables/useModelSwitch'
 import { trackBpm } from '../../utils/bpmFromText'
 import FavoriteStar from '../../components/shared/FavoriteStar.vue'
-import CoverThumb from '../../components/shared/CoverThumb.vue'
+import MiniWave from '../../components/shared/MiniWave.vue'
 import StemsPanel from '../../components/shared/StemsPanel.vue'
 import MidiPanel from '../../components/shared/MidiPanel.vue'
 import PlayIcon from '../../components/shared/icons/PlayIcon.vue'
@@ -29,59 +38,109 @@ import ReuseIcon from '../../components/shared/icons/ReuseIcon.vue'
 import DownloadIcon from '../../components/shared/icons/DownloadIcon.vue'
 import MoreIcon from '../../components/shared/icons/MoreIcon.vue'
 import TrashIcon from '../../components/shared/icons/TrashIcon.vue'
-import MicIcon from '../../components/shared/icons/MicIcon.vue'
-import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
-import PulseIcon from '../../components/shared/icons/PulseIcon.vue'
-import SongMenu from './SongMenu.vue'
+import TakeMenu from './TakeMenu.vue'
+import type { TakeAction } from './TakeMenu.vue'
 import StylePeek from './StylePeek.vue'
 
 /**
- * A take of the session as one row of a track list: play, its name (the first sung line when it has no name of its
- * own) with the style under it, the engine and the time, the length, the star and a menu. `n` is the take's number
- * among the takes of the same prompt, when there are several, so rows of the same name are told apart. A click on
- * the style opens a card with the whole style and the words. Repeat and download show on hover; an unlit star only
- * on hover. The name is renamed in place: the pencil after it, a double click or F2, or the menu.
+ * One take inside its song's block (SongBlock), 40px high and quiet: play, "Take N" with whose notes it was sung
+ * to, the waveform, the time it was made, the length, the star and a menu. The song's name and style are in the
+ * block's header, not here. Repeat and download show on hover or keyboard focus; an unlit star only on hover.
+ * A take being made shows how far it is and Stop; a failed or stopped one says so and offers a repeat and the bin.
+ * As the column narrows the waveform goes first, then the time; the length, the star and the menu always stay.
  */
-/** `compare`: how many saved takes its song has to compare (0 for none); `compareLead`: this row carries the button;
- *  `otherDay`: the take was made on another day than the heading it sits under (its song's newest take's). */
-const props = defineProps<{ take: Take; n: number | null; tracks: Map<string, PlayerTrack>; queue: PlayerTrack[]; compare?: number; compareLead?: boolean; otherDay?: boolean }>()
-const emit = defineEmits<{ reuse: [take: Take]; compare: [] }>()
+/** `n`: the take's number inside its song; `otherDay`: made on another day than the heading it sits under. */
+const props = defineProps<{ take: Take; n: number; songTitle: string; tracks: Map<string, PlayerTrack>; queue: PlayerTrack[]; otherDay?: boolean }>()
+const emit = defineEmits<{ reuse: [take: Take] }>()
 const { t } = useI18n()
 const player = usePlayerStore()
 const marks = useMarksStore()
-const covers = useCoversStore()
+const features = useFeaturesStore()
 const ws = useScoreWorkspace()
 const notesView = useNotesView()
-const { cancel, remove, rename, reuse } = useTakes()
+const { cancel, remove, reuse, previousTime, canContinue, continueSong, hasNotes, notesOfTake, canSingNotes, takeSettings, notesSourceOf, notesFromTake } = useTakes()
+const am = useAceMusicStore()
+const live = useAceMusicLive()
+const singFrom = useSingFromNotes()
+const route = useRoute()
+const router = useRouter()
 
-const ENGINE_ICON: Record<ModelId, Component> = { yue2: MicIcon, ace_step: WaveIcon, stable_audio: PulseIcon }
 const keyOf = (x: Take): string => (x.dbId != null ? `track:${x.dbId}` : x.key)
 
-const named = computed(() => songName(props.take.title, props.take.style, props.take.lyrics))
 const playable = computed(() => props.take.status === 'done' && props.take.audioUrl != null)
 const active = computed(() => props.take.status === 'queued' || props.take.status === 'running')
+/** A take with nothing to play (failed or stopped): it says why, and its bin is shown without hovering. */
+const dead = computed(() => !playable.value && !active.value)
 const isCurrent = computed(() => player.isCurrent(keyOf(props.take)))
 const isPlaying = computed(() => isCurrent.value && player.playing)
 const fav = computed(() => marks.isFavorite(props.take.dbId))
-/** Covers on and the saved take has one: the cover is the play button. */
-const hasCover = computed(() => playable.value && !!covers.urlFor(props.take.dbId))
 const when = computed(() => formatDayTime(props.take.createdAt))
-/** When it was made, quieter than the length beside it and worded so it does not read as one: "at 02:29", or
- *  "yesterday, 20:40" under a heading of another day. */
+/** When it was made: the time alone, or "yesterday, 20:40" under a heading of another day. */
 const madeLabel = computed(() => (props.otherDay
   ? `${when.value.day.charAt(0).toLocaleLowerCase()}${when.value.day.slice(1)}, ${when.value.time}`
-  : t('create.madeAt', { time: when.value.time })))
+  : when.value.time))
+const takeLabel = computed(() => t('create.takeN', { n: props.n }))
 
-/** With nothing to play, the line under the name says why. */
-const statusLine = computed(() => {
-  const x = props.take
-  if (playable.value) return null
-  if (active.value) return { text: x.status === 'running' ? t('create.making') : t('create.queued'), cls: 'text-status-running' }
-  if (x.status === 'failed') return { text: x.error || t('create.failed'), cls: 'text-status-failed' }
-  return { text: t('create.stopped'), cls: 'text-text-dim' }
+/** A failed take says what happened and what to do (utils/takeError); the engine's own text stays behind a fold.
+ *  A text no pattern knows is shown as it is, under a plain title. */
+const failure = computed(() => (props.take.status === 'failed' ? props.take.failure : null))
+/** An unknown error longer than what two lines hold for sure gets a Details toggle (the full text, readable on
+ *  touch); a known one always has its fold with the engine's words. */
+const longError = computed(() => failure.value != null && (failure.value.known || failure.value.raw.length > 70))
+const errorOpen = ref(false)
+
+/** What the backend is doing with a running take, in words: starting the engine, loading the model or a LoRA,
+ *  saving; anything else (making it, or a word of the engine's own) is "Making". */
+const stageLabel = computed(() => {
+  const st = props.take.stage ?? amJob.value?.stage ?? null
+  let said: string
+  switch (st) {
+    case 'starting engine': said = t('create.stage.starting', { name: MODEL_LABELS[props.take.engine] }); break
+    case 'loading model': said = t('create.stage.loadingModel'); break
+    case 'loading LoRA': said = t('create.stage.loadingLora'); break
+    case 'saving': said = t('create.stage.saving'); break
+    // ACE Music names its own stages (writing the plan, the notes, the music; paused)
+    default: said = amJob.value && st && AM_STAGES.includes(st) ? t(`aceMusic.stages.${st.replace(/ /g, '_')}`) : t('create.making')
+  }
+  return listening.value ? `${said} · ${t('aceMusic.live.on')}` : said
 })
-/** An error longer than what two lines hold for sure gets a Details toggle (the full text, readable on touch). */
-const longError = computed(() => props.take.status === 'failed' && (props.take.error ?? '').length > 70)
+/** The quiet line under the bar: while the engine starts or loads, that this is normal; then, when a finished take of
+ *  the same engine kept its time, how long that one took. Nothing made up when there is no such take. */
+const subLine = computed(() => {
+  const x = props.take
+  if (x.status !== 'running') return ''
+  if (x.stage === 'starting engine' || x.stage === 'loading model' || x.stage === 'loading models') return t('create.stage.firstStart')
+  const prev = previousTime(x)
+  return prev != null ? t('create.stage.lastTook', { time: formatClock(prev) }) : ''
+})
+/** Once the line has shown, its place is kept for the rest of the take, so the row does not jump when it empties. */
+const hadSubLine = ref(false)
+watch(subLine, (v) => { if (v) hadSubLine.value = true }, { immediate: true })
+
+// ---- ACE Music while it runs: its stage in words, Pause / Resume, and listening to what is ready ----
+const amJob = computed(() => (props.take.engine === 'ace_music' ? props.take.job as AmJob : null))
+const amRunning = computed(() => props.take.status === 'running' && !!amJob.value)
+const amPaused = computed(() => amRunning.value && (props.take.stage ?? amJob.value?.stage) === 'paused')
+const AM_STAGES = ['starting engine', 'loading models', 'transcribing score', 'queued', 'writing plan', 'writing abc', 'writing music', 'rendering', 'paused', 'saving']
+const pausing = ref(false)
+async function togglePause(): Promise<void> {
+  if (!amJob.value || pausing.value) return
+  pausing.value = true
+  try { await am.pause(amJob.value.id, amPaused.value) } catch { /* the take ended meanwhile: the poll says how */ } finally { pausing.value = false }
+}
+// the take that is listened to keeps its stop after it is saved (its row then has another key): the audio already
+// scheduled plays on
+const listening = computed(() => {
+  const k = live.listeningKey.value
+  if (!k) return false
+  return k === props.take.key || (!!amJob.value && k === `ace_music:${am.madeIn[amJob.value.id] ?? ''}`)
+})
+const canListen = computed(() => amRunning.value && !!amJob.value?.engineTaskId)
+function toggleListen(): void {
+  const id = amJob.value?.engineTaskId
+  if (listening.value) live.stop()
+  else if (id) void live.start(props.take.key, id)
+}
 
 // the time a take has run, for an engine that reports no progress (YuE2)
 const now = ref(Date.now())
@@ -91,12 +150,16 @@ watch(() => props.take.status === 'running', (on) => {
   if (!on && ticker) { clearInterval(ticker); ticker = null }
 }, { immediate: true })
 onBeforeUnmount(() => { if (ticker) clearInterval(ticker) })
+/** The engine's percent, when it reports one; a 0% from the queue is "no report yet", not progress. */
+const percent = computed(() => {
+  const p = props.take.progress
+  return props.take.status === 'running' && p != null && p > 0 && p < 100 ? p : null
+})
 /** How far a running take is: the engine's percent, else the time it has run; nothing while it waits. */
 const progressLabel = computed(() => {
   const x = props.take
   if (x.status !== 'running') return ''
-  // a 0% from the queue is "no report yet", not progress: show the time then
-  if (x.progress != null && x.progress > 0 && x.progress < 100) return `${Math.round(x.progress)}%`
+  if (percent.value != null) return `${Math.round(percent.value)}%`
   // counted from when the backend began it, so a reload or a second tab shows the same time
   return formatClock(Math.max(0, (now.value - (x.startedAt ?? x.createdAt)) / 1000))
 })
@@ -106,30 +169,19 @@ function play(): void {
   if (tr) player.toggle(tr, props.queue)
 }
 
-const peekOpen = ref(false)
 const menuOpen = ref(false)
-const peekBox = ref<HTMLElement | null>(null)
-const peekBtn = ref<HTMLElement | null>(null)
+const peekOpen = ref(false)
 const menuBox = ref<HTMLElement | null>(null)
 const menuBtn = ref<HTMLElement | null>(null)
-/** Where the focus goes when the card closes on Escape: the line that opened it, or the ⋯ button if the menu did. */
-let peekReturn: HTMLElement | null = null
-useDismiss(peekOpen, () => [peekBox.value, peekBtn.value], () => { peekOpen.value = false }, { returnTo: () => peekReturn })
+const peekBox = ref<HTMLElement | null>(null)
 // Escape gives the focus back to ⋯, else it would fall to <body> with the menu gone
 useDismiss(menuOpen, () => [menuBox.value], () => { menuOpen.value = false }, { returnTo: () => menuBtn.value })
-function togglePeek(): void {
-  peekReturn = peekBtn.value
-  peekOpen.value = !peekOpen.value
-}
-/** From the menu the focus moves into the card (the menu item it came from is gone), so the keyboard is there. */
+useDismiss(peekOpen, () => [peekBox.value], () => { peekOpen.value = false }, { returnTo: () => menuBtn.value })
+/** The take's own style and words (they may differ from the header's, which shows the song's newest take). */
 function peekFromMenu(): void {
-  peekReturn = menuBtn.value
   peekOpen.value = true
   void nextTick(() => peekBox.value?.querySelector<HTMLElement>('[role=dialog]')?.focus())
 }
-
-/** A failed take's whole error, opened under its two lines. */
-const errorOpen = ref(false)
 
 /** Stopping a running take loses the minutes it has run: the first click asks ("Stop?"), the second stops. A take
  *  still waiting in the queue loses nothing and stops at once. */
@@ -147,43 +199,8 @@ function askStop(): void {
 }
 onBeforeUnmount(() => { if (stopTimer) clearTimeout(stopTimer) })
 
-/** A tool opened from the menu, under the row: stems or MIDI. */
-const tool = ref<'stems' | 'midi' | null>(null)
-
-/** Only a saved take of an engine that keeps names can be renamed (ACE-Step has no rename on the server). */
-const canRename = computed(() => props.take.dbId != null && props.take.engine !== 'ace_step')
-/** The take being renamed, held from the start: the row's take object may be replaced while the name is typed. */
-const editing = ref<Take | null>(null)
-const draft = ref('')
-let draftStart = ''
-const nameInput = ref<HTMLInputElement | null>(null)
-/** A take with a name of its own is edited as stored; one still called by its prompt starts from what the row
- *  shows (the first sung line or the first tags), so the user edits what they see, not a long prompt. */
-function startRename(): void {
-  const x = props.take
-  if (!canRename.value || editing.value) return
-  const own = !named.value.prompt
-  draft.value = draftStart = own ? x.title : named.value.name
-  editing.value = x
-  void nextTick(() => { nameInput.value?.focus(); nameInput.value?.select() })
-}
-function commitRename(): void {
-  const x = editing.value
-  // Enter ends the edit and the blur that follows must not save it twice; nor may a blur after Escape
-  if (!x) return
-  editing.value = null
-  const title = draft.value.trim()
-  if (title && title !== draftStart && title !== x.title) void rename(x, title)
-}
-function cancelRename(): void {
-  editing.value = null
-}
-/** F2 anywhere in the row renames, as on the name itself; not while typing in a field. */
-function onF2(e: KeyboardEvent): void {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-  e.preventDefault()
-  startRename()
-}
+/** A tool opened from the menu, under the row: stems, MIDI or ACE Music's "Regenerate from a point". */
+const tool = ref<'stems' | 'midi' | 'retake' | null>(null)
 
 /** A saved take through the server (the remembered format, or the one picked in the menu, which is then
  *  remembered); an unsaved one as its raw file. */
@@ -205,27 +222,123 @@ const downloadLabel = computed(() => (props.take.dbId != null
   ? t('create.downloadAs', { format: downloadFormat.value.toUpperCase() })
   : t('trackCard.downloadTagged')))
 function repeat(): void {
-  reuse(props.take)
+  reuse(props.take, props.n)
   emit('reuse', props.take)
 }
-const hasScore = computed(() => props.take.engine === 'yue2' && (props.take.job as { abcPlan?: string | null }).abcPlan != null)
-/** "Open notes": the take's score as a copy in Create's notes workspace; the form's score stays as it is until the
- *  copy's "To the form". */
+/** "Continue the song": like a repeat, and the YuE2 form then makes continuations of this take. */
+function continueTake(): void {
+  continueSong(props.take, props.n)
+  emit('reuse', props.take)
+}
+/** Notes to open: the ones YuE2 wrote for the take, or the ones it was given. */
+const hasScore = computed(() => hasNotes(props.take))
+/** YuE2 wrote the take's notes itself (the engine's .abc was kept). */
+const wroteScore = computed(() => props.take.engine === 'yue2' && (props.take.job as { abcPlan?: string | null }).abcPlan != null)
+/** Whose notes a YuE2 take was sung to: the form's ('own', they went with the request, so a take being made shows
+ *  it too), the ones YuE2 wrote for it ('yue'), or none. A continuation is sung to its source take's notes and gets
+ *  no mark of its own. */
+const notesOf = computed<'own' | 'yue' | null>(() => {
+  if (props.take.engine !== 'yue2' || dead.value) return null
+  const p = props.take.params as { abc?: unknown; continues?: unknown }
+  if (p.continues != null) return null
+  if (typeof p.abc === 'string' && p.abc.trim()) return 'own'
+  return playable.value && wroteScore.value ? 'yue' : null
+})
+/** By which notes a take was sung to the form's notes (a YuE2 take given notes, an ACE Music take sung by notes): where
+ *  they came from as the form said it when it was made (`notes_from`, kept with the take); a take from before that is
+ *  "your notes". Null when the take was not sung to given notes. */
+const sungFrom = computed<NotesFrom | null>(() => {
+  const x = props.take
+  const p = x.params as { notes_from?: unknown; by_notes?: unknown }
+  if (x.engine === 'yue2' ? notesOf.value !== 'own' : !(x.engine === 'ace_music' && !dead.value && p.by_notes === true)) return null
+  return p.notes_from ? normalizeNotesFrom(p.notes_from) : { kind: 'own' }
+})
+/** The row's mark for it: "by notes · from take 3", "by notes · “Wind”", "your notes", "YuE2 notes". */
+const sungFromText = computed(() => {
+  const f = sungFrom.value
+  if (!f) return ''
+  if (f.kind === 'take') return f.n != null ? t('create.notes.byTake', { n: f.n }) : t('create.notes.byTakeAny')
+  if (f.kind === 'track') return t('create.notes.byTrack', { title: f.title })
+  if (f.kind === 'yue') return t('create.notes.byYue')
+  if (f.kind === 'ace') return t('create.notes.byAce')
+  return t('create.notes.byOwn')
+})
+const sungFromTip = computed(() => (sungFrom.value?.kind === 'own' ? t('create.notes.byOwnTip') : sungFrom.value ? notesCardTitle(sungFrom.value, t) : ''))
+/** "See the notes": the take's score in Create's notes workspace, view-only (listen, compare); the form's notes stay as
+ *  they are until "Sing to these notes". */
 async function openNotes(): Promise<void> {
   const x = props.take
-  const job = x.job as { abcPlan?: string | null }
   try {
-    const abc = job.abcPlan || (x.dbId != null ? await tracksApi.trackAbc(x.dbId) : '')
-    if (!abc) return
-    const name = named.value.name || t('create.untitled')
-    ws.openCopy({ key: x.key, title: props.n != null ? t('create.notes.takeTitle', { title: name, n: props.n }) : name, lyrics: x.lyrics, style: x.style }, abc)
-    void notesView.open({ keepCopy: true })
+    const abc = await notesOfTake(x)
+    if (!abc) { sayNoNotes(); return }
+    const name = props.songTitle || songName(x.title, x.style, x.lyrics).name || t('create.untitled')
+    ws.openCopy({
+      key: x.key, title: t('create.notes.takeTitle', { title: name, n: props.n }), song: name, trackTitle: x.title, n: props.n, lyrics: x.lyrics, style: x.style,
+      trackId: x.dbId, engine: x.engine, from: notesFromTake(x, props.n), settings: canSingNotes(x) ? takeSettings(x) : null,
+    }, abc)
+    void notesView.open({ keepCopy: true, engine: engineHasNotes(x.engine) ? x.engine : undefined })
   } catch {
     // no score kept for this take: nothing to open
+    sayNoNotes()
   }
 }
-/** A take with nothing to play (failed or stopped) can only be deleted: its bin is shown without hovering. */
-const dead = computed(() => !playable.value && !active.value)
+
+/** A take with no notes after all says so here (no notice system in the app). */
+const noNotes = ref(false)
+let noNotesTimer: ReturnType<typeof setTimeout> | null = null
+function sayNoNotes(): void {
+  noNotes.value = true
+  if (noNotesTimer) clearTimeout(noNotesTimer)
+  noNotesTimer = setTimeout(() => { noNotes.value = false }, 5000)
+  void nextTick(() => menuBtn.value?.focus())
+}
+onBeforeUnmount(() => { if (noNotesTimer) clearTimeout(noNotesTimer) })
+
+/** "Sing to these notes ▸ YuE2 · ACE": the take's notes, words and style go into that engine's form (undoable), the
+ *  notes sung; Create there sings them. The notes are fetched first, one fetch at a time. */
+const singBusy = ref(false)
+async function singTake(engine: SingEngine): Promise<void> {
+  if (singBusy.value) return
+  singBusy.value = true
+  try {
+    const src = await notesSourceOf(props.take, props.n, props.songTitle)
+    if (!src) { sayNoNotes(); return }
+    await singFrom.sing(src, engine)
+  } catch {
+    sayNoNotes()
+  } finally {
+    singBusy.value = false
+  }
+}
+/** The engines that can sing this take's notes (installed ones), none when the take's notes are only looked at. */
+const singEngines = computed<SingEngine[]>(() => (canSingNotes(props.take) && !singBusy.value
+  ? (['yue2', 'ace_music'] as SingEngine[]).filter((e) => features.has(e === 'yue2' ? 'yue2' : 'aceMusic'))
+  : []))
+
+/** The notes group's heading: how many bars (read once the menu opens) and who wrote them. */
+const BARS = new Map<string, number>()
+const scoreBars = ref<number | null>(null)
+watch(menuOpen, async (open) => {
+  if (!open || !hasScore.value) return
+  const x = props.take
+  const known = BARS.get(x.key)
+  if (known != null) { scoreBars.value = known; return }
+  try {
+    const abc = await notesOfTake(x)
+    const bars = abc.trim() ? abcToScore(abc).score.bars : 0
+    BARS.set(x.key, bars)
+    if (props.take.key === x.key) scoreBars.value = bars
+  } catch { /* no notes after all: the heading says only who */ }
+})
+const notesWho = computed(() => {
+  const x = props.take
+  // sung to notes that came from somewhere: from where ("from take 1", "written by YuE2")
+  if (sungFrom.value && sungFrom.value.kind !== 'own') return notesWhere(sungFrom.value, t)
+  if (x.engine === 'ace_music') return t((x.params as { by_notes?: unknown }).by_notes === true ? 'create.menu.notesBy.own' : 'create.menu.notesBy.ace')
+  if (notesOf.value === 'own') return t('create.menu.notesBy.own')
+  return t('create.menu.notesBy.yue')
+})
+const notesHead = computed(() => [scoreBars.value ? t('score.chips.bars', { n: scoreBars.value }, scoreBars.value) : '', notesWho.value].filter(Boolean).join(' · '))
 
 /** Deleting takes two clicks on the same button: the first turns it into a red "Delete?" for a few seconds. */
 const armed = ref(false)
@@ -239,217 +352,299 @@ function askDelete(): void {
   if (disarmTimer) clearTimeout(disarmTimer)
   if (armed.value) {
     armed.value = false
-    deleteTake()
+    void deleteTake()
     return
   }
   armed.value = true
   disarmTimer = setTimeout(() => { armed.value = false }, 4000)
 }
 onBeforeUnmount(() => { if (disarmTimer) clearTimeout(disarmTimer) })
+const binLabel = computed(() => (props.take.dbId != null
+  ? (armed.value ? t('create.toTrashConfirm') : t('create.toTrash'))
+  : (armed.value ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack'))))
 
-function act(what: 'reuse' | 'notes' | 'download' | 'stems' | 'midi' | 'rename' | 'style' | 'delete' | 'compare', format?: DownloadFormat): void {
+/** The take's notes as a file (ABC as written, MIDI or MusicXML). */
+async function saveScore(format: ScoreFormat): Promise<void> {
+  try {
+    const abc = await notesOfTake(props.take)
+    if (abc) downloadScore(abc, props.take.filename || props.songTitle || 'score', format)
+  } catch { /* no score kept for this take */ }
+}
+/** "Cover with ACE Music": ACE Music's form, set to follow this take's notes (its words in the form, the style left
+ *  to write). */
+async function coverTake(): Promise<void> {
+  const x = props.take
+  if (x.dbId == null) return
+  am.requestCover({ trackId: x.dbId, title: props.songTitle || songName(x.title, x.style, x.lyrics).name || t('create.untitled'), origin: x.engine }, x.lyrics)
+  try { localStorage.setItem('remiqora_create_engine', 'ace_music') } catch { /* private window */ }
+  await router.replace({ name: 'create', query: { ...route.query, engine: 'ace_music' } })
+  await nextTick()
+  document.getElementById('create-panel-ace_music')?.focus()
+}
+
+// ---- ACE Music's "Regenerate from a point": keep the take up to a second, write the rest again ----
+const retakeSec = ref<number | null>(null)
+const retakeSeed = ref<number | null>(null)
+const retakeState = ref('')
+function openRetake(): void {
+  const x = props.take
+  const at = isCurrent.value && player.time > 0 ? player.time : (x.durationSec ?? 0) / 2
+  retakeSec.value = Math.round(at * 10) / 10
+  retakeSeed.value = null
+  retakeState.value = ''
+  tool.value = 'retake'
+}
+async function submitRetake(): Promise<void> {
+  const x = props.take
+  const sec = Number(retakeSec.value)
+  const max = x.durationSec ?? Infinity
+  if (!Number.isFinite(sec) || sec <= 0 || sec >= max) { retakeState.value = t('aceMusic.retake.badPoint'); return }
+  const seed = (retakeSeed.value as unknown) === '' || retakeSeed.value == null ? null : Math.max(0, Math.floor(Number(retakeSeed.value)))
+  retakeState.value = '…'
+  try {
+    await am.retake(x.job as AmJob, { seconds: sec }, seed)
+    retakeState.value = t('aceMusic.retake.sent')
+  } catch (e) {
+    retakeState.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function act(what: TakeAction, format?: DownloadFormat | ScoreFormat | SingEngine): void {
   menuOpen.value = false
-  if (what === 'compare') emit('compare')
+  if (what === 'retake') openRetake()
+  else if (what === 'cover') void coverTake()
+  else if (what === 'sing') void singTake(format === 'ace_music' ? 'ace_music' : 'yue2')
+  else if (what === 'score') { void saveScore((format as ScoreFormat) || 'abc'); void nextTick(() => menuBtn.value?.focus()) }
   else if (what === 'reuse') repeat()
+  else if (what === 'continue') continueTake()
   else if (what === 'notes') void openNotes()
   else if (what === 'style') peekFromMenu()
-  else if (what === 'rename') startRename()
-  else if (what === 'delete') deleteTake()
+  else if (what === 'delete') void deleteTake()
   else {
-    // the item that had the focus is gone with the menu: ⋯ gets it back (reuse moves it to the form, rename to the field)
-    if (what === 'download') download(format)
+    // the item that had the focus is gone with the menu: ⋯ gets it back (reuse moves it to the form)
+    if (what === 'download') download(format as DownloadFormat | undefined)
     else tool.value = what
     void nextTick(() => menuBtn.value?.focus())
   }
 }
-const BIN = 'flex h-8 w-8 items-center justify-center rounded-lg text-text-dim hover:bg-status-failed/10 hover:text-status-failed'
-const BIN_ARMED = 'flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-status-failed/60 bg-status-failed/15 px-2 text-xs font-medium text-status-failed'
+const ICON_BTN = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1'
+const BIN = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-dim hover:bg-status-failed/10 hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1'
+const BIN_ARMED = 'flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-status-failed/15 px-2 text-xs font-medium text-status-failed focus-visible:outline-2 focus-visible:outline-accent1'
+const BADGE_OWN = 'shrink-0 whitespace-nowrap rounded-md bg-status-done/10 px-1.5 py-px text-xs text-status-done'
+const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text-text-dim'
 </script>
 
 <template>
-  <!-- capped on a wide screen: past ~900px the title and the time drift too far apart to read as one row -->
-  <div class="take-row relative" :class="[isCurrent ? 'is-current bg-accent1/[0.06]' : '', armed ? 'is-armed' : '']">
-    <span
-      v-if="isCurrent || active" class="absolute inset-y-2 start-0 w-[3px] rounded-e-full"
-      :class="isCurrent ? 'accent-gradient' : 'bg-status-running'" aria-hidden="true"
-    ></span>
-
+  <div class="take-row relative border-t border-border/70" :class="isCurrent ? 'is-current' : ''">
     <div
-      class="grid grid-cols-[2.75rem_minmax(0,1fr)_1.75rem] items-center gap-x-3 py-2 pe-2 ps-3 @lg:grid-cols-[2.75rem_minmax(0,1fr)_7.5rem_2.5rem_1.75rem_1.75rem]"
-      @keydown.f2="onF2"
+      class="-mx-2 flex min-h-10 items-center gap-3 rounded px-3.5 transition-colors motion-reduce:transition-none"
+      :class="[dead ? 'py-1.5' : '', isCurrent ? 'bg-accent1/[0.07]' : 'hover:bg-panel-2']"
     >
+      <!-- play; while it is made a clock (waiting) or a spinner; failed a "!", stopped a square: a mark, not only a colour -->
       <button
-        v-if="hasCover" type="button" class="group/play relative h-11 w-11 overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1"
+        v-if="playable" type="button"
+        class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1"
+        :class="isPlaying ? 'accent-gradient text-white' : 'bg-panel-2 text-text hover:bg-border'"
         :aria-label="isPlaying ? t('create.pause') : t('create.play')" :title="isPlaying ? t('create.pause') : t('create.play')" @click="play"
-      >
-        <CoverThumb :track-id="take.dbId" :title="named.name || t('create.untitled')" class="h-full w-full" />
-        <span
-          class="absolute inset-0 flex items-center justify-center bg-black/40 text-white transition-opacity motion-reduce:transition-none"
-          :class="isPlaying ? 'opacity-100' : 'opacity-0 group-hover/play:opacity-100 group-focus-visible/play:opacity-100 pointer-coarse:opacity-100 pointer-coarse:bg-black/25'" aria-hidden="true"
-        >
-          <PauseIcon v-if="isPlaying" class="h-4 w-4" />
-          <PlayIcon v-else class="h-4 w-4" />
-        </span>
-      </button>
-      <button
-        v-else type="button" class="flex h-8 w-8 items-center justify-center justify-self-center rounded-full transition-colors disabled:opacity-40"
-        :class="isPlaying ? 'accent-gradient text-white' : 'border border-border text-text hover:border-accent1/60'"
-        :disabled="!playable" :aria-label="isPlaying ? t('create.pause') : t('create.play')" :title="isPlaying ? t('create.pause') : t('create.play')" @click="play"
       >
         <PauseIcon v-if="isPlaying" class="h-3.5 w-3.5" />
         <PlayIcon v-else class="h-3.5 w-3.5" />
       </button>
+      <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-panel-2" :class="dead ? 'mt-0.5 self-start' : ''" aria-hidden="true">
+        <span v-if="take.status === 'running'" class="h-3 w-3 animate-spin rounded-full border-[1.5px] border-status-running/30 border-t-status-running motion-reduce:animate-none"></span>
+        <svg v-else-if="take.status === 'queued'" viewBox="0 0 24 24" class="h-3.5 w-3.5 text-status-running" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+        <svg v-else-if="take.status === 'failed'" viewBox="0 0 24 24" class="h-3.5 w-3.5 text-status-failed" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></svg>
+        <svg v-else viewBox="0 0 24 24" class="h-3 w-3 text-text-dim" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+      </span>
 
-      <div class="relative min-w-0">
-        <!-- the input keeps the name's line height and its text where the name was, so the row does not move -->
-        <input
-          v-if="editing" ref="nameInput" v-model="draft" type="text" dir="auto"
-          class="-ms-[5px] block h-5 w-full min-w-0 rounded border border-accent1/60 bg-panel-2 px-1 py-0 text-sm font-semibold leading-5 text-text outline-none"
-          :placeholder="t('create.untitled')" :aria-label="t('create.menu.rename')"
-          @keydown.enter.prevent="commitRename" @keydown.escape.stop.prevent="cancelRename" @blur="commitRename"
-        />
-        <div v-else class="flex min-w-0 items-center gap-1.5">
-          <!-- plain text: the pencil and the menu are the keyboard's way to rename -->
-          <span class="block min-w-0 truncate text-sm font-semibold leading-5 text-text" :title="named.name || undefined" @dblclick="startRename"><bdi>{{ named.name || t('create.untitled') }}</bdi></span>
-          <span v-if="n != null" class="shrink-0 text-xs text-text-dim">{{ t('create.takeN', { n }) }}</span>
-          <!-- the song's newest saved take carries Compare; every take has it in its menu -->
-          <button
-            v-if="compareLead && (compare ?? 0) > 1" type="button"
-            class="shrink-0 rounded-md border border-border px-1.5 py-px text-[11px] text-text-dim hover:border-accent1/50 hover:text-text"
-            :title="t('takeCompare.openTitle')" @click="emit('compare')"
-          >{{ t('takeCompare.open') }}</button>
-          <button
-            v-if="canRename" type="button" class="pen -my-0.5 -ms-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text"
-            :title="t('create.menu.rename')" :aria-label="t('create.menu.rename')" @click="startRename"
-          ><svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button>
+      <!-- "Take N" and whose notes it was sung to; a fixed width beside the waveform, so the waves line up -->
+      <div
+        class="flex min-w-0 items-center gap-2.5"
+        :class="[playable ? 'flex-1 @2xl:w-48 @2xl:flex-none' : 'shrink-0 @2xl:w-48', dead ? 'self-start pt-1.5' : '']"
+      >
+        <span class="shrink-0 whitespace-nowrap text-[13px] font-medium text-text">{{ takeLabel }}</span>
+        <span v-if="sungFrom" :class="[BADGE_OWN, 'max-w-[11rem] truncate', playable ? '' : 'hidden @md:inline']" :title="sungFromTip">{{ sungFromText }}</span>
+        <span v-else-if="notesOf === 'yue'" :class="BADGE_YUE" :title="t('create.notes.byYueTip')">{{ t('create.notes.byYue') }}</span>
+      </div>
+
+      <!-- ===== a playable take ===== -->
+      <template v-if="playable">
+        <div class="hidden h-[22px] min-w-0 flex-1 @2xl:block">
+          <MiniWave
+            :src="take.audioUrl!" class="!h-[22px]" :progress="isCurrent ? player.progress : null" :seekable="isCurrent"
+            :duration="take.durationSec" :label="isCurrent ? t('create.position') : takeLabel" @seek="player.seek"
+          />
         </div>
-        <!-- each status has its words and its own mark, not only a colour: a spinner, a clock, a "!", a square -->
-        <div v-if="statusLine" class="min-w-0 text-xs" :class="statusLine.cls">
-          <p class="flex min-w-0 items-start gap-1.5">
-            <span v-if="take.status === 'running'" class="mt-[3px] h-2.5 w-2.5 shrink-0 animate-spin rounded-full border-[1.5px] border-status-running/30 border-t-status-running motion-reduce:animate-none" aria-hidden="true"></span>
-            <svg v-else-if="take.status === 'queued'" viewBox="0 0 24 24" class="mt-0.5 h-3 w-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-            <svg v-else-if="take.status === 'failed'" viewBox="0 0 24 24" class="mt-0.5 h-3 w-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></svg>
-            <svg v-else viewBox="0 0 24 24" class="mt-0.5 h-3 w-3 shrink-0" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
-            <!-- an error gets two lines, and all of it behind Details: a title alone is unreadable on touch -->
-            <span class="min-w-0 break-words" :class="take.status !== 'failed' ? 'truncate' : errorOpen ? 'whitespace-pre-wrap' : 'line-clamp-2'">{{ statusLine.text }}</span>
+        <span
+          class="hidden shrink-0 whitespace-nowrap text-end text-xs tabular-nums text-text-dim/80 @xl:inline @2xl:min-w-[2.75rem]"
+          :title="`${ENGINE_SHORT[take.engine]}, ${when.full}`"
+        >{{ madeLabel }}</span>
+        <span class="w-9 shrink-0 text-end text-[13px] tabular-nums text-text">{{ formatClock(take.durationSec) }}</span>
+        <button
+          v-if="listening" type="button" :class="[ICON_BTN, 'bg-accent1/15 text-text']" aria-pressed="true"
+          :title="t('aceMusic.live.stop')" :aria-label="t('aceMusic.live.stop')" @click="toggleListen"
+        ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16.5 8.5a5 5 0 0 1 0 7" /></svg></button>
+        <span class="flex w-7 shrink-0 justify-center"><FavoriteStar :track-id="take.dbId" class="!h-7 !w-7" :class="fav ? '' : 'quiet'" /></span>
+        <span class="acts hidden shrink-0 items-center gap-0.5 @md:flex">
+          <button type="button" :class="ICON_BTN" :title="t('create.reuseInForm')" :aria-label="t('create.reuseInForm')" @click="repeat"><ReuseIcon class="h-4 w-4" /></button>
+          <button type="button" :class="ICON_BTN" :title="downloadLabel" :aria-label="downloadLabel" @click="download()"><DownloadIcon class="h-4 w-4" /></button>
+        </span>
+      </template>
+
+      <!-- ===== a take being made: how far, over a thin line, and Stop ===== -->
+      <template v-else-if="active">
+        <div class="flex min-w-0 flex-1 flex-col gap-1.5 @2xl:max-w-[24rem]">
+          <p class="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-dim">
+            <span class="truncate">
+              <template v-if="take.status === 'running'">
+                <span class="font-medium text-text">{{ stageLabel }}</span><template v-if="progressLabel">{{ t('create.progressSep') }}<span class="tabular-nums">{{ progressLabel }}</span></template>
+              </template>
+              <span v-else class="font-medium text-text">{{ t('create.queued') }}</span>
+            </span>
             <!-- an ACE-Step batch is one row until it is done -->
-            <span v-if="active && take.pending > 1" class="shrink-0 tabular-nums">×{{ take.pending }}</span>
+            <span v-if="take.pending > 1" class="shrink-0 tabular-nums">×{{ take.pending }}</span>
           </p>
-          <div v-if="take.status === 'failed'" class="ms-[18px] flex flex-wrap items-center gap-x-3">
+          <div
+            v-if="take.status === 'running'" class="relative h-[3px] overflow-hidden rounded-full bg-border/70" role="progressbar"
+            :aria-label="stageLabel" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="percent != null ? Math.round(percent) : undefined"
+            :aria-valuetext="progressLabel || undefined"
+          >
+            <span v-if="percent != null" class="absolute inset-y-0 start-0 rounded-full bg-status-running transition-[width] motion-reduce:transition-none" :style="{ width: `${percent}%` }"></span>
+            <span v-else class="indeterminate absolute inset-y-0 rounded-full bg-status-running"></span>
+          </div>
+          <!-- one fixed-height line, truncated: the note while the engine starts, then the last take's time -->
+          <p v-if="take.status === 'running' && (subLine || hadSubLine)" class="h-4 truncate text-[11.5px] leading-4 text-text-dim/80" :title="subLine || undefined">{{ subLine }}</p>
+        </div>
+        <!-- ACE Music: listen to what is ready while it is made, and Pause / Resume -->
+        <span v-if="amRunning || listening" class="ms-auto flex shrink-0 items-center gap-0.5">
+          <button
+            v-if="canListen || listening" type="button" :class="[ICON_BTN, listening ? 'bg-accent1/15 text-text' : '']" :aria-pressed="listening"
+            :title="listening ? t('aceMusic.live.stop') : t('aceMusic.live.start')" :aria-label="listening ? t('aceMusic.live.stop') : t('aceMusic.live.start')" @click="toggleListen"
+          ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16.5 8.5a5 5 0 0 1 0 7" /></svg></button>
+          <button
+            v-if="amRunning" type="button" :class="ICON_BTN" :disabled="pausing"
+            :title="amPaused ? t('aceMusic.resume') : t('aceMusic.pause')" :aria-label="amPaused ? t('aceMusic.resume') : t('aceMusic.pause')" @click="togglePause"
+          ><PlayIcon v-if="amPaused" class="h-3.5 w-3.5" /><PauseIcon v-else class="h-3.5 w-3.5" /></button>
+        </span>
+        <button
+          type="button" class="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs focus-visible:outline-2 focus-visible:outline-accent1"
+          :class="[amRunning || listening ? '' : 'ms-auto', stopArmed ? 'bg-status-failed/15 font-medium text-status-failed' : 'text-text-dim hover:bg-panel-2 hover:text-status-failed']"
+          :title="stopArmed ? t('create.stopConfirm') : t('create.stop')" @click="askStop" @blur="stopArmed = false"
+        >
+          <svg v-if="!stopArmed" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          {{ stopArmed ? t('create.stopAsk') : t('create.stop') }}
+        </button>
+      </template>
+
+      <!-- ===== failed or stopped: what happened, a repeat, the bin in sight ===== -->
+      <template v-else>
+        <div class="min-w-0 flex-1 pt-1 text-xs" :class="take.status === 'failed' ? 'text-status-failed' : 'text-text-dim'">
+          <!-- a known error: what happened and what to do, the engine's words behind a fold -->
+          <template v-if="failure?.known">
+            <p class="min-w-0 break-words font-medium">{{ t(failure.title, failure.params) }}</p>
+            <p class="min-w-0 break-words text-text-dim">
+              {{ t(failure.advice, failure.params) }}
+              <router-link
+                v-if="failure.link" :to="failure.link.to"
+                class="whitespace-nowrap rounded text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
+              >{{ t(failure.link.label) }}</router-link>
+            </p>
+            <p v-if="errorOpen" class="mt-1 max-h-48 min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-md bg-panel-2 p-2 font-mono text-[11.5px] text-text-dim">{{ failure.raw }}</p>
+          </template>
+          <!-- an unknown one: a plain title and the engine's text in two lines, all of it behind Details (a hover
+               title alone is unreadable on touch) -->
+          <template v-else-if="failure">
+            <p class="min-w-0 break-words font-medium">{{ t(failure.title, failure.params) }}</p>
+            <p class="min-w-0 break-words text-text-dim" :class="errorOpen ? 'whitespace-pre-wrap' : 'line-clamp-2'">{{ failure.raw }}</p>
+          </template>
+          <p v-else class="min-w-0 break-words" :class="take.status !== 'failed' ? 'truncate' : ''">
+            {{ take.status === 'failed' ? t('create.failed') : t('create.stopped') }}
+          </p>
+          <div class="flex flex-wrap items-center gap-x-3">
             <button
               v-if="longError" type="button" class="min-h-6 rounded text-text-dim underline-offset-2 hover:text-text hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
               :aria-expanded="errorOpen" @click="errorOpen = !errorOpen"
-            >{{ errorOpen ? t('create.lessDetails') : t('create.details') }}</button>
+            >{{ failure?.known ? (errorOpen ? t('create.errors.hideRaw') : t('create.errors.showRaw')) : (errorOpen ? t('create.lessDetails') : t('create.details')) }}</button>
             <!-- no resubmit of its own: the take's settings go into the form, Create makes it again -->
             <button
-              type="button" class="inline-flex min-h-6 items-center gap-1 rounded text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
+              type="button" class="inline-flex min-h-6 items-center gap-1 rounded text-start text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
               @click="repeat"
             ><ReuseIcon class="h-3.5 w-3.5" />{{ t('create.reuseInForm') }}</button>
           </div>
         </div>
-        <!-- 24px high for a finger or a pointer; the negative margin keeps the row as it was below it -->
         <button
-          v-else-if="named.sub || take.lyrics" ref="peekBtn" type="button"
-          class="-mb-1 block max-w-full truncate py-1 text-start text-xs leading-4 underline-offset-[3px] hover:text-text"
-          :class="peekOpen ? 'text-accent underline decoration-accent/40' : 'text-text-dim'"
-          :aria-expanded="peekOpen" :title="t('create.styleAndLyrics')" @click="togglePeek"
-        >{{ named.sub || t('create.peek.lyrics') }}</button>
-        <div v-if="peekOpen" ref="peekBox" class="absolute start-0 top-full z-30 mt-1">
-          <StylePeek :style-text="take.style" :lyrics="take.lyrics" />
-        </div>
-
-        <!-- a narrow column: the engine, the time (or the progress) and the length go under the name -->
-        <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-text-dim @lg:hidden">
-          <span class="inline-flex items-center gap-1" :title="ENGINE_SHORT[take.engine]">
-            <component :is="ENGINE_ICON[take.engine]" class="h-3.5 w-3.5" />
-            <span class="tabular-nums" :class="active ? 'text-status-running' : 'text-text-dim/80'">{{ active ? progressLabel : madeLabel }}</span>
-          </span>
-          <span v-if="playable" class="tabular-nums text-text">{{ formatClock(take.durationSec) }}</span>
-          <FavoriteStar v-if="fav" :track-id="take.dbId" class="!h-6 !w-6" />
-          <button
-            v-if="active" type="button" class="ms-auto inline-flex min-h-6 items-center rounded-md border px-2 py-1"
-            :class="stopArmed ? 'border-status-failed/60 bg-status-failed/15 font-medium text-status-failed' : 'border-border hover:border-status-failed/50 hover:text-status-failed'"
-            :title="stopArmed ? t('create.stopConfirm') : undefined" @click="askStop" @blur="stopArmed = false"
-          >{{ stopArmed ? t('create.stopAsk') : t('create.stop') }}</button>
-          <button
-            v-else-if="dead" type="button" class="ms-auto" :class="armed ? BIN_ARMED : BIN"
-            :title="armed ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack')" :aria-label="armed ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack')"
-            @click="askDelete" @blur="armed = false"
-          ><TrashIcon class="h-4 w-4" /><span v-if="armed">{{ t('create.deleteAsk') }}</span></button>
-        </div>
-      </div>
-
-      <!-- the engine and the time; under the pointer, repeat, download and the bin in their place -->
-      <div class="relative hidden h-8 items-center justify-end @lg:flex">
-        <button
-          v-if="active" type="button" class="min-h-6 whitespace-nowrap rounded-md border px-2 py-1 text-xs"
-          :class="stopArmed ? 'border-status-failed/60 bg-status-failed/15 font-medium text-status-failed' : 'border-border text-text-dim hover:border-status-failed/50 hover:text-status-failed'"
-          :title="stopArmed ? t('create.stopConfirm') : undefined" @click="askStop" @blur="stopArmed = false"
-        >{{ stopArmed ? t('create.stopAsk') : t('create.stop') }}</button>
-        <button
-          v-else-if="dead" type="button" :class="armed ? BIN_ARMED : BIN"
-          :title="armed ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack')" :aria-label="armed ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack')"
+          type="button" class="self-start" :class="armed ? BIN_ARMED : BIN" :title="binLabel" :aria-label="binLabel"
           @click="askDelete" @blur="armed = false"
         ><TrashIcon class="h-4 w-4" /><span v-if="armed">{{ t('create.deleteAsk') }}</span></button>
-        <template v-else>
-          <span class="meta inline-flex min-w-0 items-center gap-1.5 text-[11px] text-text-dim/80" :title="`${ENGINE_SHORT[take.engine]}, ${when.full}`">
-            <component :is="ENGINE_ICON[take.engine]" class="h-3.5 w-3.5 shrink-0" />
-            <span class="truncate tabular-nums">{{ madeLabel }}</span>
-          </span>
-          <span class="acts absolute inset-y-0 end-0 flex items-center gap-0.5">
-            <button v-if="!armed" type="button" class="flex h-8 w-8 items-center justify-center rounded-lg text-text-dim hover:bg-panel-2 hover:text-text" :title="t('create.reuseInForm')" :aria-label="t('create.reuseInForm')" @click="repeat"><ReuseIcon class="h-4 w-4" /></button>
-            <button v-if="!armed" type="button" class="flex h-8 w-8 items-center justify-center rounded-lg text-text-dim hover:bg-panel-2 hover:text-text" :title="downloadLabel" :aria-label="downloadLabel" @click="download()"><DownloadIcon class="h-4 w-4" /></button>
-            <button
-              type="button" :class="armed ? BIN_ARMED : BIN"
-              :title="armed ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack')" :aria-label="armed ? t('trackCard.confirmDelete') : t('trackCard.deleteTrack')"
-              @click="askDelete" @blur="armed = false"
-            ><TrashIcon class="h-4 w-4" /><span v-if="armed">{{ t('create.deleteAsk') }}</span></button>
-          </span>
-        </template>
-      </div>
-      <!-- the length; while a take is made, how far it is -->
-      <span class="hidden text-end text-xs tabular-nums @lg:block" :class="active ? 'text-status-running' : 'text-text'">{{ active ? progressLabel : playable ? formatClock(take.durationSec) : '' }}</span>
-      <span class="hidden @lg:block"><FavoriteStar :track-id="take.dbId" class="!h-7 !w-7" :class="fav ? '' : 'quiet'" /></span>
+      </template>
 
-      <div ref="menuBox" class="relative">
+      <div v-if="!active" ref="menuBox" class="relative shrink-0" :class="dead ? 'self-start' : ''">
         <button
-          ref="menuBtn" type="button" class="flex h-7 w-7 items-center justify-center rounded-lg text-text-dim hover:bg-panel-2 hover:text-text" :class="menuOpen ? 'bg-panel-2 text-text' : ''"
+          ref="menuBtn" type="button" :class="[ICON_BTN, menuOpen ? 'bg-panel-2 text-text' : '']"
           :aria-expanded="menuOpen" aria-haspopup="menu" :title="t('create.more')" :aria-label="t('create.more')" @click="menuOpen = !menuOpen"
         ><MoreIcon class="h-4 w-4" /></button>
-        <SongMenu
-          v-if="menuOpen" :take="take" :has-score="hasScore" :can-rename="canRename"
-          :can-midi="take.engine !== 'stable_audio'" :can-compare="(compare ?? 0) > 1" @act="act"
+        <TakeMenu
+          v-if="menuOpen" :take="take" :has-score="hasScore"
+          :can-midi="take.engine !== 'stable_audio'" :can-continue="canContinue(take)" :sing-engines="singEngines" :notes-head="notesHead"
+          :can-retake="take.engine === 'ace_music' && take.dbId != null" :can-cover="features.has('aceMusic')" @act="act"
         />
+        <div v-if="peekOpen" ref="peekBox" class="absolute end-0 top-full z-30 mt-1">
+          <StylePeek :style-text="take.style" :lyrics="take.lyrics" />
+        </div>
       </div>
     </div>
 
-    <div v-if="tool && take.dbId != null" class="relative mb-2.5 me-2 ms-3 @lg:ms-14">
+    <p v-if="noNotes" class="px-1.5 pb-2 ps-11 text-xs text-text-dim" role="status">{{ t('create.menu.noNotes') }}</p>
+
+    <div v-if="tool && take.dbId != null" class="relative mb-2.5 mt-1">
       <button type="button" class="absolute end-2 top-2 z-10 rounded-md px-1.5 text-text-dim hover:text-text" :aria-label="t('create.closeTool')" :title="t('create.closeTool')" @click="tool = null">✕</button>
       <StemsPanel v-if="tool === 'stems'" :track-id="take.dbId" :title="take.title" :lyrics="take.lyrics" :model="take.engine" />
       <MidiPanel v-else-if="tool === 'midi'" :track-id="take.dbId" :bpm="trackBpm(take.params, take.style, take.title)" />
+      <!-- ACE Music: a new take that keeps this one up to a second and writes the rest again -->
+      <form v-else-if="tool === 'retake'" class="space-y-2 rounded-lg border border-border bg-panel-2/50 p-3 pe-9 text-xs" @submit.prevent="submitRetake">
+        <p class="text-[13px] font-medium text-text">{{ t('aceMusic.retake.title') }}</p>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="flex flex-col gap-1 text-text-dim">{{ t('aceMusic.retake.from') }}
+            <input v-model.number="retakeSec" type="number" min="0.1" :max="take.durationSec ?? undefined" step="0.1" class="w-28 rounded-lg border border-border bg-panel-2 px-2 py-1.5 tabular-nums text-text" />
+          </label>
+          <label class="flex flex-col gap-1 text-text-dim">{{ t('aceMusic.retake.seed') }}
+            <input v-model.number="retakeSeed" type="number" min="0" step="1" :placeholder="t('aceMusic.seedPlaceholder')" class="w-32 rounded-lg border border-border bg-panel-2 px-2 py-1.5 tabular-nums text-text" />
+          </label>
+          <button type="submit" class="accent-gradient rounded-lg px-3 py-1.5 font-semibold text-white">{{ t('aceMusic.retake.go') }}</button>
+        </div>
+        <p class="text-text-dim">{{ t('aceMusic.retake.hint', { length: formatClock(take.durationSec) }) }}</p>
+        <p v-if="retakeState" role="status" class="text-text">{{ retakeState }}</p>
+      </form>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* with a mouse, repeat, download, the rename pencil and an unlit star wait for the pointer (or the keyboard) */
+/* with a mouse, repeat, download and an unlit star wait for the pointer (or the keyboard); their place is kept */
 @media (hover: hover) {
-  .quiet, .acts, .pen { opacity: 0; transition: opacity 0.12s; }
-  .meta { transition: opacity 0.12s; }
+  .quiet, .acts { opacity: 0; transition: opacity 0.12s; }
   .take-row:hover .quiet, .take-row:focus-within .quiet, .take-row.is-current .quiet,
-  .take-row:hover .acts, .take-row:focus-within .acts,
-  .take-row:hover .pen, .take-row:focus-within .pen { opacity: 1; }
-  .take-row:hover .meta, .take-row:focus-within .meta { opacity: 0; }
+  .take-row:hover .acts, .take-row:focus-within .acts { opacity: 1; }
 }
-/* a bin asked once stays in sight until the second click or its few seconds run out */
-.take-row.is-armed .acts { opacity: 1; }
-.take-row.is-armed .meta { opacity: 0; }
+/* the lit row (playing, or under the pointer) is a rounded box 8px from the card's edges, like the card's own
+   padding below the last take, with corners concentric to the card's (12px - 8px): the divider lines next to it give way */
+.take-row.is-current, .take-row.is-current + .take-row { border-top-color: transparent; }
+@media (hover: hover) {
+  .take-row:hover, .take-row:hover + .take-row { border-top-color: transparent; }
+}
+/* no hover on a touch screen: the menu has everything */
 @media (hover: none) {
   .acts { display: none; }
-  /* no hover on a touch screen: the pencil is always there, but quiet */
-  .pen { opacity: 0.5; }
+}
+/* a running take with no percent: a short segment sliding along the line */
+.indeterminate { width: 30%; animation: take-slide 1.6s ease-in-out infinite; }
+@keyframes take-slide {
+  from { inset-inline-start: -30%; }
+  to { inset-inline-start: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .quiet, .acts, .pen, .meta { transition: none; }
+  .quiet, .acts { transition: none; }
+  /* still: the whole line, faint, says "working" without moving */
+  .indeterminate { animation: none; width: 100%; inset-inline-start: 0; opacity: 0.45; }
 }
 </style>

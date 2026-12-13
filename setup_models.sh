@@ -11,6 +11,9 @@
 # Album covers (stable-diffusion.cpp's sd-server + the Z-Image Turbo weights,
 # ~9.5 GB, into external/sdcpp) are installed too; --skip-covers leaves
 # them out (the app's Models page can install them later).
+# ACE Music V1 Flash (~12 GB, Apple Silicon, runs on MLX) is optional: the
+# script asks; --ace-music installs it without asking, --skip-ace-music never
+# asks (or ACE_MUSIC=1 / ACE_MUSIC=0).
 #
 # Windows equivalent: setup_models.ps1 (which always builds audio.cpp from
 # source, CUDA backend, since there's no prebuilt CUDA release - and routes
@@ -38,6 +41,7 @@ SKIP_WEIGHTS=0
 FROM_SOURCE=0
 SKIP_COVERS=0
 STABLE_AUDIO_MODELS=""
+ACE_MUSIC_FLAG=""
 for arg in "$@"; do
     case "$arg" in
         --skip-build) SKIP_BUILD=1 ;;
@@ -45,8 +49,10 @@ for arg in "$@"; do
         --from-source) FROM_SOURCE=1 ;;
         --skip-covers) SKIP_COVERS=1 ;;
         --stable-audio-models=*) STABLE_AUDIO_MODELS="${arg#*=}" ;;
+        --ace-music) ACE_MUSIC_FLAG=1 ;;
+        --skip-ace-music) ACE_MUSIC_FLAG=0 ;;
         *)
-            echo "Unknown option: $arg (expected --skip-build / --skip-weights / --from-source / --skip-covers / --stable-audio-models=a,b)" >&2
+            echo "Unknown option: $arg (expected --skip-build / --skip-weights / --from-source / --skip-covers / --stable-audio-models=a,b / --ace-music / --skip-ace-music)" >&2
             exit 1
             ;;
     esac
@@ -163,10 +169,10 @@ step "audio.cpp (YuE2)"
 # published at this URL; audiocpp_server from this archive was smoke-tested
 # loading real yue2/muscriptor GGUF weights through the exact
 # POST /v1/models/load body config.py's yue2_specs()/MUSCRIPTOR_* send.
-AUDIOCPP_RELEASE_TAG="v0.8.1"
+AUDIOCPP_RELEASE_TAG="v0.9.6"
 AUDIOCPP_RELEASE_ASSET="audio-${AUDIOCPP_RELEASE_TAG}-bin-macos-arm64-metal.tar.gz"
 AUDIOCPP_RELEASE_URL="https://github.com/0xShug0/audio.cpp/releases/download/${AUDIOCPP_RELEASE_TAG}/${AUDIOCPP_RELEASE_ASSET}"
-AUDIOCPP_RELEASE_SHA256="a5995233c4e28297600c474eed24b734a3ff8f00393147915112b2b4d07ab593"
+AUDIOCPP_RELEASE_SHA256="11848bf10d1142f18ec852051ff8dcd90c12b65b95e6f902b487bae565e3dfe0"
 
 AUDIOCPP_DIR="$EXTERNAL_DIR/audio.cpp"
 
@@ -216,7 +222,7 @@ build_from_source_yue2() {
     # branch upstream and gets rebased/force-pushed occasionally; if this
     # exact commit 404s, bump it to a current dev commit (same pin used by
     # setup_models.ps1).
-    init_repo "audio.cpp" "https://github.com/0xShug0/audio.cpp.git" "39f9013" "" >/dev/null
+    init_repo "audio.cpp" "https://github.com/0xShug0/audio.cpp.git" "04a37f2" "" >/dev/null
 
     local have_cmake=1
     assert_command cmake "Install it via ./setup_prereqs.sh (brew install cmake)." || have_cmake=0
@@ -446,6 +452,207 @@ else
     echo "[WARN] Album covers are not fully installed - re-run this script (downloads continue) or finish them on the app's Models page."
 fi
 
+step "ACE Music V1 Flash (~12 GB)"
+# Apple Silicon runs all three of its models on MLX (the backend starts it with --backend mlx --lm-backend mlx, see
+# backend/app/config.py). The layout the backend reads under ACE_MUSIC_DIR (external/acemusic by default, so
+# backend/.env needs no line for it): bin/ with the prebuilt acemusic service, src/ with the source at the release
+# commit, external/patches/ace-music.patch applied, and its uv environment (src/.venv: the mlx extra, no PyTorch),
+# models/ with the weights from Hugging Face at a pinned revision: config.json, dit/, decoder/, the language model MLX
+# quantized to 4 bits (lm-mlx-4bit/) and the draft model (drafter/), the folders upstream's own download fetches on
+# Apple Silicon. The same release, files, sha256 and revision as desktop/manifest.json ("aceMusic", its darwin-arm64
+# asset and "mlx") and backend/app/engine_parts.py (ACE_MUSIC_REVISION): bump them together
+# (desktop/test/scripts.test.js checks that they match). A failure only warns, the rest of the install goes on.
+AM_TAG="v0.1.1"
+AM_COMMIT="bcd16f844619e1e64dbceabc0e8018a17cb61d8d"
+AM_SOURCE_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/$AM_COMMIT.tar.gz"
+AM_SOURCE_BYTES=4673803
+AM_SOURCE_SHA256="9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2"
+AM_BIN_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/$AM_TAG/acemusic-darwin-arm64.tar.gz"
+AM_BIN_BYTES=4320208
+AM_BIN_SHA256="4487381a2b38846e313546bfa2281cca8334569335a73bd4c3c4e43eb9e0cd54"
+AM_REPO="ACE-Music/ACE-Music-V1-Flash"
+AM_REVISION="24af681c6be59f85cca8213a898de2e0b854ea04"
+AM_COMMON_BYTES=6623209241
+AM_MLX_BYTES=4243991213
+AM_ENV_BYTES=1000000000
+AM_PYTHON="3.13"
+AM_EXTRA="mlx"
+AM_FOLDERS="dit decoder lm-mlx-4bit drafter"
+AM_DIR="$EXTERNAL_DIR/acemusic"
+AM_OK=1
+
+# A model folder is whole: config.json and a .safetensors file, and no unfinished download of it left by
+# "hf download --local-dir" (models/.cache/huggingface/download/<folder>/*.incomplete); the backend checks the same.
+am_folder_ok() {
+    local dir="$AM_DIR/models/$1"
+    [[ -f "$dir/config.json" ]] || return 1
+    compgen -G "$dir/*.safetensors" >/dev/null || return 1
+    [[ -z "$(find "$AM_DIR/models/.cache/huggingface/download/$1" -name '*.incomplete' -print -quit 2>/dev/null)" ]]
+}
+
+# am_retry command...: three tries 10 s apart (uv and hf resume what they had), like the desktop app's steps.
+am_retry() {
+    local try
+    for try in 1 2 3; do
+        "$@" && return 0
+        [[ "$try" == 3 ]] || { echo "[WARN] Failed (try $try of 3), trying again in 10 s ..."; sleep 10; }
+    done
+    return 1
+}
+
+am_sync() {
+    (cd "$AM_DIR/src" && UV_PYTHON_PREFERENCE=only-managed uv sync --frozen --python "$AM_PYTHON" --extra "$AM_EXTRA")
+}
+
+install_ace_music() {
+    local src="$AM_DIR/src" models="$AM_DIR/models" dl="$AM_DIR/dl" patch="$PATCHES_DIR/ace-music.patch"
+    local wanted patched=0 source_changed=0 missing=0 free f complete=1
+    assert_command curl "Install it (should ship with macOS already)." || return 1
+    assert_command uv "Install it from https://docs.astral.sh/uv/getting-started/installation/" || return 1
+    assert_command git "Install the Command Line Tools (xcode-select --install)." || return 1
+    [[ -f "$patch" ]] || { echo "[WARN] $patch is missing from this checkout."; return 1; }
+    # the marker holds a hash of the pinned commit and the patch, as the desktop app writes it
+    wanted="$( { printf '%s\n' "$AM_COMMIT"; cat "$patch"; } | shasum -a 1 | cut -c1-12)"
+    [[ -f "$src/.remiqora-patched" && "$(tr -d '\r\n ' < "$src/.remiqora-patched")" == "$wanted" ]] && patched=1
+
+    # free space for what is still missing, plus a third for unpacking and caches (as the desktop app asks)
+    [[ -f "$AM_DIR/bin/acemusic" && "$(cat "$AM_DIR/bin/.remiqora-tag" 2>/dev/null)" == "$AM_TAG" ]] || missing=$(( missing + AM_BIN_BYTES ))
+    (( patched )) || missing=$(( missing + AM_SOURCE_BYTES ))
+    [[ -x "$src/.venv/bin/python" ]] || missing=$(( missing + AM_ENV_BYTES ))
+    if [[ "$SKIP_WEIGHTS" != 1 ]]; then
+        [[ -f "$models/config.json" ]] && am_folder_ok dit && am_folder_ok decoder || missing=$(( missing + AM_COMMON_BYTES ))
+        am_folder_ok lm-mlx-4bit && am_folder_ok drafter || missing=$(( missing + AM_MLX_BYTES ))
+    fi
+    mkdir -p "$AM_DIR" "$dl" || return 1
+    free="$(df -Pk "$AM_DIR" 2>/dev/null | awk 'NR==2 {print $4 * 1024}')"
+    if [[ -n "$free" ]] && (( missing > 0 && free < missing * 13 / 10 )); then
+        echo "[WARN] Not enough free space: about $(( missing * 13 / 10 / 1000000000 )) GB is needed, $(( free / 1000000000 )) GB is free."
+        return 1
+    fi
+
+    # -- the service binary
+    if [[ -f "$AM_DIR/bin/acemusic" && "$(cat "$AM_DIR/bin/.remiqora-tag" 2>/dev/null)" == "$AM_TAG" ]]; then
+        echo "The acemusic service is in place ($AM_TAG)."
+    else
+        fetch_pinned "$AM_BIN_URL" "$dl/acemusic-darwin-arm64.tar.gz" "$AM_BIN_BYTES" "$AM_BIN_SHA256" || return 1
+        rm -rf "$dl/bin-extract" && mkdir -p "$dl/bin-extract" "$AM_DIR/bin" || return 1
+        tar -xzf "$dl/acemusic-darwin-arm64.tar.gz" -C "$dl/bin-extract" || return 1
+        f="$(find "$dl/bin-extract" -type f -name acemusic -print -quit)"
+        [[ -n "$f" ]] || { echo "[WARN] The archive has no acemusic."; return 1; }
+        cp "$f" "$AM_DIR/bin/acemusic" && chmod 755 "$AM_DIR/bin/acemusic" || return 1
+        printf '%s' "$AM_TAG" > "$AM_DIR/bin/.remiqora-tag"
+        rm -rf "$dl/bin-extract" "$dl/acemusic-darwin-arm64.tar.gz"
+        echo "Installed the acemusic service ($AM_TAG)."
+    fi
+
+    # -- the source at the pinned commit, patched. A changed patch (or commit) unpacks it again; the environment stays.
+    if (( patched )); then
+        echo "The source is in place, the patch applied."
+    else
+        [[ -f "$src/.remiqora-patched" ]] && echo "A newer patch: applying it again (the environment and the models stay)."
+        fetch_pinned "$AM_SOURCE_URL" "$dl/ACE-Music-V1-Flash-$AM_COMMIT.tar.gz" "$AM_SOURCE_BYTES" "$AM_SOURCE_SHA256" || return 1
+        local tmp="$src.tmp" name
+        # a re-patch that was cut short may have left the environment and its record in the temporary folder
+        if [[ -d "$tmp" ]]; then
+            mkdir -p "$src"
+            for name in .venv .remiqora-extras; do
+                if [[ -e "$tmp/$name" && ! -e "$src/$name" ]]; then mv "$tmp/$name" "$src/$name" || return 1; fi
+            done
+            rm -rf "$tmp"
+        fi
+        mkdir -p "$tmp"
+        tar -xzf "$dl/ACE-Music-V1-Flash-$AM_COMMIT.tar.gz" -C "$tmp" --strip-components=1 || return 1
+        # external/ sits inside Remiqora's own git checkout: without the ceiling, git apply would take the patch's
+        # paths as that repository's and skip them all with exit code 0. The reverse check proves the patch is in.
+        GIT_CEILING_DIRECTORIES="$AM_DIR" git -C "$tmp" apply --whitespace=nowarn "$patch" >&2 || { echo "[WARN] The patch did not apply: $patch"; return 1; }
+        GIT_CEILING_DIRECTORIES="$AM_DIR" git -C "$tmp" apply --check --reverse "$patch" >&2 || { echo "[WARN] The patch did not apply: $patch"; return 1; }
+        rm -f "$src/.remiqora-patched"
+        # the environment and the records go with the new source (every entry the new source does not have)
+        if [[ -d "$src" ]]; then
+            for name in "$src"/* "$src"/.[!.]*; do
+                if [[ -e "$name" && ! -e "$tmp/$(basename "$name")" ]]; then mv "$name" "$tmp/" || return 1; fi
+            done
+        fi
+        printf '%s' "$wanted" > "$tmp/.remiqora-patched"
+        rm -rf "$src" && mv "$tmp" "$src" || return 1
+        rm -f "$dl/ACE-Music-V1-Flash-$AM_COMMIT.tar.gz"
+        source_changed=1
+        echo "The $AM_TAG source is ready."
+    fi
+
+    # -- the environment: uv sync --frozen against upstream's uv.lock with the mlx extra (mlx, mlx-lm, mlx-dspark;
+    # no PyTorch, no vLLM), on a uv-managed Python 3.13 (never a system Python that may later be removed or upgraded)
+    if [[ -x "$src/.venv/bin/python" && "$source_changed" == 0 && "$(tr -d '\r\n ' < "$src/.remiqora-extras" 2>/dev/null)" == "$AM_EXTRA" ]]; then
+        echo "The environment is in place."
+    else
+        rm -f "$src/.remiqora-extras"
+        echo "Running 'uv sync --extra $AM_EXTRA' for ACE Music (~$(( AM_ENV_BYTES / 1000000000 )) GB) ..."
+        am_retry am_sync || return 1
+        printf '%s' "$AM_EXTRA" > "$src/.remiqora-extras"
+        echo "The environment is ready."
+    fi
+
+    # -- the weights, by the environment's own Hugging Face CLI (hf_xet comes with it) at the pinned revision; a
+    # download cut short is picked up where it stopped on the next run
+    local folders=($AM_FOLDERS) include=(--include config.json)
+    [[ -f "$models/config.json" ]] || complete=0
+    for f in "${folders[@]}"; do am_folder_ok "$f" || complete=0; done
+    if (( complete )); then
+        echo "The models are in place: ${folders[*]}"
+    elif [[ "$SKIP_WEIGHTS" == 1 ]]; then
+        echo "Models skipped (--skip-weights): download them on the app's Models page or re-run without it."
+        return 1
+    else
+        mkdir -p "$models" || return 1
+        for f in "${folders[@]}"; do include+=(--include "$f/*"); done
+        echo "Downloading the models (${folders[*]}) from Hugging Face ..."
+        am_retry env HF_HUB_DISABLE_TELEMETRY=1 "$src/.venv/bin/hf" download "$AM_REPO" --revision "$AM_REVISION" \
+            --local-dir "$models" "${include[@]}" || return 1
+        for f in "${folders[@]}"; do
+            am_folder_ok "$f" || { echo "[WARN] The models did not download completely: $f"; return 1; }
+        done
+        echo "The models are downloaded."
+    fi
+    return 0
+}
+
+# Started by this script (or the desktop app's layout): its record of the service or of the patched source is there.
+# A folder with neither was set up by hand (a git checkout, a link to another install): it is left exactly as it is.
+am_started=0
+if [[ -f "$AM_DIR/bin/.remiqora-tag" || -f "$AM_DIR/src/.remiqora-patched" ]]; then am_started=1; fi
+if [[ "$(uname -m)" != "arm64" ]]; then
+    echo "Not available on this Mac: ACE Music runs on MLX, on Apple Silicon only."
+elif [[ "$am_started" == 0 && -d "$AM_DIR" && -n "$(ls -A "$AM_DIR" 2>/dev/null)" ]]; then
+    echo "Set up by hand, left as it is: $AM_DIR"
+else
+    AM_WANT="${ACE_MUSIC:-$ACE_MUSIC_FLAG}"
+    if [[ "$am_started" == 1 && "$AM_WANT" != 0 ]]; then AM_WANT=1; fi
+    if [[ -z "$AM_WANT" ]]; then
+        AM_WANT=0
+        echo "Songs with vocals from a description and lyrics, covers from the notes. A separate engine, still a test one."
+        echo "About $(( (AM_BIN_BYTES + AM_SOURCE_BYTES + AM_ENV_BYTES + AM_COMMON_BYTES + AM_MLX_BYTES) / 1000000000 )) GB on disk. Memory, as its authors measured it on an M5 Max: 7.9 GB for the"
+        echo "language model with its draft model, 17 GB for the DiT and audio decoder (with MLX's cache); on chips other than"
+        echo "Max and Ultra the song is written first and rendered afterwards, so the two are not in memory at once."
+        if [[ -t 0 ]]; then
+            AM_ANSWER=""
+            read -r -p "Install ACE Music now? (y/N) " AM_ANSWER || AM_ANSWER=""
+            case "$AM_ANSWER" in [yY]*) AM_WANT=1 ;; esac
+        fi
+    fi
+    if [[ "$AM_WANT" == 1 ]]; then
+        echo "The models are under the ACE Music v1 Flash Community License: https://huggingface.co/$AM_REPO/blob/$AM_REVISION/LICENSE"
+        # a failure here does not stop the rest of the install: the next run picks up where this one stopped
+        if install_ace_music; then
+            echo "ACE Music is ready."
+        else
+            AM_OK=0
+            echo "[WARN] ACE Music is not fully installed - re-run this script (downloads continue)."
+        fi
+    else
+        echo "Skipped. Later: ./setup_models.sh --ace-music"
+    fi
+fi
+
 step "backend/.env"
 ENV_FILE="$ROOT/backend/.env"
 FFMPEG_BIN_DIR=$(find_ffmpeg_bin_dir || true)
@@ -503,7 +710,7 @@ echo "      cd \"$ACE_DIR\" && uv run acestep-download --model acestep-v15-base"
 if [[ "$COVERS_OK" == "0" ]]; then
     echo "  - Album covers did not finish: re-run this script or install them on the app's Models page."
 fi
-if [[ "$COVERS_OK" == "0" ]]; then
-    echo "  - Album covers did not finish: re-run this script or install them on the app's Models page."
+if [[ "$AM_OK" == "0" ]]; then
+    echo "  - ACE Music did not finish: re-run ./setup_models.sh --ace-music (downloads continue)."
 fi
 echo "  - Then run ./dev.sh or ./prod_run.sh."

@@ -8,7 +8,11 @@ const { extract, extractAtomic } = require('./extract');
 const { applyGitPatch } = require('./patch');
 const { runCommand, cleanEnv } = require('../proc');
 const { IS_WINDOWS } = require('../paths');
-const { LEGACY_PRECISIONS, weightPackages, excludedComponents, sa3ModelInstalled, sa3Bytes, coverModelInstalled, sdServerPath } = require('./features');
+const {
+  LEGACY_PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, ACE_MUSIC_VLLM_LMS, weightPackages, excludedComponents, sa3ModelInstalled, sa3Bytes, coverModelInstalled, sdServerPath,
+  aceMusicBin, aceMusicPython, aceMusicModels, aceMusicHasVllm, aceMusicNoVllmMarker, aceMusicFolderComplete, aceMusicMlx, aceMusicEnvBytes,
+} = require('./features');
+const APP_VERSION = require('../../package.json').version;
 
 const exists = (p) => fsp.access(p).then(() => true, () => false);
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -51,6 +55,13 @@ async function carryOver(old, fresh) {
   }
 }
 
+/**
+ * A failure that making ACE Music's environment without vLLM would not get past: a lost connection (the next sync
+ * downloads too) or a full disk. Matched on the error text, which ends with the last lines uv printed.
+ */
+const NETWORK_OR_DISK = /network timeout|timed out|error sending request|request failed after \d+ retries|connection (?:reset|refused|closed|aborted)|tcp connect error|dns error|failed to lookup address|could not resolve host|name resolution|network is unreachable|no route to host|error decoding response body|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|no space left on device|not enough space on the disk|os error (?:28|112)\b|ENOSPC/i;
+const isNetworkOrDiskError = (err) => NETWORK_OR_DISK.test(`${(err && err.code) || ''} ${(err && err.message) || ''}`);
+
 /** Seconds uv waits on a stalled connection before it fails the download (its own default is 30). */
 const UV_HTTP_TIMEOUT_S = '300';
 
@@ -76,17 +87,25 @@ async function dirSize(dir) {
 /**
  * `uv sync` reports no byte counts, but everything it downloads lands in the wheel cache, so the growth of that
  * folder is an honest progress signal. Capped below 100% because the estimate can only be approximate.
+ * A big cache takes a while to walk, so the next walk starts 3 s after the last one ended (never two at once), and a
+ * walk still under way when the step ends reports nothing: a late "running" would undo the step's "done" on screen.
  */
 async function withCacheGrowth(dir, total, report, task) {
   const baseline = await dirSize(dir);
-  const timer = setInterval(async () => {
+  let stopped = false;
+  let timer = null;
+  const tick = async () => {
     const grown = Math.max(0, (await dirSize(dir)) - baseline);
+    if (stopped) return;
     report({ done: Math.min(grown, total * 0.98), total });
-  }, 3000);
+    timer = setTimeout(tick, 3000);
+  };
+  timer = setTimeout(tick, 3000);
   try {
     return await task();
   } finally {
-    clearInterval(timer);
+    stopped = true;
+    clearTimeout(timer);
   }
 }
 
@@ -174,7 +193,7 @@ async function placeEngineFiles(extracted, L) {
  * `selection` (bootstrap/features.js) leaves out the optional parts the user did not pick; without one, all of them.
  */
 function buildComponents({ L, manifest, platform, resources, selection }) {
-  const sel = selection || { yue2: true, yue2Precisions: [...LEGACY_PRECISIONS], demucs: true, aceBase: true, aceXl: false, stableAudio: true, assistant: true, cover: false };
+  const sel = selection || { yue2: true, yue2Precisions: [...LEGACY_PRECISIONS], demucs: true, aceBase: true, aceXl: false, stableAudio: true, assistant: true, cover: false, aceMusic: false };
   const engine = manifest.engine.assets[platform];
   const uvAsset = manifest.uv.assets[platform];
   const ffAsset = manifest.ffmpeg.assets[platform];
@@ -503,6 +522,163 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     },
   };
 
+  // ACE Music V1 Flash, in the layout the backend reads under ACE_MUSIC_DIR (backend/app/config.py): bin/ with the
+  // prebuilt `acemusic` service, src/ with the source at the pinned commit, patched, and its uv environment, models/
+  // with the weights from Hugging Face at the pinned revision. On Apple silicon (MLX) the environment is the mlx extra
+  // and the language model is fixed (manifest "aceMusic.mlx"): the picks, vLLM and its fallback do not apply there.
+  const am = manifest.aceMusic;
+  const amAsset = am && am.assets[platform];
+  const amEnv = am && am.env[platform];
+  const amMlx = aceMusicMlx(manifest, platform);
+  const amEnvBytes = am ? aceMusicEnvBytes(manifest, platform) : 0;
+  const amSrc = path.join(L.aceMusic, 'src');
+  // the marker holds a hash of the pinned commit and the patch: a new commit or a changed patch unpacks the source again
+  const amPatchHash = () => fsp.readFile(resources.aceMusicPatch, 'utf8').then((text) => sha1(`${am.commit}\n${text}`)).catch(() => 'nopatch');
+  // the language models picked; INT4 when none is (the selection always has one, this is for a bare buildComponents)
+  const amLms = sel.aceMusic && sel.aceMusicLms && sel.aceMusicLms.length ? sel.aceMusicLms : ACE_MUSIC_DEFAULT_LMS;
+  const amNoVllm = aceMusicNoVllmMarker(L);
+  const amExtrasFile = path.join(amSrc, '.remiqora-extras');
+  // The extras to sync: without vLLM when the BF16 language model is the only one picked (Transformers runs it), unless
+  // vLLM was wanted before and could not be installed (the marker): then it is tried again. Otherwise the platform's.
+  const amExtras = () => (amEnv && amEnv.fallbackExtras && amLms.length === 1 && amLms[0] === 'bf16' && !fs.existsSync(amNoVllm) ? amEnv.fallbackExtras : (amEnv ? amEnv.extras : []));
+  // The extras the last sync asked for; an environment from before this record was always synced with all of them.
+  const amSyncedExtras = () => { try { return fs.readFileSync(amExtrasFile, 'utf8').trim().split('+'); } catch { return amEnv ? amEnv.extras : []; } };
+  // The environment is there and vLLM is not in it, where the platform's extras have it (the fallback ran, or the
+  // pick was BF16 alone). An environment not made yet counts as one with vLLM: that is what the sync tries first.
+  const amWithoutVllm = () => !!(amEnv && amEnv.extras.includes('vllm')) && fs.existsSync(aceMusicPython(L)) && !aceMusicHasVllm(L);
+  // Without vLLM only Transformers can run the language model, and it needs the BF16 one: it is fetched then, picked
+  // or not, and the vLLM-only ones picked are not (they come once vLLM is there).
+  const amLmsNeeded = () => {
+    if (!amWithoutVllm()) return amLms;
+    const keep = new Set([...amLms.filter((m) => !ACE_MUSIC_VLLM_LMS.includes(m)), 'bf16']);
+    return ACE_MUSIC_LMS.filter((m) => keep.has(m));
+  };
+  // vLLM could not be installed by another app version (or for another commit): this one tries again, once
+  const amVllmRetryDue = () => {
+    try { return fs.readFileSync(amNoVllm, 'utf8').trim() !== `${am.commit}\n${APP_VERSION}`; } catch { return false; }
+  };
+
+  const aceMusicBinStep = {
+    id: 'ace-music-bin',
+    weight: amAsset ? amAsset.bytes : 0,
+    version: (am && am.tag) || 'none',
+    verify: () => exists(aceMusicBin(L)),
+    async install(ctx, report) {
+      if (!amAsset) throw new Error('No ACE Music build is pinned for this system.');
+      const archive = await fetchTo(ctx, amAsset, 0, amAsset.bytes, report);
+      const tmp = path.join(L.downloads, 'acemusic-extract');
+      await fsp.rm(tmp, { recursive: true, force: true });
+      await extract(archive, tmp);
+      const found = await findFile(tmp, amAsset.bin);
+      if (!found) throw new Error(`${amAsset.bin} was not found inside the ACE Music archive`);
+      await fsp.mkdir(path.dirname(aceMusicBin(L)), { recursive: true });
+      await fsp.copyFile(found, aceMusicBin(L));
+      if (!IS_WINDOWS) await fsp.chmod(aceMusicBin(L), 0o755);
+      await fsp.rm(tmp, { recursive: true, force: true });
+      await fsp.rm(archive, { force: true });
+    },
+  };
+
+  // The source, patched (the marker holds the hash of the commit and the patch: a changed one is applied again and the
+  // environment is kept), then `uv sync --frozen` with the extras (amExtras; the ones asked for are recorded, so a pick
+  // that later wants vLLM syncs again). On Windows the vLLM extra comes from a community wheel; if that sync fails for
+  // a reason other than the connection or the disk, the environment is made without it, and a marker says so: the
+  // next app version tries vLLM again.
+  const aceMusicEnvStep = {
+    id: 'ace-music-env',
+    weight: am ? am.source.bytes + amEnvBytes : 0,
+    version: am ? `${am.commit.slice(0, 7)}-${amEnv ? amEnv.extras.join('+') : 'none'}` : 'none',
+    verify: async () => (await exists(aceMusicPython(L)))
+      && (await fsp.readFile(path.join(amSrc, '.remiqora-patched'), 'utf8').then((t) => t.trim(), () => null)) === (await amPatchHash())
+      && amExtras().every((x) => amSyncedExtras().includes(x))
+      && !amVllmRetryDue(),
+    async install(ctx, report) {
+      if (!amEnv) throw new Error('ACE Music has no environment pinned for this system.');
+      const marker = path.join(amSrc, '.remiqora-patched');
+      const wanted = await amPatchHash();
+      const patched = (await exists(marker)) && (await fsp.readFile(marker, 'utf8')).trim() === wanted;
+      if (!patched) {
+        // the source archive is a sliver of this step; `uv sync` below is the bulk, so the bar does not fill up on it
+        const archive = await fetchTo(ctx, am.source, 0, am.source.bytes + amEnvBytes, report);
+        const tmp = `${amSrc}.tmp`;
+        if (await exists(tmp)) {
+          await fsp.mkdir(amSrc, { recursive: true });
+          await carryOver(tmp, amSrc);
+        }
+        await fsp.rm(tmp, { recursive: true, force: true });
+        await extract(archive, tmp, { stripComponents: 1 });
+        await applyGitPatch(await fsp.readFile(resources.aceMusicPatch, 'utf8'), tmp);
+        await fsp.rm(marker, { force: true });
+        await carryOver(amSrc, tmp);
+        await fsp.writeFile(path.join(tmp, '.remiqora-patched'), wanted);
+        await fsp.rm(amSrc, { recursive: true, force: true });
+        await fsp.rename(tmp, amSrc);
+        await fsp.rm(archive, { force: true });
+      }
+      const syncArgs = (extras) => ['sync', '--frozen', '--python', amEnv.python, ...extras.flatMap((x) => ['--extra', x])];
+      const sync = (extras) => withCacheGrowth(L.uvCache, amEnvBytes, report, () =>
+        retrying(ctx, report, () => runCommand(L.uvBin, syncArgs(extras),
+          { cwd: amSrc, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+      const extras = amExtras();
+      // An app update trying vLLM again on an environment that already runs without it (Python there, no vLLM, the
+      // BF16 language model whole): that environment is kept whatever the retry runs into, so an update that changes
+      // nothing else still starts offline or on a full disk. Decided before the sync, which may touch the environment.
+      const keepOnFailure = amVllmRetryDue() && fs.existsSync(aceMusicPython(L)) && !aceMusicHasVllm(L)
+        && aceMusicFolderComplete(L, am.lms.bf16.folder);
+      try {
+        await sync(extras);
+        await fsp.rm(amNoVllm, { force: true });
+      } catch (err) {
+        if (ctx.signal?.aborted || !amEnv.fallbackExtras || !extras.includes('vllm')) throw err;
+        if (isNetworkOrDiskError(err)) {
+          if (!keepOnFailure) throw err;
+          // uv puts back from its cache, offline, whatever the failed sync changed; if even that fails, the error stands
+          report({ note: 'vLLM could not be installed now; ACE Music keeps running its language model in Transformers (BF16)' });
+          await runCommand(L.uvBin, [...syncArgs(amEnv.fallbackExtras), '--offline'],
+            { cwd: amSrc, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }).catch(() => { throw err; });
+        } else {
+          report({ note: 'vLLM could not be installed; ACE Music will run its language model in Transformers (BF16)' });
+          await sync(amEnv.fallbackExtras);
+        }
+        await fsp.writeFile(amNoVllm, `${am.commit}\n${APP_VERSION}\n`);
+      }
+      await fsp.writeFile(amExtrasFile, extras.join('+'));
+    },
+  };
+
+  // The weights: config.json, dit/, decoder/ and the language models picked, by the environment's own Hugging Face
+  // CLI (hf_xet comes with it) at the pinned revision. `hf download` skips files that are complete and resumes the rest.
+  const amHf = path.join(amSrc, '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'hf.exe' : 'hf');
+  // On MLX: the fixed language model and the draft model, whatever was picked.
+  const amFolders = () => [...(am ? am.common.folders : []), ...(amMlx ? am.mlx.folders : amLmsNeeded().map((m) => am.lms[m].folder))];
+  // What is still to download, in bytes: config.json when it is not there, and each folder needed that is not whole.
+  const amFolderBytes = (f) => am.common.parts[f] ?? (am.mlx && am.mlx.parts[f]) ?? Object.values(am.lms).find((m) => m.folder === f).bytes;
+  const amMissingBytes = () => {
+    if (!am) return 0;
+    const config = fs.existsSync(path.join(aceMusicModels(L), 'config.json')) ? 0 : am.common.parts['config.json'];
+    return config + sum(amFolders().filter((f) => !aceMusicFolderComplete(L, f)).map(amFolderBytes));
+  };
+  const aceMusicModelsStep = {
+    id: 'ace-music-models',
+    // what is missing (the free space check counts it); with nothing missing the step is done, and shows its full size
+    weight: am ? amMissingBytes() || am.common.parts['config.json'] + sum(amFolders().map(amFolderBytes)) : 0,
+    // The revision only: the language models needed are checked on disk (verify), so a model added later runs the
+    // step again, and one added or removed on the app's Models page does not make the step look unfinished.
+    version: am ? am.hf.revision.slice(0, 7) : 'none',
+    verify: async () => (await exists(path.join(aceMusicModels(L), 'config.json'))) && amFolders().every((f) => aceMusicFolderComplete(L, f)),
+    async install(ctx, report) {
+      const folders = amFolders();
+      const include = [...am.common.files, ...folders.map((f) => `${f}/*`)].flatMap((p) => ['--include', p]);
+      const total = amMissingBytes() || 1;
+      await fsp.mkdir(aceMusicModels(L), { recursive: true });
+      await withCacheGrowth(aceMusicModels(L), total, report, () =>
+        retrying(ctx, report, () => runCommand(amHf, ['download', am.hf.repo, '--revision', am.hf.revision, '--local-dir', aceMusicModels(L), ...include],
+          { cwd: aceMusicModels(L), env: { ...uvEnv(L), HF_HUB_DISABLE_TELEMETRY: '1' }, onLine: noteOf(report), signal: ctx.signal, logFile })));
+      const missing = amFolders().filter((f) => !aceMusicFolderComplete(L, f));
+      if (missing.length) throw new Error(`ACE Music: ${missing.join(', ')} did not download completely`);
+    },
+  };
+
   // The common weights plus the YuE2 precisions picked. The version is the package list, so adding a precision later
   // re-runs this step; the downloader skips packages that are already there.
   const packages = weightPackages(manifest, sel);
@@ -533,7 +709,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
 
   // Order matters: the backend venv provides the Python that runs the weights downloader.
   const left = new Set(excludedComponents(sel));
-  return [uv, ffmpeg, engineStep, backendEnv, aceStep, aceModels, aceBaseModel, aceXlModel, demucs, stableAudio, sa3Models, promptAssistant, weights, coverServer, coverModels].filter((c) => !left.has(c.id));
+  return [uv, ffmpeg, engineStep, backendEnv, aceStep, aceModels, aceBaseModel, aceXlModel, demucs, stableAudio, sa3Models, promptAssistant, weights, coverServer, coverModels, aceMusicBinStep, aceMusicEnvStep, aceMusicModelsStep].filter((c) => !left.has(c.id));
 }
 
 /** Path of ffmpeg: a pinned build under tools/ffmpeg where there is one, otherwise whatever the system has. */

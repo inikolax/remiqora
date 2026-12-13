@@ -9,7 +9,7 @@ import ScoreIcon from './ScoreIcon.vue'
  * chords, rests and lengths in their colours). Typing here is read into the notes after a pause; the notes do not
  * write back under the caret.
  */
-/** `fill`: always open and as tall as its box (the workspace's bottom drawer, which has its own toggle). */
+/** `fill`: always open and as tall as its box (the side panel's ABC tab, which has its own toggle). */
 const props = withDefaults(defineProps<{ modelValue: string; defaultOpen?: boolean; fill?: boolean }>(), { defaultOpen: true, fill: false })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const ed = useScoreEditor()
@@ -24,8 +24,17 @@ function hlLine(line: string): string {
   if (/^%/.test(line)) return `<span class="tk-com">${esc(line)}</span>`
   if (/^V:/.test(line)) return `<span class="tk-v">${esc(line)}</span>`
   if (/^[A-Za-z]:/.test(line)) return `<span class="tk-hk">${esc(line.slice(0, 2))}</span><span class="tk-h">${esc(line.slice(2))}</span>`
-  return esc(line).replace(/("[^"]*")|(\|)|([zZx]\d*\/?\d*)|([\^_=]*[A-Ga-g][',]*)(\d*\/?\d*-?)/g, (_m, ch: string, bar: string, r: string, n: string, len: string) =>
-    ch ? `<span class="tk-ch">${ch}</span>` : bar ? '<span class="tk-bar">|</span>' : r ? `<span class="tk-r">${r}</span>` : `<span class="tk-n">${n}</span>${len ? `<span class="tk-len">${len}</span>` : ''}`)
+  // tokens are found in the RAW line and escaped one by one (on escaped text "&gt;" would match as the note g)
+  const re = /("[^"]*")|(\|)|([zZx]\d*\/?\d*)|([\^_=]*[A-Ga-g][',]*)(\d*\/?\d*-?)/g
+  let out = ''
+  let at = 0
+  for (const m of line.matchAll(re)) {
+    const [all, ch, bar, r, n, len] = m
+    out += esc(line.slice(at, m.index))
+    out += ch ? `<span class="tk-ch">${esc(ch)}</span>` : bar ? '<span class="tk-bar">|</span>' : r ? `<span class="tk-r">${esc(r)}</span>` : `<span class="tk-n">${esc(n)}</span>${len ? `<span class="tk-len">${esc(len)}</span>` : ''}`
+    at = m.index! + all.length
+  }
+  return out + esc(line.slice(at))
 }
 const html = computed(() => props.modelValue.split('\n').map(hlLine).join('\n') + '\n')
 
@@ -43,7 +52,8 @@ async function copy(): Promise<void> {
     setTimeout(() => (copied.value = false), 1500)
   } catch { /* no clipboard: the text can still be selected by hand */ }
 }
-function onFocus(): void { ed.ui.abcTyping = true }
+// a view-only score (a take's) is read, not typed into
+function onFocus(): void { if (!ed.readOnly) ed.ui.abcTyping = true }
 function onBlur(): void {
   ed.ui.abcTyping = false
 }
@@ -76,7 +86,7 @@ defineExpose({ focus: () => { open.value = true; requestAnimationFrame(() => are
         <pre ref="pre" class="se-abc-layer pointer-events-none" aria-hidden="true" v-html="html"></pre>
         <textarea
           ref="area" class="se-abc-layer se-abc-input" spellcheck="false" autocomplete="off" wrap="off"
-          :value="modelValue" :aria-label="t('score.abc.title')" :placeholder="t('score.abc.placeholder')"
+          :value="modelValue" :readonly="ed.readOnly" :aria-label="t('score.abc.title')" :placeholder="t('score.abc.placeholder')"
           @input="onInput" @scroll="syncScroll" @focus="onFocus" @blur="onBlur"
         ></textarea>
       </div>

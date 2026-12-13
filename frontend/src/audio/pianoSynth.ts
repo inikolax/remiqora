@@ -56,14 +56,15 @@ export interface PianoPlayback {
   stop(): void
 }
 
-/** Plays notes from `fromSec`; `onEnded` fires after the last one unless stopped. */
-export function playPianoNotes(notes: MidiNote[], fromSec = 0, onEnded?: () => void): PianoPlayback {
+/** Plays notes from `fromSec`; `onEnded` fires after the last one unless stopped.
+ *  `startAt`: the audio-clock time at which `fromSec` should sound (to chain a loop's laps with no gap). */
+export function playPianoNotes(notes: MidiNote[], fromSec = 0, onEnded?: () => void, startAt?: number): PianoPlayback {
   const ctx = getSharedAudioCtx()
   if (ctx.state === 'suspended') void ctx.resume()
   const out = ctx.createGain()
   out.gain.value = 0.8
   out.connect(ctx.destination)
-  const startedAt = ctx.currentTime + 0.05 - fromSec
+  const startedAt = (startAt != null ? Math.max(startAt, ctx.currentTime + 0.01) : ctx.currentTime + 0.05) - fromSec
   const nodes: AudioScheduledSourceNode[] = []
   let last = 0
   for (const n of notes) {

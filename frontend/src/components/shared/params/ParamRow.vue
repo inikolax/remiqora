@@ -113,6 +113,7 @@ const FIELD = 'w-full rounded-md border bg-panel-2 px-1.5 py-1 text-xs text-text
     ><span aria-hidden="true">↺</span></button>
     <!-- a value that works but costs something: what was measured, under the row -->
     <p v-if="row.warn && !row.disabled" class="col-span-4 mt-1 rounded-md border border-status-queued/40 bg-status-queued/10 px-2 py-1 text-xs leading-snug text-text">{{ row.warn }}</p>
+    <p v-if="row.hint && !row.disabled" class="col-span-4 mt-0.5 text-xs leading-snug text-text-dim">{{ row.hint }}</p>
   </div>
 </template>
 

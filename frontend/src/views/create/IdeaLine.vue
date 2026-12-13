@@ -1,20 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
-import { PromptCancelled, writePromptLive } from '../../api/assistant'
-import type { AssistantTask, WriteProgress } from '../../api/assistant'
+import { PromptCancelled } from '../../api/assistant'
+import type { WriteProgress } from '../../api/assistant'
 import { useEnginesStore } from '../../stores/engines'
-import { useOrchestratorStore } from '../../stores/orchestrator'
 import { useIdeaStore } from '../../stores/idea'
 import { useYue2Store } from '../../stores/yue2'
 import { useAceStepStore } from '../../stores/aceStep'
 import { useStableAudioStore } from '../../stores/stableAudio'
-import { VOCAL_LANGUAGES, englishLanguageName, guessVocalLanguage, vocalLanguageLabel, withLanguageTag } from '../../utils/vocalLanguages'
+import { useAceMusicStore } from '../../stores/aceMusic'
+import { VOCAL_LANGUAGES, guessVocalLanguage, vocalLanguageLabel } from '../../utils/vocalLanguages'
 import type { ModelId } from '../../types'
 import { ENGINE_SHORT } from '../../composables/useTakes'
 import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
 import CheckIcon from '../../components/shared/icons/CheckIcon.vue'
+import { assistantIsReady, writeIntoForm } from './assistantWrite'
+import type { SaWriteKind } from './assistantWrite'
 
 /**
  * One phrase above the form, in one capsule: the prompt assistant writes the lyrics and the style (a description,
@@ -26,12 +28,12 @@ import CheckIcon from '../../components/shared/icons/CheckIcon.vue'
 const props = defineProps<{ engine: ModelId }>()
 const { t } = useI18n()
 const engines = useEnginesStore()
-const orchestrator = useOrchestratorStore()
 const yue2 = useYue2Store()
 const ace = useAceStepStore()
 const sa = useStableAudioStore()
+const am = useAceMusicStore()
 // the same idea as on the home page: typed here, it is there too
-const { idea, kind, language: languagePick } = storeToRefs(useIdeaStore())
+const { idea, kind, language: languagePick, assistSnap } = storeToRefs(useIdeaStore())
 
 // --- the settings, folded in the capsule (shared with the home page through the idea store) ----------------------
 const SETTINGS_KEY = 'remiqora.ideaLine.settings'
@@ -39,7 +41,6 @@ const settingsOpen = ref((() => { try { return localStorage.getItem(SETTINGS_KEY
 watch(settingsOpen, (v) => { try { localStorage.setItem(SETTINGS_KEY, v ? 'open' : 'closed') } catch { /* private window */ } })
 /** What the assistant writes for Stable Audio. Auto lets its classifier read the idea, which takes a story-like
  *  phrase ("leaving town on a night train") for a sound: a picked kind skips the guess. */
-type SaWriteKind = 'auto' | 'music' | 'instrument' | 'one_shot' | 'sfx'
 const SA_KINDS: SaWriteKind[] = ['auto', 'music', 'instrument', 'one_shot', 'sfx']
 const SA_KIND_KEY = 'remiqora.ideaLine.saKind'
 const saKind = ref<SaWriteKind>((() => { try { const v = localStorage.getItem(SA_KIND_KEY); return SA_KINDS.includes(v as SaWriteKind) ? v as SaWriteKind : 'auto' } catch { return 'auto' } })())
@@ -47,7 +48,7 @@ watch(saKind, (v) => { try { localStorage.setItem(SA_KIND_KEY, v) } catch { /* p
 const detectedLanguage = computed(() => guessVocalLanguage(idea.value))
 /** ACE-Step only: YuE2 always sings. */
 const instrumental = computed({
-  get: () => props.engine === 'ace_step' && kind.value === 'instrumental',
+  get: () => (props.engine === 'ace_step' || props.engine === 'ace_music') && kind.value === 'instrumental',
   set: (v: boolean) => { kind.value = v ? 'instrumental' : 'song' },
 })
 
@@ -56,8 +57,6 @@ const stopping = ref(false)
 const progress = ref<WriteProgress | null>(null)
 const error = ref('')
 const done = ref(false)
-/** The undo snapshot this line's last write left in its engine's store (compared by identity, raw). */
-const ownSnap = shallowRef<unknown>(null)
 /** The engine being written for, fixed when Write is pressed: switching the engine meanwhile must not send a
  *  YuE2 song into ACE-Step's form (and wipe its style). */
 const writingFor = ref<ModelId | null>(null)
@@ -66,7 +65,7 @@ const doneFor = ref<ModelId | null>(null)
 let cancel: (() => void) | null = null
 
 /** A downloaded model is enough: the assistant starts on the first request. */
-const assistantReady = computed(() => !!engines.assistant?.ready && !!engines.assistant?.models.some((m) => m.installed))
+const assistantReady = computed(() => assistantIsReady(engines))
 /** Known not ready (the state has loaded and says so): the capsule says it up front, with the way to the model. */
 const assistantMissing = computed(() => engines.assistant != null && !assistantReady.value)
 onMounted(() => void engines.load())
@@ -75,14 +74,14 @@ const hasPhrase = computed(() => !!idea.value.trim())
 const canWrite = computed(() => hasPhrase.value && !assistantMissing.value)
 
 // --- the store of an engine -------------------------------------------------------------------------------------
-const storeOf = (id: ModelId) => (id === 'yue2' ? yue2 : id === 'ace_step' ? ace : sa)
+const storeOf = (id: ModelId) => (id === 'yue2' ? yue2 : id === 'ace_step' ? ace : id === 'ace_music' ? am : sa)
 const formHasText = computed(() => storeOf(props.engine).formHasText)
 /** Any undoable insert into the shown form (this line's, a preset, a help example, a reuse) can be put back here,
  *  until the next insert replaces the snapshot or the offer is dismissed. */
 const undoReady = computed(() => !writing.value && !!storeOf(props.engine).insertUndo)
-/** The shown form's snapshot is the one this line's own write made (a preset after it would replace the snapshot):
- *  then the footer says "Put into the form below" rather than "The form was changed". */
-const ownInsert = computed(() => ownSnap.value != null && toRaw(storeOf(props.engine).insertUndo) === ownSnap.value)
+/** The shown form's snapshot is the one the assistant's own write made, this line's or the ✦ in a field's (a preset
+ *  after it would replace the snapshot): then the footer says "Put into the form below" rather than "The form was changed". */
+const ownInsert = computed(() => assistSnap.value != null && toRaw(storeOf(props.engine).insertUndo) === assistSnap.value)
 function dismissUndo(): void {
   storeOf(props.engine).clearInsertUndo()
 }
@@ -94,6 +93,9 @@ function undo(): void {
   } else if (props.engine === 'ace_step') {
     if (ace.insertUndo) ace.requestInsertParams(ace.insertUndo, { flash: true })
     ace.clearInsertUndo()
+  } else if (props.engine === 'ace_music') {
+    if (am.insertUndo) am.requestInsert(am.insertUndo, { flash: true })
+    am.clearInsertUndo()
   } else {
     if (sa.insertUndo) sa.requestInsertParams(sa.insertUndo, { flash: true })
     sa.clearInsertUndo()
@@ -111,7 +113,7 @@ const chipEngine = computed<ModelId>(() => (writing.value && writingFor.value) |
 /** JSON keys in the order the assistant streams them. Stable Audio's preview is not JSON: no keys. */
 const chips = computed<Chip[]>(() => {
   if (chipEngine.value === 'yue2') return [{ id: 'style', keys: ['style'] }, { id: 'lyrics', keys: ['lyrics'] }]
-  if (chipEngine.value === 'ace_step') return [{ id: 'style', keys: ['caption'] }, { id: 'lyrics', keys: ['lyrics'] }, { id: 'tempo', keys: ['bpm', 'keyscale', 'duration'] }]
+  if (chipEngine.value === 'ace_step' || chipEngine.value === 'ace_music') return [{ id: 'style', keys: ['caption'] }, { id: 'lyrics', keys: ['lyrics'] }, { id: 'tempo', keys: ['bpm', 'keyscale', 'duration'] }]
   return [{ id: 'description', keys: [] }, { id: 'length', keys: [] }]
 })
 
@@ -186,36 +188,13 @@ async function write(): Promise<void> {
   error.value = ''
   // the language picked in the settings, else the one the phrase is written in
   const language = languagePick.value || guessVocalLanguage(text)
-  const noVocals = eng === 'ace_step' && kind.value === 'instrumental'
-  // set to the GPU, the assistant unloads a running engine to write
-  const onGpu = engines.assistant?.settings.device === 'cuda'
-  const task: AssistantTask = eng === 'yue2' ? 'yue2-song' : eng === 'ace_step' ? (noVocals ? 'ace-instrumental' : 'ace-song') : 'sa3'
-  const extra = eng === 'stable_audio' ? (saKind.value === 'auto' ? {} : { kind: saKind.value }) : { language }
-  const run = writePromptLive(task, text, extra, (p) => { progress.value = p }, { unloadsEngine: onGpu && !!orchestrator.activeModel })
+  const noVocals = (eng === 'ace_step' || eng === 'ace_music') && kind.value === 'instrumental'
+  const run = writeIntoForm(eng, text, { language, noVocals, saKind: saKind.value }, (p) => { progress.value = p })
   cancel = run.cancel
   try {
-    const f = (await run.result).fields
-    // switched away meanwhile: the request still goes to eng's store, its form (kept mounted) takes it in
-    if (eng === 'yue2') {
-      // the language opens the tags: the one the lyrics were written in, else the idea's
-      const lang = typeof f.language === 'string' && f.language ? f.language : englishLanguageName(language)
-      yue2.requestInsertParams({ lyrics: String(f.lyrics ?? ''), style: withLanguageTag(String(f.style ?? ''), lang) }, { undoable: true })
-    } else if (eng === 'ace_step') {
-      ace.requestInsertParams({
-        prompt: String(f.caption ?? ''), lyrics: noVocals ? '' : String(f.lyrics ?? ''), instrumental: noVocals, vocal_language: noVocals ? '' : language,
-        bpm: typeof f.bpm === 'number' ? f.bpm : null, key_scale: String(f.keyscale ?? ''),
-        ...(typeof f.duration === 'number' ? { duration: Math.max(10, Math.min(300, Math.round(f.duration))) } : {}),
-      }, { undoable: true })
-    } else {
-      // the kind picked in the settings, or the one Stable Audio's classifier read in the idea
-      const kind = f.category === 'sfx' || f.category === 'one_shot' ? 'sfx' : 'music'
-      sa.requestInsertParams({ kind, prompt: String(f.prompt ?? ''), ...(typeof f.duration === 'number' ? { duration: Math.max(1, Math.round(f.duration)) } : {}) }, { undoable: true })
-    }
-    ownSnap.value = toRaw(storeOf(eng).insertUndo) ?? null
+    await run.done
     doneFor.value = eng
     done.value = true
-    void engines.load()
-    if (onGpu) void orchestrator.refresh()
   } catch (e) {
     // stopped by hand: no error, the form stays as it was
     if (!(e instanceof PromptCancelled)) error.value = e instanceof Error ? e.message : String(e)
@@ -228,16 +207,17 @@ async function write(): Promise<void> {
   }
 }
 /** "Put into the form below", or, when the engine was switched meanwhile, which engine's form got it. */
-const writtenText = computed(() => (doneFor.value && doneFor.value !== props.engine
+const writtenText = computed(() => (doneFor.value && doneFor.value !== props.engine && !ownInsert.value
   ? t('create.idea.writtenOther', { name: ENGINE_SHORT[doneFor.value] })
   : t('create.idea.written')))
 
-const actionLabel = computed(() => t(props.engine === 'stable_audio' ? 'create.idea.describe' : 'create.idea.writeShort'))
-const actionTitle = computed(() => t(props.engine === 'stable_audio' ? 'create.idea.writeSa' : 'create.idea.write'))
+/** The button names what it writes: an ACE-Step instrumental gets the style, tempo and key but no lyrics; Stable
+ *  Audio a description. In a narrow column it is "Write", with the whole name as its title and accessible name. */
+const actionTitle = computed(() => t(props.engine === 'stable_audio' ? 'create.idea.writeSa' : instrumental.value ? 'create.idea.writeStyle' : 'create.idea.write'))
 </script>
 
 <template>
-  <div class="idea-capsule relative rounded-xl border border-border bg-panel transition-colors focus-within:border-accent1/70 focus-within:ring-2 focus-within:ring-accent1/30" :class="{ running: writing }">
+  <div class="idea-capsule @container relative rounded-xl border border-border bg-panel transition-colors focus-within:border-accent1/70 focus-within:ring-2 focus-within:ring-accent1/30" :class="{ running: writing }">
     <form class="flex items-end gap-2 py-1.5 pe-1.5 ps-3" @submit.prevent="write">
       <SparklesIcon class="mt-2.5 h-4 w-4 shrink-0 self-start text-accent1" />
       <textarea
@@ -261,7 +241,8 @@ const actionTitle = computed(() => t(props.engine === 'stable_audio' ? 'create.i
         :disabled="!canWrite" :title="actionTitle" :aria-label="actionTitle"
         :aria-describedby="assistantMissing ? 'idea-no-assistant' : undefined"
       >
-        {{ actionLabel }}
+        <span class="@max-[26rem]:hidden">{{ actionTitle }}</span>
+        <span class="hidden @max-[26rem]:inline">{{ t('create.idea.writeShort') }}</span>
       </button>
     </form>
 
@@ -273,7 +254,7 @@ const actionTitle = computed(() => t(props.engine === 'stable_audio' ? 'create.i
 
     <div v-if="showFooter" class="space-y-1 border-t border-border/70 px-3 py-2 text-xs">
       <!-- the chips belong to a phrase; an undo offered alone (a preset changed the form) shows without them -->
-      <div v-if="hasPhrase || writing || done || !!error" class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      <div v-if="(hasPhrase || writing || done || !!error)" class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
         <span
           v-for="(c, i) in chips" :key="c.id"
           class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors duration-300"
@@ -322,7 +303,7 @@ const actionTitle = computed(() => t(props.engine === 'stable_audio' ? 'create.i
             <option v-for="l in VOCAL_LANGUAGES" :key="l.code" :value="l.code">{{ l.label }}</option>
           </select>
         </label>
-        <label v-if="engine === 'ace_step'" class="inline-flex min-h-6 cursor-pointer items-center gap-2 text-text-dim">
+        <label v-if="engine === 'ace_step' || engine === 'ace_music'" class="inline-flex min-h-6 cursor-pointer items-center gap-2 text-text-dim">
           <input v-model="instrumental" type="checkbox" class="h-4 w-4 rounded border-border accent-accent1" :disabled="writing" />
           {{ t('aceGen.noVocal') }}
         </label>
@@ -332,7 +313,8 @@ const actionTitle = computed(() => t(props.engine === 'stable_audio' ? 'create.i
         <span role="status" aria-live="polite">
           <span v-if="writing" class="tabular-nums text-text-dim">{{ stageText }}</span>
           <span v-else-if="error" class="text-status-failed">{{ error }}</span>
-          <span v-else-if="done && (ownInsert || !undoReady)" class="text-text-dim">{{ writtenText }}</span>
+          <!-- also after the ✦ in ACE-Step's description field wrote it: the form then shows this line again -->
+          <span v-else-if="ownInsert || (done && !undoReady)" class="text-text-dim">{{ writtenText }}</span>
           <!-- a preset, a help example or a reuse changed the form: one neutral line fits them all -->
           <span v-else-if="undoReady" class="text-text-dim">{{ t('create.idea.formChanged') }}</span>
           <span v-else-if="showReplaceWarning" class="text-text-dim">{{ t('create.idea.replaces') }}</span>

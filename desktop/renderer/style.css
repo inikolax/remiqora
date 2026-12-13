@@ -94,6 +94,8 @@ details pre { margin: 6px 0 0; padding: 14px 16px; background: var(--panel); bor
 .note.bad { color: var(--err); }
 .warnline { grid-column: 2 / 4; margin: 4px 0 0; color: var(--warn); font-size: .8125rem; }
 .warnline.bad { color: var(--err); }
+/* a part's licence under its pick, with a link (ACE Music) */
+.licline { grid-column: 2 / 4; margin: 4px 0 0; color: var(--mute); font-size: .8125rem; }
 
 /* Stable Audio 3: the gated checkpoints need a Hugging Face account, by browser sign-in or a pasted token. */
 .hf { grid-column: 2 / 4; margin-top: 10px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 10px; font-size: .875rem; }

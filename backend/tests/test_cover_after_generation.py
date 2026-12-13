@@ -32,7 +32,7 @@ def env(fresh_db, monkeypatch):
             return sd.handler(req)
         return await engines.handler(req)
 
-    async def fake_switch_to(model_id: str) -> None:
+    async def fake_switch_to(model_id: str, overrides: dict | None = None) -> None:
         switched.append(model_id)
         for mid, rs in manager.state.models.items():
             if mid != model_id and rs.status == ModelStatus.RUNNING:

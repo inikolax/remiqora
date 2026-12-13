@@ -56,6 +56,21 @@ def tail_log(name: str, lines: int = LOG_TAIL_LINES) -> str:
     return "\n".join(content.splitlines()[-lines:])
 
 
+def startup_hint(log_tail: str) -> str:
+    """A plain-words line for a startup failure whose cause can be told from the log, or ""."""
+    low = log_tail.lower()
+    # Windows error 4551, ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: Smart App Control (or another application control
+    # policy) refused an unsigned file, e.g. the Python that uv installs or a DLL from a wheel (issue #83).
+    if "os error 4551" in low or "winerror 4551" in low or "application control policy" in low:
+        return (
+            "Windows blocked an unsigned file of this engine (error 4551). This is usually Smart App Control: "
+            "the engines' Python and some of their libraries are not signed, and it has no per-app exception. "
+            "The engine can only start with Smart App Control turned off "
+            "(Windows Security > App & browser control > Smart App Control settings)."
+        )
+    return ""
+
+
 def _windows_descendants(pid: int) -> list[int]:
     """PIDs of every live process below `pid`, from one ToolHelp32 snapshot of the parent links."""
     import ctypes
@@ -285,9 +300,12 @@ class ManagedProcess:
                     raise StartCancelled(f"start of '{self.spec.name}' was cancelled")
                 if not self.is_running:
                     code = self._proc.returncode if self._proc else None
+                    tail = tail_log(self.spec.name)
+                    hint = startup_hint(tail)
                     raise RuntimeError(
                         f"process '{self.spec.name}' exited during startup (code {code}).\n"
-                        f"{tail_log(self.spec.name)}"
+                        + (f"{hint}\n\n" if hint else "")
+                        + tail
                     )
                 if self.spec.health_url:
                     try:

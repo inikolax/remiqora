@@ -22,9 +22,11 @@ TITLE_MAX = 64
 
 # Which kinds of track are AI output. "upload" is the user's own file and "editor" is a mix made
 # in the app, so neither is labelled as AI-generated.
-AI_MODELS = {"ace_step", "yue2", "stable_audio"}
+AI_MODELS = {"ace_step", "yue2", "stable_audio", "ace_music"}
 
 YUE2_LICENSE_NOTE = "YuE2-3B weights are CC BY-NC 4.0: non-commercial use, credit the model when sharing."
+# The ACE Music v1 Flash Community License asks products built on it to name "ACE Music" with a link.
+ACE_MUSIC_LICENSE_NOTE = "Made with ACE Music (https://acemusic.ai), ACE Music v1 Flash Community License."
 STABLE_AUDIO_LICENSE_NOTE = "Stable Audio 3 weights are under the Stability AI Community License (free below $1M annual revenue)."
 
 
@@ -191,6 +193,8 @@ def build_tags(row: Mapping[str, Any], params: Mapping[str, Any], artist: str, a
             note += " " + YUE2_LICENSE_NOTE
         elif model == "stable_audio":
             note += " " + STABLE_AUDIO_LICENSE_NOTE
+        elif model == "ace_music":
+            note += " " + ACE_MUSIC_LICENSE_NOTE
         tags["comment"] = note
     elif model == "editor":
         tags["comment"] = "Mixed in the Remiqora editor."

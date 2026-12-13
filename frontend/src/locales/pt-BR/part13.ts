@@ -81,9 +81,7 @@ export default {
     "notes": {
       "cardTitle": "Notas",
       "draw": "Desenhar",
-      "drawNote": "«Desenhar» abre Notas à direita com um esqueleto a partir da letra: seções pelas marcas [Verse], [Chorus], um acorde provisório por compasso.",
       "emptyLead": "Sem notas, o YuE2 escreve a melodia sozinho. Com notas, ele canta a sua.",
-      "emptyTitle": "Ainda sem notas",
       "fromSong": "De uma música",
       "fromSongDots": "De uma música…",
       "hasScore": "o formulário tem uma partitura",
@@ -266,7 +264,7 @@ export default {
       "map": {
         "ace": "Músicas rápidas e instrumentais a partir de uma descrição, tags e letra; com uma faixa de referência também um cover, um trecho refeito, uma parte adicionada ou extraída, uma continuação.",
         "sa3": "Instrumentais e efeitos sonoros a partir de uma descrição, rapidamente. No arranjador de IA do editor, ele refaz, continua e faz covers ouvindo o áudio ao redor do trecho.",
-        "yue": "Escreve uma música inteira com vocais e pode construí-la em torno de uma melodia dada (a aba Melodia e o espaço Notas, com o SheetSage2). Também transforma uma faixa em MIDI."
+        "yue": "Escreve uma música inteira com vocais e pode construí-la em torno de uma melodia dada (a opção Melodia do formulário e o espaço Notas, com o SheetSage2). Também transforma uma faixa em MIDI."
       },
       "steps": [
         {
@@ -275,7 +273,7 @@ export default {
         },
         {
           "title": "Descreva a música",
-          "text": "Na aba Música, digite a letra e o estilo, ou escreva a ideia em uma frase na linha acima do formulário e o assistente preenche os campos. Escolha a duração e quantos takes."
+          "text": "No formulário, digite a letra e o estilo, ou escreva a ideia em uma frase na linha acima do formulário e o assistente preenche os campos. Escolha a duração e quantos takes."
         },
         {
           "title": "Escolha o melhor take",
@@ -319,7 +317,7 @@ export default {
       },
       "notes": {
         "more": "Mais sobre as notas",
-        "text": "Notas é o espaço de trabalho do YuE2: o botão Notas sob o YuE2 na barra lateral de Criar. Ele mostra e edita a melodia da música como partitura; a partitura pode vir de uma faixa pronta (De uma música…, SheetSage2) ou de um arquivo MIDI e vai para o formulário do YuE2, na aba Melodia.",
+        "text": "Notas é o espaço de trabalho do YuE2: o botão Notas sob o YuE2 na barra lateral de Criar. Ele mostra e edita a melodia da música como partitura; a partitura pode vir de uma faixa pronta (De uma música…, SheetSage2) ou de um arquivo MIDI e vai direto para o formulário do YuE2.",
         "title": "Notas"
       },
       "trash": {
@@ -391,7 +389,7 @@ export default {
       "draw": "Abrir «Desenhar do zero»",
       "musicianOff": "Ocultar os algarismos romanos",
       "musicianOn": "Mostrar os algarismos romanos",
-      "simple": "Abrir a visualização simples",
+      "simple": "Abrir a visualização «Por palavras»",
       "snapIsOn": "«No tom» está ligado",
       "snapOn": "Ligar «No tom»"
     },
@@ -461,7 +459,7 @@ export default {
           {
             "check": "Menos notas do que sílabas na letra",
             "means": "Bem menos notas do que sílabas: o YuE2 inventa o resto e pode se afastar das suas notas.",
-            "fix": "Preencha com notas (na visualização simples, o botão «adicionar») ou use «De uma música…»."
+            "fix": "Preencha com notas (na visualização «Por palavras», o botão «adicionar») ou use «De uma música…»."
           },
           {
             "check": "Notas acima ou abaixo da voz",
@@ -593,16 +591,16 @@ export default {
               "Mostre o refrão: clique na parte Refrão → «Mostrar a seção inteira».",
               "Com Selecionar, desenhe um quadro em volta das notas do refrão na linha Vocal.",
               "Aperte ↑: cada toque sobe um semitom. 3–5 semitons já se ouvem bem; Shift + ↑ salta uma oitava.",
-              "Ou na visualização simples: os botões «Subir um grau da escala» em cada linha do refrão.",
+              "Ou na visualização «Por palavras»: os botões «Subir um grau da escala» em cada linha do refrão.",
               "Olhe a verificação: as notas não devem sair da extensão da voz."
             ]
           },
           {
             "title": "A música não segue as notas",
             "steps": [
-              "Confira o plano na aba Melodia: deve ser «Seguir uma melodia» ou «Melodia e acordes», não «Sem plano».",
+              "Confira a opção Melodia do formulário: deve ser «Minha», não «O YuE2 escreve».",
               "Abra a verificação. As causas comuns são «Menos notas do que sílabas» e «As seções não correspondem à letra».",
-              "Uma nota por sílaba: na visualização simples, o contador de cada linha deve bater.",
+              "Uma nota por sílaba: na visualização «Por palavras», o contador de cada linha deve bater.",
               "Uma voz masculina canta uma oitava abaixo das notas escritas — compare o desenho da melodia, não a altura.",
               "Faça 2–3 takes: o modelo ainda improvisa um pouco, e um take costuma ficar mais próximo."
             ]
@@ -620,7 +618,7 @@ export default {
           {
             "title": "As palavras não cabem",
             "steps": [
-              "Abra «Simples»: uma linha apertada mostra «faltam notas».",
+              "Abra «Por palavras»: uma linha apertada mostra «faltam notas».",
               "Aperte «adicionar» — as notas mais longas são divididas.",
               "Ou divida você mesmo as notas longas com a ferramenta Dividir (C).",
               "Se a linha continuar apertada, dê mais espaço a ela: arraste a borda da parte ou use «Adicionar uma seção depois». Ou encurte a linha da letra."
@@ -633,7 +631,7 @@ export default {
               "Tem um MIDI — «Importar MIDI»: escolha a parte vocal como Vocal, ligue «Ajustar a oitava à voz» e informe o andamento real da música.",
               "Já é um take do YuE2 — «Abrir notas» no take e depois «Para o formulário».",
               "Depois da importação: «Marcar as partes pela letra» e depois a verificação.",
-              "Suas palavras provavelmente cairão de outro jeito que no original — ajuste-as na visualização simples."
+              "Suas palavras provavelmente cairão de outro jeito que no original — ajuste-as na visualização «Por palavras»."
             ]
           }
         ],
@@ -758,21 +756,21 @@ export default {
         "views": [
           "<b>Piano roll</b> — a visualização principal, onde você desenha e edita.",
           "<b>Partitura</b> — as mesmas notas como em um livro de música, para quem lê partitura: para ver e ouvir.",
-          "<b>Simples</b> — a melodia como pontos sobre a letra; veja «Visualização simples»."
+          "<b>Por palavras</b> — a melodia como pontos sobre a letra; veja «Por palavras»."
         ],
         "viewsTitle": "Três visualizações"
       },
       "simple": {
         "p": [
-          "«Simples» é a visualização para quem acha o piano roll difícil. Cada linha da letra é um cartão: pontos ficam sobre as sílabas, e a linha entre eles mostra para onde vai a melodia — para cima ou para baixo.",
+          "«Por palavras» é a visualização para quem acha o piano roll difícil. Cada linha da letra é um cartão: pontos ficam sobre as sílabas, e a linha entre eles mostra para onde vai a melodia — para cima ou para baixo.",
           "<b>Arraste um ponto para cima ou para baixo</b> (ou escolha-o e aperte ↑ ↓) para subir ou descer a nota. Com «No tom», o ponto só passa pelas notas do tom, nunca fora. Clicar em uma sílaba toca a nota dela.",
           "O <b>contador</b> «5 síl. · 5 notas» mostra se há notas suficientes para as palavras. O melhor é uma nota por sílaba.",
           "<b>«+1 cantada como melisma»</b> — mais notas do que sílabas: as extras são cantadas esticadas em uma só sílaba («é-é-éh»). Tudo bem, e muitas vezes fica lindo.",
           "<b>«Faltam notas — adicionar»</b> — mais sílabas do que notas. O botão «adicionar» divide as notas mais longas da linha para que cada sílaba tenha a sua.",
           "O ritmo, isto é, a duração das notas, não é alterado aqui — use o piano roll para isso. Os botões de uma linha a tocam e movem a linha inteira para cima ou para baixo."
         ],
-        "title": "Visualização simples: a melodia sobre as palavras",
-        "toc": "Visualização simples"
+        "title": "Por palavras: a melodia sobre as palavras",
+        "toc": "Por palavras"
       },
       "start": {
         "also": [
@@ -782,7 +780,7 @@ export default {
         ],
         "alsoTitle": "Mais maneiras",
         "intro": "Ainda sem notas? As três maneiras estão na tela vazia de Notas.",
-        "sparse": "O YuE2 canta uma nota por sílaba. Se uma transcrição MIDI tem bem menos notas do que a letra tem sílabas (as transcrições automáticas costumam ter), o modelo precisa inventar o resto, e a música deixa de seguir as notas. A verificação avisa sobre isso. Preencha a melodia no piano roll ou na visualização simples — ou pegue as notas «De uma música…».",
+        "sparse": "O YuE2 canta uma nota por sílaba. Se uma transcrição MIDI tem bem menos notas do que a letra tem sílabas (as transcrições automáticas costumam ter), o modelo precisa inventar o resto, e a música deixa de seguir as notas. A verificação avisa sobre isso. Preencha a melodia no piano roll ou na visualização «Por palavras» — ou pegue as notas «De uma música…».",
         "sparseTitle": "Por que um MIDI «esparso» dá resultados fracos",
         "title": "Três inícios rápidos",
         "toc": "Três inícios rápidos",
@@ -830,7 +828,7 @@ export default {
             "when": "Quando você escolheu acordes e quer exatamente essa harmonia."
           }
         ],
-        "plansIntro": "O plano é escolhido no formulário, na aba Melodia. Ele diz ao YuE2 o que fazer com as suas notas.",
+        "plansIntro": "O plano é escolhido no formulário, em Ajustes; com as suas próprias notas ele fica sempre ligado. Ele diz ao YuE2 o que fazer com as suas notas.",
         "plansTitle": "Os três planos de melodia",
         "title": "O que são as notas e por que o YuE2 precisa delas",
         "toc": "Por que notas"

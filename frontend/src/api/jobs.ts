@@ -52,6 +52,8 @@ export interface ServerJob {
   save: JobSave
   /** The library tracks the job has saved so far. */
   tracks: SavedTrack[]
+  /** ACE Music: the engine's id of the song being made now (live listening reads it); null otherwise. */
+  engine_task_id?: string | null
 }
 
 const BASE = '/api/jobs'
@@ -77,6 +79,11 @@ export function getJob(id: number): Promise<ServerJob> {
 
 export function cancelJob(id: number): Promise<ServerJob> {
   return apiFetch<ServerJob>(`${BASE}/${id}/cancel`, { method: 'POST' })
+}
+
+/** ACE Music only: holds the song being made (the job stays running, stage "paused") or lets it go on. */
+export function pauseJob(id: number, resume = false): Promise<ServerJob | undefined> {
+  return apiFetch<ServerJob | undefined>(`${BASE}/${id}/${resume ? 'resume' : 'pause'}`, { method: 'POST' })
 }
 
 /** Takes the job off the list; its saved tracks stay in the library. */

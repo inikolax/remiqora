@@ -46,7 +46,7 @@ import type { CompareTake } from '../../composables/useTakeCompare'
 const { t, locale } = useI18n()
 const router = useRouter()
 const player = usePlayerStore()
-const { takes, reuse, loadAll } = useTakes()
+const { takes, reuse, loadAll, canContinue, continueSong } = useTakes()
 const marks = useMarksStore()
 const covers = useCoversStore()
 // With covers on, the queue is followed while the library is open: a cover made in another tab still lands here.
@@ -81,7 +81,7 @@ onMounted(() => {
 
 const ORIGINS: TrackOrigin[] = [...ENGINES, 'editor', 'upload']
 const originLabel = (o: TrackOrigin): string => (isEngine(o) ? ENGINE_SHORT[o] : t(`libraryPage.origins.${o}`))
-const ORIGIN_DOT: Record<TrackOrigin, string> = { yue2: 'bg-accent1', ace_step: 'bg-accent2', stable_audio: 'bg-status-running', editor: 'bg-status-done', upload: 'bg-status-queued' }
+const ORIGIN_DOT: Record<TrackOrigin, string> = { yue2: 'bg-accent1', ace_step: 'bg-accent2', stable_audio: 'bg-status-running', ace_music: 'bg-status-queued', editor: 'bg-status-done', upload: 'bg-status-queued' }
 
 // ---- filters: one at a time, the count beside each ----
 type FilterId = 'all' | 'favorites' | 'today' | 'stems' | 'midi' | 'score' | 'trash' | `from:${TrackOrigin}` | `col:${number}` | `tag:${string}`
@@ -336,6 +336,14 @@ function onReuse(track: LibTrack): void {
   const take = takeOf(track)
   if (!take) return
   reuse(take)
+  void router.push({ name: 'create', query: { engine: take.engine } })
+}
+/** "Continue the song": a repeat that also puts the YuE2 form into making continuations of this take. */
+const canContinueTrack = (track: LibTrack): boolean => { const take = takeOf(track); return !!take && canContinue(take) }
+function onContinue(track: LibTrack): void {
+  const take = takeOf(track)
+  if (!take || !canContinue(take)) return
+  continueSong(take)
   void router.push({ name: 'create', query: { engine: take.engine } })
 }
 async function onRename(track: LibTrack, title: string): Promise<void> {
@@ -707,8 +715,8 @@ async function onEmptyTrash(): Promise<void> {
             </div>
             <LibraryDetails
               v-if="!wide && selected && selected.id === song.lead.id && !(song.takes.length > 1 && unfolded.has(song.key))" class="my-1.5"
-              :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)"
-              @play="play(selected)" @reuse="onReuse(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"
+              :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)" :can-continue="canContinueTrack(selected)"
+              @play="play(selected)" @reuse="onReuse(selected)" @continue="onContinue(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"
             />
 
             <template v-if="song.takes.length > 1 && unfolded.has(song.key)">
@@ -751,8 +759,8 @@ async function onEmptyTrash(): Promise<void> {
                 </div>
                 <LibraryDetails
                   v-if="!wide && selected && selected.id === take.id" class="my-1.5 ms-8"
-                  :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)"
-                  @play="play(selected)" @reuse="onReuse(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"
+                  :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)" :can-continue="canContinueTrack(selected)"
+                  @play="play(selected)" @reuse="onReuse(selected)" @continue="onContinue(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"
                 />
               </template>
             </template>
@@ -780,8 +788,8 @@ async function onEmptyTrash(): Promise<void> {
       </div>
       <div class="max-h-[calc(100svh-var(--header-h,4rem)-7rem)] overflow-y-auto">
       <LibraryDetails
-        v-if="selected" :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)"
-        @play="play(selected)" @reuse="onReuse(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"
+        v-if="selected" :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)" :can-continue="canContinueTrack(selected)"
+        @play="play(selected)" @reuse="onReuse(selected)" @continue="onContinue(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"
         @restore="fromTrash([selected.id], 'restore')" @purge="fromTrash([selected.id], 'purge')"
       />
       <p v-else class="rounded-xl border border-dashed border-border p-6 text-center text-sm text-text-dim">{{ t('libraryPage.pick') }}</p>

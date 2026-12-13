@@ -10,29 +10,29 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
-    "@fontsource/caveat": "^5.3.0",
-    "@fontsource/cormorant-garamond": "^5.3.0",
-    "@fontsource/manrope": "^5.3.0",
-    "@fontsource/oswald": "^5.3.0",
-    "@fontsource/playfair-display": "^5.3.0",
-    "@fontsource/press-start-2p": "^5.3.0",
-    "@fontsource/rubik-mono-one": "^5.3.0",
-    "@fontsource/unbounded": "^5.3.0",
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/manrope": "^5.3.2",
+    "@fontsource/oswald": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@fontsource/press-start-2p": "^5.3.1",
+    "@fontsource/rubik-mono-one": "^5.3.1",
+    "@fontsource/unbounded": "^5.3.1",
     "@soundtouchjs/core": "^2.1.1",
     "@tailwindcss/vite": "^4.3.5",
     "abcjs": "6.7.3",
     "pinia": "^4.1.0",
     "tailwindcss": "^4.3.3",
-    "vue": "^3.5.45",
-    "vue-i18n": "^11.4.23",
-    "vue-router": "^5.5.1"
+    "vue": "^3.5.47",
+    "vue-i18n": "^11.4.27",
+    "vue-router": "^5.6.1"
   },
   "devDependencies": {
-    "@types/node": "^25.9.9",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@types/node": "^25.9.12",
+    "@vitejs/plugin-vue": "^6.1.1",
     "@vue/tsconfig": "^0.9.1",
     "typescript": "~6.0.2",
-    "vite": "^8.3.8",
-    "vue-tsc": "^3.3.14"
+    "vite": "^8.4.2",
+    "vue-tsc": "^3.4.1"
   }
 }

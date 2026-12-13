@@ -2,14 +2,18 @@
  * The note editor's data model: one YuE2 score (two monophonic voices, sections, a chord per bar) in plain,
  * immutable objects. Every edit returns a new Score, so undo is a list of Scores.
  *
- * Time is counted in ticks of a 1/32 note (8 ticks a quarter) from the start of the first bar. That is the finest
- * step YuE2 writes (L:1/32); its scores have no triplets.
+ * Time is counted in ticks from the start of the first bar, 24 a quarter: a 1/32 note (the finest straight step the
+ * ABC writes, L:1/32) is 3 ticks and a triplet eighth or sixteenth (8 and 4 ticks) is a whole number too. Bars can
+ * change meter inside the song (ACE Music writes 9/8, 7/8, 3/4 bars into a 4/4 song): `barStart` and `barAt` turn
+ * bars into ticks and back.
  */
 
 /** Ticks in a quarter note. */
-export const TPQ = 8
-/** Ticks in a whole note (1 tick = a 1/32 note). */
+export const TPQ = 24
+/** Ticks in a whole note. */
 export const TICKS_PER_WHOLE = TPQ * 4
+/** Ticks in a 1/32 note: the finest straight step (L:1/32). */
+export const T32 = TICKS_PER_WHOLE / 32
 
 export type SectionType = 'intro' | 'verse' | 'pre-chorus' | 'chorus' | 'bridge' | 'interlude' | 'outro'
 export const SECTION_TYPES: readonly SectionType[] = ['intro', 'verse', 'pre-chorus', 'chorus', 'bridge', 'interlude', 'outro']
@@ -45,11 +49,20 @@ export interface Section {
 export interface ChordSlot {
   /** 0-based bar. */
   bar: number
-  /** Where in the bar, in beats of the meter (0 = bar start, 2 = the middle of a 4/4 bar). Fractions happen
+  /** Where in the bar, in beats of that bar's meter (0 = bar start, 2 = the middle of a 4/4 bar). Fractions happen
    *  (YuE2 sometimes puts a chord on the last beat of an intro's first bar). */
   beat: number
   /** As written: "Dm", "C/E", "F#m7b5". */
   name: string
+}
+
+export type Meter = [number, number]
+
+/** The meter from a bar on (until the next change). */
+export interface MeterChange {
+  /** 0-based bar, at least 1 (bar 0 has the score's own `meter`). */
+  bar: number
+  meter: Meter
 }
 
 export interface Score {
@@ -57,7 +70,10 @@ export interface Score {
   key: string
   /** Quarter notes per minute. */
   tempo: number
-  meter: [number, number]
+  /** The meter of the first bar (of the whole song when `meters` is empty). */
+  meter: Meter
+  /** Meter changes inside the song: sorted by bar, each bar >= 1 and each meter other than the one before it. */
+  meters?: MeterChange[]
   /** L: of the written ABC: 1/16 or 1/32. */
   unit: 16 | 32
   /** Length of the score in bars. */
@@ -72,19 +88,99 @@ export interface Score {
   title?: string
 }
 
+/** What bar arithmetic needs of a score: its first meter and the changes. */
+export type MeterMap = Pick<Score, 'meter' | 'meters'>
+
 /** Ticks in one bar of the meter. */
-export function ticksPerBar(meter: [number, number]): number {
+export function ticksPerBar(meter: Meter): number {
   return Math.max(1, Math.round((meter[0] * TICKS_PER_WHOLE) / meter[1]))
 }
 
 /** Ticks in one beat of the meter (a quarter in 4/4, an eighth in 6/8). */
-export function ticksPerBeat(meter: [number, number]): number {
+export function ticksPerBeat(meter: Meter): number {
   return TICKS_PER_WHOLE / meter[1]
 }
 
+export const sameMeter = (a: Meter, b: Meter): boolean => a[0] === b[0] && a[1] === b[1]
+
+/** The meter of a bar (bars past the end keep the last meter). */
+export function meterAt(score: MeterMap, bar: number): Meter {
+  let m = score.meter
+  for (const c of score.meters ?? []) {
+    if (c.bar > bar) break
+    m = c.meter
+  }
+  return m
+}
+
+/** Ticks in a bar. */
+export function barLength(score: MeterMap, bar: number): number {
+  return ticksPerBar(meterAt(score, bar))
+}
+
+/** The tick a bar starts at (bars past the end go on in the last meter). */
+export function barStart(score: MeterMap, bar: number): number {
+  const ch = score.meters ?? []
+  if (!ch.length || bar <= 0) return bar * ticksPerBar(score.meter)
+  let t = 0
+  let from = 0
+  let tpb = ticksPerBar(score.meter)
+  for (const c of ch) {
+    if (c.bar >= bar) break
+    t += (c.bar - from) * tpb
+    from = c.bar
+    tpb = ticksPerBar(c.meter)
+  }
+  return t + (bar - from) * tpb
+}
+
+/** The bar a tick is in (ticks past the end go on in the last meter; negative ticks give bar 0). */
+export function barAt(score: MeterMap, tick: number): number {
+  const ch = score.meters ?? []
+  if (!ch.length) return Math.max(0, Math.floor(tick / ticksPerBar(score.meter)))
+  let t = 0
+  let from = 0
+  let tpb = ticksPerBar(score.meter)
+  for (const c of ch) {
+    const end = t + (c.bar - from) * tpb
+    if (tick < end) break
+    t = end
+    from = c.bar
+    tpb = ticksPerBar(c.meter)
+  }
+  return Math.max(0, from + Math.floor((tick - t) / tpb))
+}
+
+/** The meter of every bar of the score, one entry a bar. */
+export function barMeters(score: MeterMap & { bars: number }): Meter[] {
+  const out: Meter[] = []
+  let m = score.meter
+  let i = 0
+  const ch = score.meters ?? []
+  for (let b = 0; b < score.bars; b++) {
+    while (i < ch.length && ch[i].bar <= b) m = ch[i++].meter
+    out.push(m)
+  }
+  return out
+}
+
+/** `meter` and `meters` from one meter a bar (the inverse of `barMeters`); an empty list keeps `first`. */
+export function metersFromBars(perBar: Meter[], first: Meter): MeterMap {
+  if (!perBar.length) return { meter: first, meters: [] }
+  const meters: MeterChange[] = []
+  for (let b = 1; b < perBar.length; b++) if (!sameMeter(perBar[b], perBar[b - 1])) meters.push({ bar: b, meter: perBar[b] })
+  return { meter: perBar[0], meters }
+}
+
+/** The bar and the beat (in that bar's meter) of a tick. */
+export function slotAt(score: MeterMap, tick: number): { bar: number; beat: number } {
+  const bar = barAt(score, tick)
+  return { bar, beat: (tick - barStart(score, bar)) / ticksPerBeat(meterAt(score, bar)) }
+}
+
 /** Total length of the score in ticks. */
-export function scoreTicks(score: Score): number {
-  return score.bars * ticksPerBar(score.meter)
+export function scoreTicks(score: MeterMap & { bars: number }): number {
+  return barStart(score, score.bars)
 }
 
 /** Seconds per tick at the score's tempo. */
@@ -93,8 +189,8 @@ export function secPerTick(score: Pick<Score, 'tempo'>): number {
 }
 
 /** The chord's position in ticks from the start of the score. */
-export function chordTick(chord: ChordSlot, meter: [number, number]): number {
-  return chord.bar * ticksPerBar(meter) + Math.round(chord.beat * ticksPerBeat(meter))
+export function chordTick(chord: ChordSlot, score: MeterMap): number {
+  return barStart(score, chord.bar) + Math.round(chord.beat * ticksPerBeat(meterAt(score, chord.bar)))
 }
 
 let seq = 0
@@ -109,6 +205,7 @@ export function emptyScore(opts: Partial<Pick<Score, 'key' | 'tempo' | 'meter' |
     key: opts.key ?? 'C',
     tempo: opts.tempo ?? 100,
     meter: opts.meter ?? [4, 4],
+    meters: [],
     unit: opts.unit ?? 16,
     bars: opts.bars ?? 0,
     sections: [],
@@ -144,7 +241,7 @@ export function sectionTypeFromTag(tag: string): SectionType | null {
   if (!t) return null
   if (/^(pre[\s-]?chorus|prechorus|build[\s-]?up|пред[\s-]?припев|перед\s*припевом)/.test(t)) return 'pre-chorus'
   if (/^(post[\s-]?chorus)/.test(t)) return 'chorus'
-  if (/(^|\s)(chorus|hook|refrain|припев|рефрен|хук)\b/.test(t) || /припев|рефрен/.test(t)) return 'chorus'
+  if (/(^|\s)(chorus|hook|refrain|припев|рефрен|хук)(?![\p{L}\p{N}_])/u.test(t) || /припев|рефрен/.test(t)) return 'chorus'
   if (/^(verse|куплет|стих)/.test(t)) return 'verse'
   if (/^(intro|вступление|интро|начало)/.test(t)) return 'intro'
   if (/^(bridge|бридж|мост|переход)/.test(t)) return 'bridge'

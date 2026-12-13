@@ -27,20 +27,23 @@ import { useYue2Store } from '../../stores/yue2'
 import { useIdeaStore } from '../../stores/idea'
 import type { IdeaDraft as Draft, IdeaEngine as Engine, IdeaWriter as Writer } from '../../stores/idea'
 import { useStableAudioStore } from '../../stores/stableAudio'
+import { useAceMusicStore } from '../../stores/aceMusic'
 import { englishLanguageName, guessVocalLanguage, withLanguageTag } from '../../utils/vocalLanguages'
 import MicIcon from '../../components/shared/icons/MicIcon.vue'
 import PulseIcon from '../../components/shared/icons/PulseIcon.vue'
 import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
+import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
 import { withLength } from '../../utils/sa3Length'
 
 /** The home page's kinds: the idea store's two, and a sound, which goes straight into Stable Audio's form. */
 export type HomeKind = 'song' | 'instrumental' | 'sound'
 
 /** In the app's one engine order (the Create rail's, the help's): YuE2, ACE-Step, Stable Audio. */
-export const IDEA_ENGINES: { id: Engine; model: 'ace_step' | 'yue2' | 'stable_audio'; route: string; icon: Component }[] = [
+export const IDEA_ENGINES: { id: Engine; model: 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music'; route: string; icon: Component }[] = [
   { id: 'yue2', model: 'yue2', route: 'yue2', icon: MicIcon },
   { id: 'ace', model: 'ace_step', route: 'ace-step', icon: WaveIcon },
   { id: 'sa3', model: 'stable_audio', route: 'stable-audio', icon: PulseIcon },
+  { id: 'am', model: 'ace_music', route: 'ace-music', icon: SparklesIcon },
 ]
 /** Stable Audio's checkpoints for an idea, the better first for each kind: medium makes music and sounds,
  *  small-music only music, small-sfx only sounds (the base ones want CFG and 50 steps, so they stay on its form). */
@@ -59,6 +62,7 @@ export function useIdeaComposer() {
   const ace = useAceStepStore()
   const yue2 = useYue2Store()
   const sa3 = useStableAudioStore()
+  const am = useAceMusicStore()
   const engines = useEnginesStore()
   const features = useFeaturesStore()
 
@@ -82,6 +86,7 @@ export function useIdeaComposer() {
   /** Installed, and able to make this kind: YuE2 sings, it makes no instrumentals. */
   function engineAvailable(id: Engine): boolean {
     if (id === 'yue2') return features.has('yue2') && !instrumental.value
+    if (id === 'am') return features.has('aceMusic')
     if (id === 'sa3') return features.has('stableAudio') && instrumental.value && sa3Installed.value.length > 0
     return true
   }
@@ -174,6 +179,15 @@ export function useIdeaComposer() {
           bpm: typeof f.bpm === 'number' ? f.bpm : null,
           duration: length, writtenBy: 'assistant', seconds: seconds(),
         }
+      } else if (engine.value === 'am') {
+        // ACE Music's own task: a style paragraph and lyrics with arrangement notes in the tags, to its prompting rules.
+        // Tempo, key and length are left to its plan (the style names the tempo; the length follows the lyrics): 0 = auto
+        const f = await byAssistant(instrumental.value ? 'ace-music-instrumental' : 'ace-music-song', { language: effectiveLanguage.value })
+        draft.value = {
+          ...base, engine: 'am', caption: String(f.caption ?? ''), lyrics: instrumental.value ? '' : String(f.lyrics ?? ''),
+          bpm: null, duration: 0,
+          writtenBy: 'assistant', seconds: seconds(),
+        }
       } else if (engine.value === 'yue2') {
         const f = await byAssistant('yue2-song', { language: effectiveLanguage.value })
         // the language opens the tags: the one the assistant wrote the lyrics in, else the one asked for
@@ -222,6 +236,10 @@ export function useIdeaComposer() {
       writing.value = false
     }
   }
+
+  /** ACE Music's length: empty or 0 leaves it to the plan (it follows the lyrics, 30 s at least), else 10–600 s. */
+  const amDuration = (d: number | string | null | undefined): number | null =>
+    typeof d === 'number' && d > 0 ? Math.max(10, Math.min(600, Math.round(d))) : null
 
   const durationLabel = computed(() => {
     const d = draft.value?.duration ?? 0
@@ -287,6 +305,11 @@ export function useIdeaComposer() {
           negativePrompt: '', duration: Math.max(d.sa3Kind === 'sfx' ? 0.5 : 5, Math.min(sa3Max.value, d.duration)),
           steps: 8, cfgScale: 1, seed: -1, count: variants.value, title: defaultTitle({ lyrics: d.lyrics, idea: idea.value, style: d.caption }),
         })
+      } else if (d.engine === 'am') {
+        await am.generate({
+          caption: d.caption.trim(), lyrics: instrumental.value ? '' : d.lyrics.trim(), duration: amDuration(d.duration),
+          seed: null, count: variants.value, bpm: d.bpm ? Math.round(d.bpm) : null, melody: 'plan',
+        })
       } else if (d.engine === 'yue2') {
         await yue2.generateBatch({
           lyrics: d.lyrics.trim(),
@@ -317,8 +340,19 @@ export function useIdeaComposer() {
     const d = draft.value
     if (!d) return
     if (d.engine === 'yue2') {
-      yue2.requestInsertParams({ lyrics: d.lyrics, style: d.caption, precision: precision.value })
+      // a new song: notes left in the form from the one before are set aside, not sung to these words
+      yue2.requestInsertParams({ lyrics: d.lyrics, style: d.caption, precision: precision.value }, { newSong: true })
       await router.push({ name: 'yue2' })
+      return
+    }
+    if (d.engine === 'am') {
+      // a new song: notes left in the form from the one before are set aside (ACE Music makes up the melody), not sung
+      // to these words
+      am.requestInsert({
+        caption: d.caption, lyrics: instrumental.value ? '' : d.lyrics, duration: amDuration(d.duration),
+        bpm: d.bpm ? Math.round(d.bpm) : null,
+      }, { undoable: true, newSong: true })
+      await router.push({ name: 'ace-music' })
       return
     }
     if (d.engine === 'sa3') {

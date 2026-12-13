@@ -2,7 +2,7 @@
 // engine's prompt. It runs next to the GPU engines and starts on the first request.
 import { apiFetch, apiJson } from './http'
 
-export type AssistantTask = 'sa3' | 'yue2-song' | 'ace-song' | 'ace-instrumental' | 'ace-part' | 'translate' | 'title' | 'cover'
+export type AssistantTask = 'sa3' | 'yue2-song' | 'ace-song' | 'ace-instrumental' | 'ace-music-song' | 'ace-music-instrumental' | 'ace-part' | 'translate' | 'title' | 'cover'
 
 export interface AssistantSettings {
   model: string

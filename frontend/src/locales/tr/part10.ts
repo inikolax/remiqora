@@ -426,7 +426,7 @@ export default {
         {
           "label": "Bir parçadan çalışma",
           "ace": "Cover, bir bölümü yeniden boyama, partisyon ekleme, partisyon çıkarma, devam ettirme",
-          "yue": "Başka bir parçanın melodisine şarkı: Melodi sekmesi, SheetSage2 ya da bir MIDI dosyasıyla",
+          "yue": "Başka bir parçanın melodisine şarkı: Melodi, sonra formda Benimki, SheetSage2 ya da bir MIDI dosyasıyla",
           "sa3": "Bir aralığı yeniden boyama, devam ettirme, başka stilde cover (ses-ses); miksin üstüne partisyon yok"
         },
         {
@@ -467,7 +467,7 @@ export default {
         "text": "Şarkı sekmesinde müziği sade sözlerle tarif edin (Bir açıklamadan) ya da stil etiketlerini ve [Verse] / [Chorus] işaretli söz metnini verin (Kendi söz metnim ve stilim), ya da Vokal yok’u işaretleyin. Bir parçadan sekmesinde bir referans parça cover yapar, bir bölümü yeniden boyar, bir partisyonu çıkarır ya da ekler ya da bir kompozisyonu tamamlar. Süre 10-300 sn, her çalıştırmada 1, 2 veya 4 varyant. İnce ayarda Basit (adımlar, süre, tempo, kip, biçim) ve Manuel (her parametre) vardır; eğitilmiş bir LoRA orada, 0 ile 1 arasında bir güçle açılır."
       },
       "yue": {
-        "text": "YuE2-3B vokalli bütün şarkılar yazar. Şarkı sekmesinde söz metni, stil, süre ve kalite var. Melodi sekmesi melodi planını belirler: Plan yok doğrudan sese gider, Melodiyi izle verilen melodiyi korur ve eşliği uydurur, Melodi ve akorlar önce ikisinin de planını yazar. SheetSage2 (Bir şarkıdan…) bir parçanın melodisini ABC partisyonu olarak yazar; bunu düzenleyip YuE2’ye geri verebilirsiniz."
+        "text": "YuE2-3B vokalli bütün şarkılar yazar. Formda söz metni, stil, melodi ve süre var; kalite, seed ve ince ayar Ayarlar altında. Melodiyi ya YuE2 yazar ya da sen: notaların çizilir, bir parçadan veya MIDI dosyasından alınır ya da düzeltmen için YuE2 yazar. Ayarlar altında melodi planı da var: Plan yok doğrudan sese gider, Melodiyi izle bir melodiye eşliği uydurur, Melodi ve akorlar önce ikisinin de planını yazar. SheetSage2 (Bir şarkıdan…) bir parçanın melodisini ABC partisyonu olarak yazar; bunu düzenleyip YuE2’ye geri verebilirsiniz."
       },
       "sa3": {
         "text": "Stable Audio 3 bir açıklamadan saniyeler içinde enstrümantal müzik ve ses efektleri yapar: Müzik ya da Ses seçin, bir sample kütüphanesinin yapacağı gibi tarif edin (tür, enstrümanlar, ruh hali, tempo ya da bir sesin kaynağı ve nasıl çıktığı), süreyi ve varyant sayısını ayarlayın. Vokal yoktur. Aynı motor editörün yapay zeka aranjörüne ve Sample’lara da hizmet eder; aralığın iki yanındaki sesi dinleyerek yeniden boyar, devam ettirir ve cover yapar. Ana ağırlıklar kapılıdır: Hugging Face’te lisansı kabul edin, belirtecinizi kaydedin ve Modeller ve ayarlar’dan bir model indirin."
@@ -839,8 +839,8 @@ export default {
     "help": {
       "advanced": {
         "choices": [
-          "Kalite (Şarkı sekmesi): Taslak q4_0 modeli, Normal q8_0, Final ise bf16 ile 32 çözme adımı ve stile yakınlık 1.2’dir.",
-          "Süre (Şarkı sekmesi): dakikalar Şundan kısa olmasın ve Şundan uzun olmasın değerlerine dönüşür; model saniyede 25 token ses üretir.",
+          "Kalite (Ayarlar): Taslak q4_0 modeli, Normal q8_0, Final ise bf16 ile 32 çözme adımı ve stile yakınlık 1.2’dir.",
+          "Süre: dakikalar Şundan kısa olmasın ve Şundan uzun olmasın değerlerine dönüşür; model saniyede 25 token ses üretir.",
           "Şarkı söyleme: Daha dengeli Cesaret 0.85, Daha cesur 1.1’dir.",
           "Tekrarlar: Daha az, Tekrar cezası 1.3 ve Tekrar belleği 80’dir.",
           "Partisyon: Daha dikkatli, partisyon Cesareti 0.55’tir."
@@ -873,7 +873,7 @@ export default {
           {
             "id": "melody",
             "problem": "Melodi tutarsız",
-            "fix": "Plan kapalıysa Melodi ve akorlar’a geçer (önceden seçtiğiniz plan kalır) ve Partisyon Daha dikkatli’ye geçer (partisyon Cesareti 0.55), böylece partisyon daha temkinli yazılır. Ya da Melodi sekmesinde bir şarkıdan melodi alın: verilen partisyon planın yerine geçer ve o zaman yalnızca plan seçimi önemlidir."
+            "fix": "Plan kapalıysa Melodi ve akorlar’a geçer (önceden seçtiğiniz plan kalır) ve Partisyon Daha dikkatli’ye geçer (partisyon Cesareti 0.55), böylece partisyon daha temkinli yazılır. Ya da bir şarkıdan melodi alın (Melodi, sonra Benimki): verilen partisyon planın yerine geçer ve o zaman yalnızca plan seçimi önemlidir."
           },
           {
             "id": "same",
@@ -1013,9 +1013,9 @@ export default {
       },
       "cot": {
         "title": "Melodi planı",
-        "intro": "Melodi planı, modelin sesten önce bir müzikal plan yazıp yazmayacağını ve Melodi sekmesindeki ABC partisyonunu nasıl kullanacağını belirler.",
+        "intro": "Melodi planı, modelin sesten önce bir müzikal plan yazıp yazmayacağını ve formda verilen notaları nasıl kullanacağını belirler.",
         "melodyNote": "Melodiyi planın altındaki ABC partisyonunda verin: Bir şarkıdan… (SheetSage2), bir MIDI dosyası ya da piyano. Partisyon yoksa model yalnızca melodiden oluşan kendi planını yazar.",
-        "precisionNote": "Model hassasiyetinin (q8_0, q4_0, bf16) plana bir ilgisi yoktur: onu Şarkı sekmesindeki Kalite belirler. q4_0, plan ne olursa olsun, kaliteden küçük bir ödünle video belleğinden tasarruf sağlar.",
+        "precisionNote": "Model hassasiyetinin (q8_0, q4_0, bf16) plana bir ilgisi yoktur: onu Ayarlar altındaki Kalite belirler. q4_0, plan ne olursa olsun, kaliteden küçük bir ödünle video belleğinden tasarruf sağlar.",
         "abcFooter": "En kolayı ABC’yi sıfırdan yazmak değil, Bir şarkıdan… (SheetSage2) ile bir şarkıdan almak, sonra gereken ölçüleri elle rötuşlamaktır."
       }
     },
@@ -1025,13 +1025,13 @@ export default {
       "hint": "Yaklaşık {n} dk: daha kısa bir söz metni o süreye kadar söylenir ve çalınır, daha uzunu orada kesilir.",
       "label": "Süre",
       "minutes": "{n} dk",
-      "ownHint": "İnce ayarda elle ayarlanır (Min / Maks token)."
+      "ownHint": "Ayarlarda elle ayarlanır (Min / Maks token)."
     },
     "lines": "Satır: {n}",
     "linesAbout": "Satır: {n}, yaklaşık {time}",
     "linesAboutHint": "Önceki şarkılarınıza göre bir tahmin: satır başına yaklaşık {s} sn. Oto süre için.",
     "manual": {
-      "abcGiven": "Melodi sekmesindeki partisyon",
+      "abcGiven": "formdaki notalar",
       "changed": "{total} içinden {n} değişti",
       "console": "Konsol: tüm gruplar birden",
       "consoleTitle": "YuE2 konsolu",

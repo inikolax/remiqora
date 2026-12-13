@@ -5,18 +5,19 @@ import type { ModelId } from '../types'
 import { useYue2Store } from './yue2'
 import { useAceStepStore } from './aceStep'
 import { useStableAudioStore } from './stableAudio'
+import { useAceMusicStore } from './aceMusic'
 
 /** Poll this often while a take waits or is made, and this often otherwise (a second tab sees new takes). */
 const ACTIVE_MS = 1500
 const IDLE_MS = 10000
 
 // the engines that make takes; cover jobs (engine "cover") stay in `jobs` but go to no session list
-const ENGINES: ModelId[] = ['yue2', 'ace_step', 'stable_audio']
+const ENGINES: ModelId[] = ['yue2', 'ace_step', 'stable_audio', 'ace_music']
 const isActive = (j: ServerJob): boolean => j.status === 'queued' || j.status === 'running'
 
 /** What of a job the session list shows: when it is the same as last time the engine store is left alone. */
 const signature = (list: ServerJob[]): string =>
-  list.map((j) => `${j.id}:${j.status}:${j.stage ?? ''}:${j.progress ?? ''}:${j.started_at ?? ''}:${j.error ?? ''}:${j.tracks.map((t) => t.id).join('.')}`).join('|')
+  list.map((j) => `${j.id}:${j.status}:${j.stage ?? ''}:${j.progress ?? ''}:${j.started_at ?? ''}:${j.error ?? ''}:${j.engine_task_id ?? ''}:${j.tracks.map((t) => t.id).join('.')}`).join('|')
 
 /**
  * The backend's generation queue as the page sees it. It owns the polling and hands each engine's jobs to that
@@ -76,6 +77,7 @@ export const useGenQueueStore = defineStore('genQueue', {
         this._signatures[engine] = sig
         if (engine === 'yue2') useYue2Store().syncServerJobs(mine)
         else if (engine === 'ace_step') useAceStepStore().syncServerJobs(mine)
+        else if (engine === 'ace_music') useAceMusicStore().syncServerJobs(mine)
         else useStableAudioStore().syncServerJobs(mine)
       }
     },
@@ -95,6 +97,12 @@ export const useGenQueueStore = defineStore('genQueue', {
       } catch {
         // already over: the poll reports how it ended
       }
+      this._kick()
+    },
+    /** ACE Music: holds the take being made, or lets it go on (the job stays running, its stage says "paused"). */
+    async pause(id: number, resume = false): Promise<void> {
+      const job = await jobsApi.pauseJob(id, resume)
+      if (job && typeof job === 'object' && 'id' in job) this._merge([job])
       this._kick()
     },
     /** Takes a finished (failed, stopped) job off the list for good; saved tracks are not touched. */

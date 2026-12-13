@@ -42,6 +42,7 @@ assert not ALLOW_CONCURRENT_MODELS
 YUE = MODELS["yue2"].proxy_target
 ACE = MODELS["ace_step"].proxy_target
 SA3 = MODELS["stable_audio"].proxy_target
+ACE_MUSIC = MODELS["ace_music"].proxy_target
 WAV = b"RIFF fake wav bytes"
 
 
@@ -80,9 +81,18 @@ class FakeEngines:
                 if self.yue_block is not None:
                     await self.yue_block.wait()
                 payload = json.loads(body)
+                opts = payload["request"].get("options") or {}
+                artifacts = [] if opts.get("abc") else [{"id": "plan", "meta": {"format": "abc"}, "payload": base64.b64encode("X:1\nT:тест".encode()).decode()}]
+                if opts.get("export_semantic") == "true":
+                    # the forced frames come back first, then what was "sampled" (up to the max)
+                    prefix = json.loads(opts.get("semantic_prefix") or "[]")
+                    total = int(opts.get("semantic_max_tokens") or len(prefix) + 100)
+                    stream = prefix + [7] * (total - len(prefix))
+                    artifacts.append({"id": "semantic", "meta": {"format": "yue2-semantic-codec", "frames": str(len(stream)), "truncated": "true"},
+                                      "payload": base64.b64encode(json.dumps(stream).encode()).decode()})
                 return httpx.Response(200, json={
                     "audio": base64.b64encode(WAV + str(payload["request"]["seed"]).encode()).decode(),
-                    "artifacts": [{"id": "plan", "meta": {"format": "abc"}, "payload": base64.b64encode("X:1\nT:тест".encode()).decode()}],
+                    "artifacts": artifacts,
                     "timing": {"wall_ms": 1234.0, "audio_duration_ms": 30000.0},
                 })
         if url.startswith(ACE):
@@ -150,15 +160,20 @@ class FakeEngines:
                 return httpx.Response(200, json={"ok": True})
             if path.startswith("/v1/files/"):
                 return httpx.Response(200, content=WAV + path.encode())
+        if url.startswith(ACE_MUSIC) and path.endswith("/flac"):
+            return httpx.Response(200, content=b"fLaC fake")
         return httpx.Response(404, json={"error": f"fake engine: no route {request.method} {url}"})
 
 
 switch_calls: list[str] = []
+switch_overrides: list[tuple[str, dict | None]] = []  # (model_id, overrides) of every switch
+restart_calls: list[tuple[str, dict]] = []
 stop_calls: list[str] = []
 
 
-async def fake_switch_to(model_id: str) -> None:
+async def fake_switch_to(model_id: str, overrides: dict | None = None) -> None:
     switch_calls.append(model_id)
+    switch_overrides.append((model_id, overrides))
     await asyncio.sleep(0)
     for mid, rs in manager.state.models.items():
         if mid != model_id and rs.status == ModelStatus.RUNNING:
@@ -166,6 +181,10 @@ async def fake_switch_to(model_id: str) -> None:
     manager.state.models[model_id].status = ModelStatus.RUNNING
     manager.state.models[model_id].error_message = None
     manager.state.active_model = model_id
+
+
+async def fake_restart(model_id: str, overrides: dict) -> None:
+    restart_calls.append((model_id, overrides))
 
 
 async def fake_stop_active() -> None:
@@ -177,7 +196,10 @@ def install_fakes() -> FakeEngines:
     engines = FakeEngines()
     gen_queue._client = httpx.AsyncClient(transport=httpx.MockTransport(engines.handler), timeout=None)
     manager.switch_to = fake_switch_to  # type: ignore[method-assign]
+    manager.restart = fake_restart  # type: ignore[method-assign]
     manager.stop_active = fake_stop_active  # type: ignore[method-assign]
+    gen_queue.engine_settings.ace_checkpoint_ready = lambda name: True  # no checkpoint folders on disk in a test
+    gen_queue.features.has_ace_music = lambda: True
     gen_queue.features.has_yue2 = lambda: True
     gen_queue.features.has_ace_step = lambda: True
     gen_queue.features.has_stable_audio = lambda: True
@@ -275,7 +297,7 @@ async def run_all() -> None:
         assert load_body["session_options"] == {"yue2.model_gguf": "yue2-3b-q4_0.gguf"} and load_body["load_options"] == {}
         assert load_body["id"] == "yue2" and load_body["family"] == "yue2" and load_body["task"] == "gen"
         runs = engines.find("POST", "/v1/tasks/run")
-        assert json.loads(runs[0][1]) == {"model": "yue2", "request": {"lyrics": "[verse] hi", "seed": 10, "options": {"style": "pop", "cot": "off"}}}
+        assert json.loads(runs[0][1]) == {"model": "yue2", "request": {"lyrics": "[verse] hi", "seed": 10, "options": {"style": "pop", "cot": "off", "export_semantic": "true"}}}
         j0 = (await client.get(f"/api/jobs/{yjobs[0]['id']}")).json()
         assert j0["status"] == "done" and j0["progress"] == 1.0 and j0["finished_at"] and len(j0["tracks"]) == 1
         tr = j0["tracks"][0]
@@ -284,6 +306,89 @@ async def run_all() -> None:
         assert tr["audio_url"] == f"/api/tracks/{tr['id']}/audio" and tr["abc_url"]
         assert Path(db.get_track(tr["id"])["abc_path"]).read_text(encoding="utf-8") == "X:1\nT:тест"
         assert Path(db.get_track(tr["id"])["audio_path"]).read_bytes() == WAV + b"10"
+        # the take kept its semantic tokens next to its audio and can be continued; a browser upload cannot
+        sem = Path(db.get_track(tr["id"])["semantic_path"])
+        assert sem.parent == Path(db.get_track(tr["id"])["audio_path"]).parent and sem.name.endswith(".semantic.json")
+        assert json.loads(sem.read_text(encoding="utf-8")) == [7] * 100 and tr["can_continue"] is True and t["can_continue"] is False
+
+        # -- "Continue the song": the source's tokens and score go to the engine, continue_* stays in the backend
+        cspec = {"engine": "yue2", "batch": [{"request": {"lyrics": "[verse] hi\n[chorus] more", "seed": 77, "precision": "q8_0", "continue_from": tr["id"], "continue_seconds": 30,
+                                                          "options": {"style": "pop", "cot": "melody", "abc_temperature": 0.5, "semantic_max_tokens": 9000}},
+                                              "takes": 1, "save": {"title": "Pop song", "params": {"cot": "melody", "style": "pop"}}}]}
+        r = await client.post("/api/jobs", data={"spec": json.dumps(cspec)})
+        assert r.status_code == 200, r.text
+        cj = r.json()["jobs"][0]
+        await wait_for(lambda: status_of(cj["id"]) in db.JOB_FINISHED, what="continuation")
+        cjd = (await client.get(f"/api/jobs/{cj['id']}")).json()
+        assert cjd["status"] == "done", cjd
+        sent = json.loads(engines.find("POST", "/v1/tasks/run")[-1][1])["request"]
+        assert "continue_from" not in sent and "continue_seconds" not in sent and "precision" not in sent
+        assert sent["options"] == {"style": "pop", "cot": "melody", "abc": "X:1\nT:тест", "semantic_prefix": json.dumps([7] * 100, separators=(",", ":")),
+                                   "semantic_max_tokens": 100 + 750, "semantic_min_tokens": 350, "export_semantic": "true"}, sent
+        ct = cjd["tracks"][0]
+        assert ct["params"] == {"cot": "melody", "style": "pop", "continues": tr["id"], "continue_seconds": 30} and ct["can_continue"] and ct["abc_url"]
+        assert Path(db.get_track(ct["id"])["abc_path"]).read_text(encoding="utf-8") == "X:1\nT:тест", "the continuation keeps the score it was sung to"
+        assert len(json.loads(Path(db.get_track(ct["id"])["semantic_path"]).read_text(encoding="utf-8"))) == 850
+        # an unknown track, or one without tokens -> the job fails with a clear message
+        for src, words in ((999999, "does not exist"), (t["id"], "no semantic tokens")):
+            cspec["batch"][0]["request"]["continue_from"] = src
+            r = await client.post("/api/jobs", data={"spec": json.dumps(cspec)})
+            bj = r.json()["jobs"][0]
+            await wait_for(lambda: status_of(bj["id"]) in db.JOB_FINISHED, what="bad continuation")
+            assert status_of(bj["id"]) == "failed" and words in db.get_job(bj["id"])["error"], dict(db.get_job(bj["id"]))
+        for bad in ("x", 0, True):
+            cspec["batch"][0]["request"]["continue_from"] = bad
+            assert (await client.post("/api/jobs", data={"spec": json.dumps(cspec)})).status_code == 400
+        cspec["batch"][0]["request"].update(continue_from=tr["id"], continue_seconds=0)
+        assert (await client.post("/api/jobs", data={"spec": json.dumps(cspec)})).status_code == 400
+        # deleting the continuation removes its token file too
+        cpath = Path(db.get_track(ct["id"])["semantic_path"])
+        db.delete_track(ct["id"])
+        assert not cpath.exists()
+
+        # -- an instrumental: the adapter in the session options, cot full, only section tags as the lyrics
+        lora = str(gen_queue.YUE2_INSTRUMENTAL_LORA_PATH).replace("\\", "/")
+        ispec = {"engine": "yue2", "batch": [{"request": {"lyrics": "[Intro]\nla la\n[Verse 0:10-0:40]\n(soft)", "seed": 5, "precision": "bf16", "instrumental": True,
+                                                          "options": {"style": "ambient, piano", "cot": "off"}},
+                                              "takes": 1, "save": {"title": "Ambient", "lyrics": "[Intro]\nla la", "params": {"cot": "off", "style": "ambient, piano"}}}]}
+        orig_has = gen_queue.features.has_yue2_instrumental
+        try:
+            gen_queue.features.has_yue2_instrumental = lambda: True
+            r = await client.post("/api/jobs", data={"spec": json.dumps(ispec)})
+            assert r.status_code == 200, r.text
+            ij = r.json()["jobs"][0]
+            await wait_for(lambda: status_of(ij["id"]) in db.JOB_FINISHED, what="instrumental")
+            ijd = (await client.get(f"/api/jobs/{ij['id']}")).json()
+            assert ijd["status"] == "done", ijd
+            load = json.loads(engines.find("POST", "/v1/models/load")[-1][1])
+            assert load["session_options"] == {"yue2.model_gguf": "yue2-3b-bf16.gguf", "yue2.ar_lora": lora, "yue2.ar_lora_scale": "1.0"}, load
+            sent = json.loads(engines.find("POST", "/v1/tasks/run")[-1][1])["request"]
+            assert "instrumental" not in sent and sent["lyrics"] == "[intro]\n[verse 0:10-0:40]" and sent["options"]["cot"] == "full", sent
+            it = ijd["tracks"][0]
+            assert it["params"]["instrumental"] is True and it["params"]["cot"] == "full" and it["lyrics"] == "[intro]\n[verse 0:10-0:40]", it
+            # its continuation uses the adapter too, without saying so
+            cont = {"engine": "yue2", "batch": [{"request": {"lyrics": "", "seed": 6, "precision": "q8_0", "continue_from": it["id"], "options": {"style": "ambient", "cot": "off"}},
+                                                 "takes": 1, "save": {"title": "More", "params": {}}}]}
+            r = await client.post("/api/jobs", data={"spec": json.dumps(cont)})
+            cij = r.json()["jobs"][0]
+            await wait_for(lambda: status_of(cij["id"]) in db.JOB_FINISHED, what="instrumental continuation")
+            assert status_of(cij["id"]) == "done", dict(db.get_job(cij["id"]))
+            load = json.loads(engines.find("POST", "/v1/models/load")[-1][1])
+            assert load["session_options"] == {"yue2.ar_lora": lora, "yue2.ar_lora_scale": "1.0"}, load
+            sent = json.loads(engines.find("POST", "/v1/tasks/run")[-1][1])["request"]
+            assert sent["lyrics"] == "[instrumental]" and "semantic_prefix" in sent["options"], sent
+            assert (await client.get(f"/api/jobs/{cij['id']}")).json()["tracks"][0]["params"]["instrumental"] is True
+            # no adapter on disk: the job fails with a clear message
+            gen_queue.features.has_yue2_instrumental = lambda: False
+            r = await client.post("/api/jobs", data={"spec": json.dumps(ispec)})
+            nj = r.json()["jobs"][0]
+            await wait_for(lambda: status_of(nj["id"]) in db.JOB_FINISHED, what="instrumental without the adapter")
+            assert status_of(nj["id"]) == "failed" and "instrumental adapter is not installed" in db.get_job(nj["id"])["error"]
+        finally:
+            gen_queue.features.has_yue2_instrumental = orig_has
+        for bad in ("yes", 1):
+            ispec["batch"][0]["request"]["instrumental"] = bad
+            assert (await client.post("/api/jobs", data={"spec": json.dumps(ispec)})).status_code == 400
 
         # -- ACE-Step with reference audio and a LoRA: multipart release_task, poll, two takes saved
         ace_req = {"prompt": "rock", "lyrics": "[chorus] yeah", "batch_size": 2, "audio_format": "mp3", "task_type": "cover",
@@ -532,9 +637,171 @@ async def run_all() -> None:
     await gen_queue._client.aclose()
 
 
+async def run_engine_start_checks() -> None:
+    """Which engine starts with which overrides, and when: ACE-Step's own DiT, ACE Music's late start, a job behind a
+    transcription (gpu_borrow), and the engine restored after a transcription."""
+    from app.api import routes_engines
+
+    install_fakes()
+    app = make_app()
+    q = gen_queue.queue
+    saved = (gen_queue.GenQueue._ace_music_ready, gen_queue.GenQueue._ace_music_song)
+
+    async def ready(self, cur, base) -> None:
+        return None
+
+    async def song(self, cur, base, path, payload, index, count, planned):
+        return {"id": "s1", "options": {}}, {}, 48000
+
+    gen_queue.GenQueue._ace_music_ready = ready  # type: ignore[method-assign]
+    gen_queue.GenQueue._ace_music_song = song  # type: ignore[method-assign]
+
+    def reset() -> None:
+        switch_calls.clear()
+        switch_overrides.clear()
+        restart_calls.clear()
+        for rs in manager.state.models.values():
+            rs.status = ModelStatus.STOPPED
+
+    async def submit(client, engine: str, request: dict) -> int:
+        spec = {"engine": engine, "batch": [{"request": request, "takes": 1, "save": {"title": "t"}}]}
+        r = await client.post("/api/jobs", data={"spec": json.dumps(spec)})
+        assert r.status_code == 200, r.text
+        return r.json()["jobs"][0]["id"]
+
+    ace_req = {"prompt": "rock", "lyrics": "la", "batch_size": 1, "audio_format": "mp3"}
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            q.start()
+            # (a) ACE-Step starts with the DiT the job asks for
+            reset()
+            jid = await submit(client, "ace_step", {**ace_req, "model": "acestep-v15-sft"})
+            await wait_for(lambda: status_of(jid) in db.JOB_FINISHED, what="ace-step job")
+            assert status_of(jid) == "done", db.get_job(jid)["error"]
+            assert switch_overrides == [("ace_step", {"dit_model": "acestep-v15-sft"})], switch_overrides
+            assert restart_calls == []
+            # no model asked for: no overrides
+            reset()
+            jid = await submit(client, "ace_step", ace_req)
+            await wait_for(lambda: status_of(jid) in db.JOB_FINISHED, what="ace-step job 2")
+            assert switch_overrides == [("ace_step", None)], switch_overrides
+
+            # (b) ACE Music: no early switch in _execute, the runner starts the engine once, without overrides
+            reset()
+            seen: list[str] = []
+            real_ensure = gen_queue.GenQueue._ensure_engine
+
+            async def spy(self, cur, overrides=None):
+                seen.append(f"ensure:{cur.phase}:{overrides}")
+                await real_ensure(self, cur, overrides)
+
+            gen_queue.GenQueue._ensure_engine = spy  # type: ignore[method-assign]
+            try:
+                jid = await submit(client, "ace_music", {"caption": "calm piano"})
+                await wait_for(lambda: status_of(jid) in db.JOB_FINISHED, what="ace_music job")
+            finally:
+                gen_queue.GenQueue._ensure_engine = real_ensure  # type: ignore[method-assign]
+            assert status_of(jid) == "done", db.get_job(jid)["error"]
+            assert seen and seen[0].endswith(":None"), seen
+            assert len(seen) == 1, "the engine is started once, by the runner"
+            assert switch_overrides == [("ace_music", None)], switch_overrides
+
+            # (c) a job queued while a transcription holds the GPU stays queued until it is given back
+            reset()
+            async with gen_queue.gpu_borrow:
+                jid = await submit(client, "ace_step", ace_req)
+                await asyncio.sleep(0.3)
+                assert status_of(jid) == "queued" and switch_calls == [], (status_of(jid), switch_calls)
+            await wait_for(lambda: status_of(jid) in db.JOB_FINISHED, what="job after the lock")
+            assert status_of(jid) == "done"
+
+            # (d) the engine restored after a transcription is not started over a job that is queued
+            await q.stop()
+            reset()
+            jid = await submit(client, "ace_step", ace_req)  # stays queued: the worker is stopped
+            assert status_of(jid) == "queued" and q.current is None
+
+            async def restored() -> None:
+                routes_engines._restore_engine("yue2")
+                await asyncio.gather(*list(routes_engines._restoring))
+
+            await restored()
+            assert switch_calls == [], switch_calls
+            assert (await client.post(f"/api/jobs/{jid}/cancel")).status_code == 200
+            await restored()
+            assert switch_calls == ["yue2"], switch_calls
+    finally:
+        gen_queue.GenQueue._ace_music_ready, gen_queue.GenQueue._ace_music_song = saved  # type: ignore[method-assign]
+        await q.stop()
+        await gen_queue._client.aclose()
+
+
+def test_continuation_options() -> None:
+    """The pure option building of "Continue the song" (gen_queue.continuation_options) and the artifact reading."""
+    base = {"style": "rock", "cot": "full", "abc_temperature": 0.6, "abc_max_tokens": 900, "abc": "old", "semantic_max_tokens": 9000,
+            "semantic_min_tokens": 200, "semantic_temperature": 0.9}
+    prefix = [1, 2, 3] * 100  # 300 frames
+    o = gen_queue.continuation_options(base, prefix, "X:1", 60)
+    assert o == {"style": "rock", "cot": "full", "abc": "X:1", "semantic_temperature": 0.9, "semantic_prefix": json.dumps(prefix, separators=(",", ":")),
+                 "semantic_max_tokens": 300 + 1500, "semantic_min_tokens": 550}, o
+    assert base["abc"] == "old", "the caller's options are not changed"
+    # no score kept: cot falls back to off, no abc at all
+    o = gen_queue.continuation_options(base, prefix, "  ", 30)
+    assert o["cot"] == "off" and "abc" not in o and not any(k.startswith("abc_") for k in o) and o["semantic_max_tokens"] == 1050
+    o = gen_queue.continuation_options({"cot": "off", "abc": "X"}, prefix, "X:1", 30)
+    assert o["cot"] == "off" and "abc" not in o
+    # the total is capped at 15000; the minimum never exceeds the maximum
+    o = gen_queue.continuation_options({"cot": "off"}, [5] * 14000, None, 120)
+    assert o["semantic_max_tokens"] == 15000 and o["semantic_min_tokens"] == 14250
+    o = gen_queue.continuation_options({"cot": "off"}, [5] * 14700, None, 120)
+    assert (o["semantic_max_tokens"], o["semantic_min_tokens"]) == (15000, 14950)
+    o = gen_queue.continuation_options({"cot": "off"}, [5] * 100, None, 2)
+    assert (o["semantic_max_tokens"], o["semantic_min_tokens"]) == (150, 150)
+    for n in (14750, 16000):
+        try:
+            gen_queue.continuation_options({"cot": "off"}, [5] * n, None, 60)
+        except gen_queue.JobError as exc:
+            assert "too long" in str(exc)
+        else:
+            raise AssertionError(f"a prefix of {n} frames must fail")
+    # the semantic artifact: read when valid, None (never an error) otherwise
+    art = lambda payload, **meta: {"artifacts": [{"id": "plan", "meta": {"format": "abc"}, "payload": "WDox"},
+                                                 {"id": "semantic", "meta": {"format": "yue2-semantic-codec", **meta}, "payload": payload}]}
+    enc = lambda v: base64.b64encode(json.dumps(v).encode()).decode()
+    assert gen_queue.semantic_from_result(art(enc([0, 32767, 5]), frames="3")) == [0, 32767, 5]
+    for bad in (enc([]), enc([32768]), enc([-1]), enc([1.5]), enc({"a": 1}), enc([True]), "%%%", None):
+        assert gen_queue.semantic_from_result(art(bad)) is None, bad
+    assert gen_queue.semantic_from_result({"audio": "x"}) is None
+    assert gen_queue.abc_from_result(art(enc([1]))) == "X:1", "the semantic artifact is not taken for the score"
+
+
+def test_instrumental_parts() -> None:
+    """The pure parts of an instrumental YuE2 take: the session options and the lyrics cut down to the structure."""
+    assert gen_queue.yue2_session_options("q8_0") == {}
+    assert gen_queue.yue2_session_options("q4_0") == {"yue2.model_gguf": "yue2-3b-q4_0.gguf"}
+    assert gen_queue.yue2_session_options("bf16", "E:\\AI\\YuE2\\adapters\\a.safetensors") == {
+        "yue2.model_gguf": "yue2-3b-bf16.gguf", "yue2.ar_lora": "E:/AI/YuE2/adapters/a.safetensors", "yue2.ar_lora_scale": "1.0"}
+    assert gen_queue.yue2_session_options("q8_0", "/m/a.safetensors") == {"yue2.ar_lora": "/m/a.safetensors", "yue2.ar_lora_scale": "1.0"}
+    s = gen_queue.instrumental_structure
+    assert s("") == "[instrumental]" and s("   \n") == "[instrumental]"
+    assert s("[instrumental]") == "[instrumental]"
+    assert s("just some words\n(guitar solo)\n[Guitar Solo]") == "[instrumental]"
+    assert s("[Intro]\n[Verse]\nSoft light\n[PRE-CHORUS]\n[Chorus]\nla la\n[Bridge]\n[Outro]") == \
+        "[intro]\n[verse]\n[pre-chorus]\n[chorus]\n[bridge]\n[outro]"
+    assert s("  [ verse 2 ]  \n[Pre Chorus]\n[prechorus]") == "[verse]\n[pre-chorus]\n[pre-chorus]"
+    assert s("[intro 0:00-0:15]\n[Verse 0:15 - 0:45]\n[chorus 1:5-2:00]") == "[intro 0:00-0:15]\n[verse 0:15-0:45]"
+    assert s("[verse] words on the tag line\n[chorus]\r\n") == "[chorus]"
+    st = gen_queue.instrumental_style
+    assert st("pop, female vocal, piano, warm, 100 bpm") == "pop, piano, warm, 100 bpm"
+    assert st("Rock, Male Vocals , deep voice,guitar") == "Rock, guitar"
+    assert st("эмбиент, женский вокал, пианино") == "эмбиент, пианино"
+    assert st("") == "" and st("piano") == "piano"
+
+
 def test_gen_queue() -> None:
     try:
         asyncio.run(run_all())
+        asyncio.run(run_engine_start_checks())
     finally:
         if db._db is not None:
             db._db.close()
@@ -543,5 +810,7 @@ def test_gen_queue() -> None:
 
 
 if __name__ == "__main__":
+    test_continuation_options()
+    test_instrumental_parts()
     test_gen_queue()
     print("test_gen_queue: all checks passed")

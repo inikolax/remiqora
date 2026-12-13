@@ -10,6 +10,10 @@ e.g. -StableAudioModels small-sfx,medium. The ACE-Step base model the AI arrange
 script runs in a window). Album covers (stable-diffusion.cpp + Z-Image Turbo, ~10.4 GB, into external\sdcpp) are
 installed by default; -SkipCovers leaves them out.
 
+ACE Music V1 Flash (~13 GB, about 13 GB of video memory; Windows x64) is optional: -AceMusic installs it without asking
+(otherwise the script asks when it runs in a window), into external\acemusic, the folder the backend reads by default
+(ACE_MUSIC_DIR). Its language models: -AceMusicLm int4 (the default), bf16, fp8, e.g. -AceMusicLm int4,bf16.
+
 Re-run any time: every step skips work that is already done. A newer ACE-Step patch is applied again on the next run,
 keeping the environment and the downloaded models.
 #>
@@ -26,6 +30,10 @@ param(
     [switch]$AceBase,
     # Leave out the album-cover engine (stable-diffusion.cpp + Z-Image Turbo, ~10.4 GB; the Models page installs it later)
     [switch]$SkipCovers,
+    # ACE Music V1 Flash (~13 GB): install it now without asking
+    [switch]$AceMusic,
+    # ACE Music's language models: int4 (vLLM, the default), bf16 (Transformers, no vLLM needed), fp8 (vLLM)
+    [string[]]$AceMusicLm = @(),
     [switch]$SkipBuild,
     [switch]$SkipWeights
 )
@@ -157,7 +165,7 @@ if ($haveUv) { Sync-Project $aceDir 'ACE-Step' }
 Step 'YuE2 (audio.cpp)'
 # No patch: upstream's dev branch exposes the ABC plan itself. dev is a moving, sometimes force-pushed branch; if this
 # commit disappears, bump it (external/patches/README.md).
-$audioCppDir = Initialize-Repo 'audio.cpp' 'https://github.com/0xShug0/audio.cpp.git' '39f9013' $null
+$audioCppDir = Initialize-Repo 'audio.cpp' 'https://github.com/0xShug0/audio.cpp.git' '04a37f2' $null
 if ($SkipBuild) {
     Note (T 'Сборка пропущена (-SkipBuild).' 'Build skipped (-SkipBuild).')
 } else {
@@ -382,6 +390,285 @@ if ($SkipCovers) {
     $ErrorActionPreference = $prev
     if ($coversOk) { Ok (T 'Обложки готовы' 'Covers are ready') } else {
         Warn (T 'Обложки поставлены не полностью: запустите скрипт ещё раз (загрузки продолжатся) или докачайте на странице «Модели».' 'Covers are not fully installed: run the script again (downloads continue) or finish them on the Models page.')
+    }
+}
+
+# ---------------------------------------------------------------- ACE Music V1 Flash
+# The layout the backend reads under ACE_MUSIC_DIR (external\acemusic by default, backend/app/config.py): bin\ with the
+# prebuilt acemusic.exe service, src\ with the source at the release commit, external\patches\ace-music.patch applied,
+# and its uv environment (src\.venv), models\ with the weights from Hugging Face at a pinned revision. The same release,
+# files, sha256 and revision as desktop/manifest.json ("aceMusic") and backend/app/engine_parts.py (ACE_MUSIC_REVISION):
+# bump them together (desktop/test/scripts.test.js checks that they match).
+$amTag = 'v0.1.1'
+$amCommit = 'bcd16f844619e1e64dbceabc0e8018a17cb61d8d'
+$amSource = @{ Name = "ACE-Music-V1-Flash-$amCommit.tar.gz"; Bytes = 4673803; Sha256 = '9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2'
+               Url = "https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/$amCommit.tar.gz" }
+$amZip = @{ Name = 'acemusic-windows-amd64.zip'; Bytes = 4141684; Sha256 = '1e0a8d0fa4d1ea898d297ab88a7daf48e61bb10fc186f991f806470c2fba3eaa'
+            Url = "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/$amTag/acemusic-windows-amd64.zip" }
+$amRepo = 'ACE-Music/ACE-Music-V1-Flash'
+$amRevision = '24af681c6be59f85cca8213a898de2e0b854ea04'
+# config.json, dit\ and decoder\, then each language model: its folder and size
+$amCommonBytes = 6623209241
+$amEnvBytes = 4400000000
+$amLmInfo = [ordered]@{ int4 = @{ Folder = 'lm-int4'; Bytes = 1979654567 }; bf16 = @{ Folder = 'lm'; Bytes = 3931408909 }; fp8 = @{ Folder = 'lm-fp8'; Bytes = 2561005174 } }
+# a uv sync failure that is the connection or the disk, not "vLLM cannot be installed here" (desktop/src/bootstrap/components.js)
+$amNetworkOrDisk = '(?i)network timeout|timed out|error sending request|request failed after \d+ retries|connection (reset|refused|closed|aborted)|tcp connect error|dns error|failed to lookup address|could not resolve host|name resolution|network is unreachable|no route to host|error decoding response body|no space left on device|not enough space on the disk|os error (28|112)\b'
+
+# A model folder is whole: config.json and a .safetensors file, and no unfinished download of it left by
+# "hf download --local-dir" (models\.cache\huggingface\download\<folder>\*.incomplete); the backend checks the same.
+function Test-AceMusicFolder([string]$Models, [string]$Folder) {
+    $dir = Join-Path $Models $Folder
+    if (-not (Test-Path -LiteralPath (Join-Path $dir 'config.json'))) { return $false }
+    if (-not (Get-ChildItem -LiteralPath $dir -Filter '*.safetensors' -File -ErrorAction SilentlyContinue)) { return $false }
+    $partial = Join-Path $Models ".cache\huggingface\download\$Folder"
+    return -not (Get-ChildItem -LiteralPath $partial -Recurse -Filter '*.incomplete' -File -ErrorAction SilentlyContinue)
+}
+
+# The marker of the patched source: a hash of the pinned commit and the patch (the same value the desktop app writes)
+function Get-AceMusicPatchHash([string]$PatchFile) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes("$amCommit`n") + [IO.File]::ReadAllBytes($PatchFile)
+    $sha1 = [Security.Cryptography.SHA1]::Create()
+    try { (-join ($sha1.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })).Substring(0, 12) } finally { $sha1.Dispose() }
+}
+
+# Moves into $To everything of $From that $To does not have, folder by folder (the environment, the markers): a source
+# unpacked again for a changed patch keeps them, so nothing is downloaded twice
+function Move-Missing([string]$From, [string]$To) {
+    if (-not (Test-Path -LiteralPath $From)) { return }
+    foreach ($entry in Get-ChildItem -LiteralPath $From -Force) {
+        $target = Join-Path $To $entry.Name
+        if (-not (Test-Path -LiteralPath $target)) { Move-Item -LiteralPath $entry.FullName -Destination $target }
+        elseif ($entry.PSIsContainer) { Move-Missing $entry.FullName $target }
+    }
+}
+
+# uv with its output shown and kept, so a failure can be told apart (connection or disk, or vLLM itself)
+function Invoke-UvLogged([string[]]$UvArgs) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & uv @UvArgs 2>&1 | ForEach-Object { $line = "$_"; $lines.Add($line); Write-Host ('    ' + $line) }
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $prev }
+    return @{ Code = $code; Text = ($lines -join "`n") }
+}
+
+# Installs or completes ACE Music in $Dir. $Picked: the language models asked for (empty: the ones on disk, or INT4).
+# Returns $true when it can run. Throws on a failure the next run can get past (a lost connection, a full disk).
+function Install-AceMusic([string]$Dir, [string[]]$Picked) {
+    $binDir = Join-Path $Dir 'bin'
+    $dlDir = Join-Path $Dir 'dl'
+    $src = Join-Path $Dir 'src'
+    $models = Join-Path $Dir 'models'
+    $exe = Join-Path $binDir 'acemusic.exe'
+    $tagFile = Join-Path $binDir '.remiqora-tag'
+    $patchFile = Join-Path $patchesDir 'ace-music.patch'
+    $marker = Join-Path $src '.remiqora-patched'
+    $extrasFile = Join-Path $src '.remiqora-extras'
+    $noVllmFile = Join-Path $src '.remiqora-no-vllm'
+    $venvPython = Join-Path $src '.venv\Scripts\python.exe'
+    $vllmInit = Join-Path $src '.venv\Lib\site-packages\vllm\__init__.py'
+    $hf = Join-Path $src '.venv\Scripts\hf.exe'
+    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'   # bsdtar, reads zip too; Git's GNU tar on PATH does not
+    $version = Get-AppVersion
+    # here every failure stops the step: a move that did not happen must not be followed by the removal of its folder
+    $ErrorActionPreference = 'Stop'
+
+    # the language models: the ones asked for, else the ones on disk, else INT4
+    $lms = @($Picked)
+    if (-not $lms.Count) { $lms = @($amLmInfo.Keys | Where-Object { Test-AceMusicFolder $models $amLmInfo[$_].Folder }) }
+    if (-not $lms.Count) { $lms = @('int4') }
+    $wantVllm = [bool]($lms | Where-Object { $_ -ne 'bf16' })
+
+    $binTagOk = (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $tagFile) -and ([IO.File]::ReadAllText($tagFile).Trim() -eq $amTag)
+    $wanted = Get-AceMusicPatchHash $patchFile
+    $patched = (Test-Path -LiteralPath $marker) -and ([IO.File]::ReadAllText($marker).Trim() -eq $wanted)
+
+    # free space for what is still missing, plus a third for unpacking and caches (as the desktop app asks)
+    $missing = 0
+    if (-not $binTagOk) { $missing += $amZip.Bytes }
+    if (-not $patched) { $missing += $amSource.Bytes }
+    if (-not (Test-Path -LiteralPath $venvPython)) { $missing += $amEnvBytes }
+    if (-not $SkipWeights) {
+        if (-not ((Test-Path -LiteralPath (Join-Path $models 'config.json')) -and (Test-AceMusicFolder $models 'dit') -and (Test-AceMusicFolder $models 'decoder'))) { $missing += $amCommonBytes }
+        foreach ($lm in $lms) { if (-not (Test-AceMusicFolder $models $amLmInfo[$lm].Folder)) { $missing += $amLmInfo[$lm].Bytes } }
+    }
+    $free = Get-FreeBytes $externalDir
+    if ($missing -gt 0 -and $free -ge 0 -and $free -lt [long]($missing * 1.3)) {
+        Warn ((T 'Не хватает места: нужно около ' 'Not enough free space: about ') + (Gb ($missing * 1.3)) + (T ', свободно ' ' is needed, ') + (Gb $free) + (T '.' ' is free.'))
+        return $false
+    }
+
+    # -- the service binary
+    if ($binTagOk) {
+        Ok (T 'Сервис acemusic.exe на месте' 'The acemusic.exe service is in place')
+    } else {
+        New-Item -ItemType Directory -Path $binDir, $dlDir -Force | Out-Null
+        $zipPath = Join-Path $dlDir $amZip.Name
+        if (-not (Get-PinnedFile $amZip.Url $zipPath $amZip.Bytes $amZip.Sha256)) { throw (T 'Не скачался сервис ACE Music.' 'The ACE Music service did not download.') }
+        $unpacked = Join-Path $dlDir 'bin-extract'
+        if (Test-Path -LiteralPath $unpacked) { Remove-Item -LiteralPath $unpacked -Recurse -Force }
+        New-Item -ItemType Directory -Path $unpacked -Force | Out-Null
+        Invoke-Native $tar @('-xf', $zipPath, '-C', $unpacked)
+        $found = Get-ChildItem -LiteralPath $unpacked -Recurse -Filter 'acemusic.exe' -File | Select-Object -First 1
+        if (-not $found) { throw (T "В $($amZip.Name) нет acemusic.exe." "$($amZip.Name) has no acemusic.exe.") }
+        Copy-Item -LiteralPath $found.FullName -Destination $exe -Force
+        [IO.File]::WriteAllText($tagFile, $amTag)
+        Remove-Item -LiteralPath $unpacked -Recurse -Force
+        Remove-Item -LiteralPath $zipPath -Force
+        Ok (T "Сервис acemusic.exe установлен ($amTag)" "The acemusic.exe service is installed ($amTag)")
+    }
+
+    # -- the source at the pinned commit, patched. A changed patch (or commit) unpacks it again; the environment stays.
+    $sourceChanged = $false
+    if ($patched) {
+        Ok (T 'Исходники на месте, патч применён' 'The source is in place, the patch applied')
+    } else {
+        if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw ((T 'Для патча нужен git. ' 'The patch needs git. ') + $prereqHint) }
+        if (Test-Path -LiteralPath $marker) { Note (T 'Вышла новая версия патча: накладываю заново (окружение и модели остаются).' 'A newer patch: applying it again (the environment and the models stay).') }
+        New-Item -ItemType Directory -Path $dlDir -Force | Out-Null
+        $archive = Join-Path $dlDir $amSource.Name
+        if (-not (Get-PinnedFile $amSource.Url $archive $amSource.Bytes $amSource.Sha256)) { throw (T 'Не скачались исходники ACE Music.' 'The ACE Music source did not download.') }
+        $tmp = "$src.tmp"
+        # a re-patch that was cut short may have left the environment and its records in the temporary folder: they go
+        # back first (not the source files, which are unpacked again)
+        if (Test-Path -LiteralPath $tmp) {
+            New-Item -ItemType Directory -Path $src -Force | Out-Null
+            foreach ($name in '.venv', '.remiqora-extras', '.remiqora-no-vllm') {
+                $from = Join-Path $tmp $name
+                if ((Test-Path -LiteralPath $from) -and -not (Test-Path -LiteralPath (Join-Path $src $name))) { Move-Item -LiteralPath $from -Destination (Join-Path $src $name) }
+            }
+            Remove-Item -LiteralPath $tmp -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+        Invoke-Native $tar @('-xf', $archive, '-C', $tmp, '--strip-components=1')
+        Note ((T 'Накладываю ' 'Applying ') + (Split-Path -Leaf $patchFile))
+        # external\ sits inside Remiqora's own git checkout: without the ceiling, git apply would take the patch's paths
+        # as that repository's and skip them all with exit code 0. The reverse check proves the patch is in.
+        $env:GIT_CEILING_DIRECTORIES = $Dir
+        try {
+            Invoke-Native git @('-C', $tmp, 'apply', '--whitespace=nowarn', $patchFile)
+            Invoke-Native git @('-C', $tmp, 'apply', '--check', '--reverse', $patchFile)
+        } finally { Remove-Item Env:\GIT_CEILING_DIRECTORIES -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+        Move-Missing $src $tmp
+        [IO.File]::WriteAllText((Join-Path $tmp '.remiqora-patched'), $wanted)
+        if (Test-Path -LiteralPath $src) { Remove-Item -LiteralPath $src -Recurse -Force }
+        Rename-Item -LiteralPath $tmp -NewName (Split-Path -Leaf $src)
+        Remove-Item -LiteralPath $archive -Force
+        $sourceChanged = $true
+        Ok (T "Исходники $amTag готовы" "The $amTag source is ready")
+    }
+
+    # -- the environment: uv sync --frozen against upstream's uv.lock on a uv-managed Python 3.13 (vLLM's community
+    # wheel for Windows is built for it), with vLLM unless BF16 is the only language model. If vLLM cannot be installed
+    # (not the connection, not the disk), the environment is made without it and BF16 comes instead; a marker with the
+    # commit and Remiqora's version says so, and the next Remiqora version tries vLLM again (the desktop app does the same).
+    # the extras of the last sync that finished (the record is removed while a sync runs: one cut short syncs again)
+    $recorded = if (Test-Path -LiteralPath $extrasFile) { @(([IO.File]::ReadAllText($extrasFile).Trim()) -split '\+') } else { @() }
+    $extras = @('pytorch')
+    if ($wantVllm -or $recorded -contains 'vllm') { $extras += 'vllm' }
+    $retryVllm = (Test-Path -LiteralPath $noVllmFile) -and ([IO.File]::ReadAllText($noVllmFile).Trim() -ne "$amCommit`n$version".Trim())
+    # trying vLLM again on an environment that already runs without it (Python there, the BF16 model whole): that
+    # environment is kept if the try runs into the connection or the disk
+    $keepOnFailure = (Test-Path -LiteralPath $noVllmFile) -and (Test-Path -LiteralPath $venvPython) -and -not (Test-Path -LiteralPath $vllmInit) -and (Test-AceMusicFolder $models $amLmInfo.bf16.Folder)
+    $needSync = $sourceChanged -or -not (Test-Path -LiteralPath $venvPython) -or [bool]($extras | Where-Object { $recorded -notcontains $_ }) -or $retryVllm
+    if (-not $needSync) {
+        Ok (T 'Окружение на месте' 'The environment is in place')
+    } else {
+        Note (T 'Окружение Python для ACE Music: uv sync (PyTorch для CUDA и vLLM, ~4,4 ГБ, может занять время)' 'The Python environment for ACE Music: uv sync (PyTorch for CUDA and vLLM, ~4.4 GB, this can take a while)')
+        if (Test-Path -LiteralPath $extrasFile) { Remove-Item -LiteralPath $extrasFile -Force }
+        $prevPref = $env:UV_PYTHON_PREFERENCE
+        # only-managed: the environment never binds to a system Python that may later be removed or upgraded
+        $env:UV_PYTHON_PREFERENCE = 'only-managed'
+        Push-Location $src
+        try {
+            $run = Invoke-UvLogged (@('sync', '--frozen', '--python', '3.13') + ($extras | ForEach-Object { '--extra', $_ }))
+            if ($run.Code -eq 0) {
+                if (Test-Path -LiteralPath $noVllmFile) { Remove-Item -LiteralPath $noVllmFile -Force }
+            } elseif ($extras -contains 'vllm' -and $run.Text -notmatch $amNetworkOrDisk) {
+                Warn (T 'vLLM не установился: делаю окружение без него, языковая модель будет работать через Transformers (BF16), в 3–4 раза медленнее.' 'vLLM could not be installed: making the environment without it; the language model will run in Transformers (BF16), 3 to 4 times slower.')
+                Invoke-Native uv @('sync', '--frozen', '--python', '3.13', '--extra', 'pytorch')
+                [IO.File]::WriteAllText($noVllmFile, "$amCommit`n$version`n")
+            } elseif ($extras -contains 'vllm' -and $keepOnFailure) {
+                Warn (T 'vLLM сейчас не установить (соединение или место на диске): оставляю окружение без него.' 'vLLM cannot be installed now (the connection or the disk): keeping the environment without it.')
+                # uv puts back from its cache, offline, whatever the failed sync changed
+                Invoke-Native uv @('sync', '--frozen', '--python', '3.13', '--extra', 'pytorch', '--offline')
+                [IO.File]::WriteAllText($noVllmFile, "$amCommit`n$version`n")
+            } else {
+                throw (T "uv sync для ACE Music завершился с кодом $($run.Code) (вывод выше)." "uv sync for ACE Music exited with code $($run.Code) (output above).")
+            }
+        } finally {
+            Pop-Location
+            if ($null -eq $prevPref) { Remove-Item Env:\UV_PYTHON_PREFERENCE -ErrorAction SilentlyContinue } else { $env:UV_PYTHON_PREFERENCE = $prevPref }
+        }
+        [IO.File]::WriteAllText($extrasFile, ($extras -join '+'))
+        Ok (T 'Окружение готово' 'The environment is ready')
+    }
+    $hasVllm = Test-Path -LiteralPath $vllmInit
+
+    # -- the weights, by the environment's own Hugging Face CLI (hf_xet comes with it) at the pinned revision. Without
+    # vLLM only Transformers runs the language model, and it needs BF16: it comes instead of the vLLM-only ones.
+    if (-not $hasVllm) { $lms = @('bf16') }
+    $folders = @('dit', 'decoder') + @($lms | ForEach-Object { $amLmInfo[$_].Folder })
+    $complete = (Test-Path -LiteralPath (Join-Path $models 'config.json')) -and -not ($folders | Where-Object { -not (Test-AceMusicFolder $models $_) })
+    if ($complete) {
+        Ok ((T 'Модели на месте: ' 'The models are in place: ') + ($folders -join ', '))
+    } elseif ($SkipWeights) {
+        Note (T 'Модели пропущены (-SkipWeights): их можно скачать на странице «Модели».' 'Models skipped (-SkipWeights): download them on the Models page.')
+        return $false
+    } else {
+        Note ((T 'Скачиваю модели (' 'Downloading the models (') + ($folders -join ', ') + ') ' + (T 'с Hugging Face' 'from Hugging Face'))
+        New-Item -ItemType Directory -Path $models -Force | Out-Null
+        $include = @('--include', 'config.json') + ($folders | ForEach-Object { '--include', "$_/*" })
+        $prevTelemetry = $env:HF_HUB_DISABLE_TELEMETRY
+        $env:HF_HUB_DISABLE_TELEMETRY = '1'
+        # a download cut short is picked up where it stopped on the next run
+        try { Invoke-Native $hf (@('download', $amRepo, '--revision', $amRevision, '--local-dir', $models) + $include) }
+        finally { if ($null -eq $prevTelemetry) { Remove-Item Env:\HF_HUB_DISABLE_TELEMETRY -ErrorAction SilentlyContinue } else { $env:HF_HUB_DISABLE_TELEMETRY = $prevTelemetry } }
+        $left = @($folders | Where-Object { -not (Test-AceMusicFolder $models $_) })
+        if ($left.Count) { throw ((T 'Модели скачались не полностью: ' 'The models did not download completely: ') + ($left -join ', ')) }
+        Ok (T 'Модели скачаны' 'The models are downloaded')
+    }
+    if (-not $hasVllm) { Note (T 'Без vLLM: языковая модель работает через Transformers (BF16), в 3–4 раза медленнее.' 'Without vLLM: the language model runs in Transformers (BF16), 3 to 4 times slower.') }
+    return $true
+}
+
+Step (T 'ACE Music V1 Flash (~13 ГБ)' 'ACE Music V1 Flash (~13 GB)')
+$aceMusicDir = Join-Path $externalDir 'acemusic'
+$aceMusicLms = @($AceMusicLm | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+$badLm = @($aceMusicLms | Where-Object { -not $amLmInfo.Contains($_) })
+if ($badLm.Count) { throw (T "Неизвестная языковая модель ACE Music: $($badLm -join ', ') (есть int4, bf16, fp8)." "Unknown ACE Music language model: $($badLm -join ', ') (there are int4, bf16, fp8).") }
+$amSrcDir = Join-Path $aceMusicDir 'src'
+# Started by this script: its record of the service (written first) or of the patched source is there. A folder with
+# neither was set up by hand (a git checkout, a junction to another install): it is left exactly as it is.
+$amStarted = (Test-Path (Join-Path $aceMusicDir 'bin\.remiqora-tag')) -or (Test-Path (Join-Path $amSrcDir '.remiqora-patched'))
+$amByHand = (Test-Path $aceMusicDir) -and ((Get-ChildItem -LiteralPath $aceMusicDir -Force -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0) -and -not $amStarted
+if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+    Note (T 'Недоступен на этой платформе: сборка ACE Music для Windows есть только для x64.' 'Not available on this platform: ACE Music is built for Windows x64 only.')
+} elseif ($amByHand) {
+    Ok (T 'Установлен вручную, оставляю как есть' 'Set up by hand, left as it is')
+    Info 'ACE_MUSIC_DIR' $aceMusicDir
+} elseif (-not $haveUv) {
+    Note (T 'Пропущено: нужен uv.' 'Skipped: uv is needed.')
+} else {
+    $want = $AceMusic -or $amStarted
+    if (-not $want) {
+        Note (T 'Песни с вокалом из описания и текста, кавер по нотам. Отдельный движок, пока тестовый; нужно около 13 ГБ видеопамяти.' 'Songs with vocals from a description and lyrics, covers from the notes. A separate engine, still a test one; it needs about 13 GB of video memory.')
+        $answer = Ask (T 'Поставить сейчас? (y/N)' 'Install it now? (y/N)') 'N'
+        $want = ($null -ne $answer) -and ($answer -match '^[yYдД]')
+    }
+    if ($want) {
+        Note ((T 'Модели под лицензией ACE Music v1 Flash Community License: ' 'The models are under the ACE Music v1 Flash Community License: ') + "https://huggingface.co/$amRepo/blob/$amRevision/LICENSE")
+        # a failure here does not stop the rest of the install: the next run picks up where this one stopped
+        $aceMusicOk = $false
+        try { $aceMusicOk = Install-AceMusic $aceMusicDir $aceMusicLms } catch { Warn $_.Exception.Message }
+        if ($aceMusicOk) { Ok (T 'ACE Music готов' 'ACE Music is ready') } else {
+            Warn (T 'ACE Music поставлен не полностью: запустите скрипт ещё раз (загрузки продолжатся).' 'ACE Music is not fully installed: run the script again (downloads continue).')
+        }
+    } else {
+        Note (T 'Позже: запустите setup_models.bat -AceMusic.' 'Later: run setup_models.bat -AceMusic.')
     }
 }
 

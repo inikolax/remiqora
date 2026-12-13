@@ -180,6 +180,11 @@ def any_active(track_id: int) -> bool:
     return any(is_active(track_id, s) for s in SOURCES)
 
 
+def busy() -> bool:
+    """A transcription of any track is waiting or running: it uses YuE2's server, which must not be stopped now."""
+    return any(job.status in ("queued", "running") for job in _jobs.values())
+
+
 def forget(track_id: int) -> None:
     for s in SOURCES:
         _jobs.pop((track_id, s), None)

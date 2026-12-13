@@ -1,6 +1,6 @@
 'use strict';
 // Copies what the installed app needs next to its executable: the backend sources, the built frontend, the
-// ACE-Step patch and the Stable Audio 3 server sources (installed into a venv on the user's machine). Run by `npm run dist`. Never ships anything from a developer's machine (.env, database, venv).
+// ACE-Step and ACE Music patches and the Stable Audio 3 server sources (installed into a venv on the user's machine). Run by `npm run dist`. Never ships anything from a developer's machine (.env, database, venv).
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -39,6 +39,8 @@ fs.cpSync(dist, path.join(out, 'frontend', 'dist'), { recursive: true });
 
 fs.mkdirSync(path.join(out, 'patches'), { recursive: true });
 fs.copyFileSync(path.join(root, 'external', 'patches', 'ace-step.patch'), path.join(out, 'patches', 'ace-step.patch'));
+// ACE Music's local fixes, applied to its source at setup (desktop/src/bootstrap/components.js, ace-music-env)
+fs.copyFileSync(path.join(root, 'external', 'patches', 'ace-music.patch'), path.join(out, 'patches', 'ace-music.patch'));
 
 // The Stable Audio 3 server: a uv project; only its sources, not the venv or the WAVs it generated.
 const sa3Src = path.join(root, 'external', 'sa3-server');

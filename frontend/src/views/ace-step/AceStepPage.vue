@@ -5,7 +5,6 @@ import { useOrchestratorStore } from '../../stores/orchestrator'
 import { useAceStepStore } from '../../stores/aceStep'
 import * as trainingApi from '../../api/aceStepTraining'
 import ModelOfflineBanner from '../../components/shared/ModelOfflineBanner.vue'
-import EngineStartNotice from '../../components/shared/EngineStartNotice.vue'
 import GenerateForm from './GenerateForm.vue'
 import AceStepTabs from './AceStepTabs.vue'
 
@@ -57,10 +56,9 @@ onUnmounted(() => {
   <div class="space-y-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
     <!-- from lg up the engine rail switches the modes -->
     <AceStepTabs class="lg:hidden" />
-    <!-- stopped: the form works, Create starts the engine; a start under way or failed says so itself -->
-    <EngineStartNotice v-if="modelStatus === 'stopped'" model-id="ace_step" />
-    <ModelOfflineBanner v-else-if="!isRunning" model-id="ace_step" :status="modelStatus" :error="modelError" />
-    <div v-else-if="isTraining" class="rounded-xl border border-status-queued/40 bg-status-queued/10 p-6 text-center text-sm text-text-dim">
+    <!-- stopped: the form works and says under Create that it starts the engine; a start under way or failed says so here -->
+    <ModelOfflineBanner v-if="modelStatus !== 'stopped' && !isRunning" model-id="ace_step" :status="modelStatus" :error="modelError" />
+    <div v-else-if="isRunning && isTraining" class="rounded-xl border border-status-queued/40 bg-status-queued/10 p-6 text-center text-sm text-text-dim">
       {{ t('acePage.trainingActive') }}
       <RouterLink to="/ace-step/lora" class="text-accent1 hover:underline">{{ t('acePage.openTrainingPage') }}</RouterLink>
     </div>
