@@ -473,7 +473,7 @@ Remiqora — это UI и оркестратор поверх сторонних
 
 Для тех, кто не хочет работать в терминале, Remiqora есть и как **настольное приложение** для **Windows** (видеокарта NVIDIA RTX 20-й серии или новее, драйвер 580 или новее) и **macOS** (Apple Silicon). Оно открывается в своём окне и при первом запуске само всё настраивает: ставить Git, Python, CUDA Toolkit и компилятор не нужно. Установщик для Windows ставится на пользователя и не требует прав администратора.
 
-**Скачать (v0.8.0, предрелиз):** [установщик для Windows (.exe)](https://github.com/inikolax/remiqora/releases/download/v0.8.0/Remiqora-Setup-0.8.0.exe) · [установщик для macOS (.dmg, Apple Silicon)](https://github.com/inikolax/remiqora/releases/download/v0.8.0/Remiqora-0.8.0-arm64.dmg) · [все файлы и суммы SHA-256](https://github.com/inikolax/remiqora/releases/tag/v0.8.0)
+**Скачать (v0.8.1, предрелиз):** [установщик для Windows (.exe)](https://github.com/inikolax/remiqora/releases/download/v0.8.1/Remiqora-Setup-0.8.1.exe) · [установщик для macOS (.dmg, Apple Silicon)](https://github.com/inikolax/remiqora/releases/download/v0.8.1/Remiqora-0.8.1-arm64.dmg) · [все файлы и суммы SHA-256](https://github.com/inikolax/remiqora/releases/tag/v0.8.1)
 
 > [!WARNING]
 > Официальные сборки публикуются только на странице [Releases](https://github.com/inikolax/remiqora/releases) этого репозитория и на [remiqora.com](https://remiqora.com). Копии Remiqora под другими аккаунтами GitHub, которые предлагают «установщик» в `.zip`, не наши и могут содержать вредоносный код: не скачивайте и не запускайте их.
