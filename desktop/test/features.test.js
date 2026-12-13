@@ -366,3 +366,16 @@ test('ACE Music on disk on Apple silicon: the 4-bit MLX model (or the BF16 one) 
   // the same folder on Windows is not an install there
   assert.equal(detectInstalled(L, manifest, 'win32-x64').aceMusic, false);
 });
+
+test('the engine step counts an install with v0.8 model specs left over as broken (duplicate package id)', async () => {
+  const L = layout(tmp(), 'darwin-arm64', manifest);
+  const step = buildComponents({ L, manifest, platform: 'darwin-arm64', resources: { acePatch: 'x', backend: 'x' }, selection: { ...nothing, yue2: true } })
+    .find((c) => c.id === 'engine');
+  fs.mkdirSync(L.yue2Bin, { recursive: true });
+  fs.writeFileSync(path.join(L.yue2Bin, IS_WINDOWS ? 'audiocpp_server.exe' : 'audiocpp_server'), '');
+  fs.mkdirSync(path.join(L.yue2, 'model_specs'), { recursive: true });
+  fs.writeFileSync(path.join(L.yue2, 'model_specs', 'vieneu_v3_turbo.json'), '{}');
+  assert.equal(await step.verify(), true);
+  fs.writeFileSync(path.join(L.yue2, 'model_specs', 'vietneu_tts.json'), '{}');
+  assert.equal(await step.verify(), false);
+});

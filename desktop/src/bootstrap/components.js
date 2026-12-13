@@ -247,11 +247,17 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     id: 'engine',
     weight: sum(engine.files.map((f) => f.bytes)),
     version: manifest.engine.tag,
-    verify: () => exists(path.join(L.yue2Bin, IS_WINDOWS ? 'audiocpp_server.exe' : 'audiocpp_server')),
+    // an install updated over v0.8.x before the fix below keeps v0.8's vietneu_tts.json, and the server will not start:
+    // such an install counts as broken and the step runs again
+    verify: async () => (await exists(path.join(L.yue2Bin, IS_WINDOWS ? 'audiocpp_server.exe' : 'audiocpp_server')))
+      && !(await exists(path.join(L.yue2, 'model_specs', 'vietneu_tts.json'))),
     async install(ctx, report) {
       const total = sum(engine.files.map((f) => f.bytes));
       const staging = path.join(L.downloads, 'engine-staging');
       await fsp.rm(staging, { recursive: true, force: true });
+      // tools/ and model_specs/ come whole from each release: an older release's leftovers there break the server
+      // (v0.9.6 renamed vietneu_tts.json to vieneu_v3_turbo.json with the same package id: "duplicate package id")
+      for (const name of ['tools', 'model_specs']) await fsp.rm(path.join(L.yue2, name), { recursive: true, force: true });
       let base = 0;
       for (const [i, file] of engine.files.entries()) {
         const archive = await fetchTo(ctx, file, base, total, report);
