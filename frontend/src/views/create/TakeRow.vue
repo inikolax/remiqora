@@ -463,7 +463,7 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
         :class="[playable ? 'flex-1 @2xl:w-48 @2xl:flex-none' : 'shrink-0 @2xl:w-48', dead ? 'self-start pt-1.5' : '']"
       >
         <span class="shrink-0 whitespace-nowrap text-[13px] font-medium text-text">{{ takeLabel }}</span>
-        <span v-if="sungFrom" :class="[BADGE_OWN, 'max-w-[11rem] truncate', playable ? '' : 'hidden @md:inline']" :title="sungFromTip">{{ sungFromText }}</span>
+        <span v-if="sungFrom" :class="[BADGE_OWN, '!shrink min-w-0 max-w-[11rem] truncate', playable ? '' : 'hidden @md:inline']" :title="sungFromTip">{{ sungFromText }}</span>
         <span v-else-if="notesOf === 'yue'" :class="BADGE_YUE" :title="t('create.notes.byYueTip')">{{ t('create.notes.byYue') }}</span>
       </div>
 
