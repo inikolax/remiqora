@@ -520,7 +520,7 @@ function samplingRequest(stages: AmStage[]): Record<string, Record<string, numbe
   return Object.keys(out).length ? out : null
 }
 function rangeError(): string {
-  for (const st of STAGES) {
+  for (const st of stagesUsed.value) {
     for (const k of SAMPLING_KEYS) {
       const v = num(sampling[st][k])
       const [lo, hi] = RANGES[k]
@@ -555,7 +555,7 @@ async function submit(): Promise<void> {
   if (bad) { error.value = bad; showArea('settings'); return }
   submitting.value = true
   try {
-    const sp = samplingRequest(STAGES)
+    const sp = samplingRequest(stagesUsed.value)
     await store.generate({
       caption: caption.value.trim(),
       lyrics: lyrics.value.trim(),
@@ -608,6 +608,10 @@ const SHAPES: Record<SamplingKey, { min: number; max: number; step: number }> = 
   window: { min: 0, max: 100, step: 1 },
 }
 const defaultSteps = computed(() => (sampler.value === 'euler16' ? 16 : 15))
+/** The model writes the notes itself: only then its "Notes" stage runs (a cover or a given score skips it, and so
+ *  does a song sung at once). Its values are shown, checked and sent only then. */
+const abcStage = computed(() => melody.value !== 'new' && !byScore.value && !coverSource.value)
+const stagesUsed = computed<AmStage[]>(() => (abcStage.value ? STAGES : ['plan', 'music']))
 function samplingRow(st: AmStage, k: SamplingKey): ParamRowSpec {
   return {
     kind: 'slider', id: `${st}_${k}`, label: t(`aceMusic.more.params.${k}`), tech: `${st}.${k}`,
@@ -617,8 +621,7 @@ function samplingRow(st: AmStage, k: SamplingKey): ParamRowSpec {
 const manualGroups = computed<ParamGroupSpec[]>(() => {
   const g = (id: string) => ({ id, title: t(`aceMusic.more.groups.${id}.title`), sub: t(`aceMusic.more.groups.${id}.sub`) })
   const groups: ParamGroupSpec[] = [{ ...g('plan'), column: 0, rows: SAMPLING_KEYS.map((k) => samplingRow('plan', k)) }]
-  // the notes are written only when the model writes them (a cover or a given score skips the stage)
-  if (melody.value !== 'new' && !byScore.value && !coverSource.value) groups.push({ ...g('abc'), column: 0, rows: SAMPLING_KEYS.map((k) => samplingRow('abc', k)) })
+  if (abcStage.value) groups.push({ ...g('abc'), column: 0, rows: SAMPLING_KEYS.map((k) => samplingRow('abc', k)) })
   groups.push({ ...g('music'), column: 1, rows: SAMPLING_KEYS.map((k) => samplingRow('music', k)) })
   groups.push({
     ...g('render'), column: 1,
@@ -636,6 +639,8 @@ const manualRows = computed(() => manualGroups.value.flatMap((x) => x.rows))
 const manualChanged = computed(() => manualRows.value.filter(rowChanged).length)
 function resetManual(): void {
   for (const r of manualRows.value) resetRow(r)
+  // the "Notes" stage out of view: its values go too, or they would come back with the stage
+  if (!abcStage.value) Object.assign(sampling.abc, blank())
 }
 const consoleOpen = ref(false)
 /** Something in Settings is not the usual: a dot on the button, so the closed panel hides no surprise. */

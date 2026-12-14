@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: 노래는 상업적 용도를 포함해 자유롭게 사용할 수 있으며, acemusic.ai 링크와 함께 ACE Music을 표기해 주세요."
   },
   "score": {
+    "lane": {
+      "clearVocal": "보컬 비우기: 모든 음표 제거"
+    },
     "empty": {
       "leadAce": "나만의 멜로디를 원할 때만 음표가 필요합니다. 없으면 ACE Music이 직접 멜로디를 만듭니다."
     }

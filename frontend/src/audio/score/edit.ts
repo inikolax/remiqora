@@ -142,6 +142,11 @@ export function deleteNotes(score: Score, ids: Iterable<string>): Score {
   return out
 }
 
+/** A voice without its notes (chords and sections stay). */
+export function clearVoice(score: Score, voice: VoiceId): Score {
+  return score.voices[voice].length ? withVoice(score, voice, []) : score
+}
+
 /**
  * Moves notes in time and pitch together. The move is limited so the group stays inside the score and the
  * MIDI range; the moved notes cut the ones they land on.

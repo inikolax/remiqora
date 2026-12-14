@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License：歌曲可免费使用，包括商用；请注明 ACE Music 并附 acemusic.ai 链接。"
   },
   "score": {
+    "lane": {
+      "clearVocal": "清空人声：删除它的所有音符"
+    },
     "empty": {
       "leadAce": "只有想用自己的旋律时才需要乐谱。没有乐谱时，ACE Music 会自己编旋律。"
     }

@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: bài hát được dùng tự do, kể cả thương mại; ghi công ACE Music kèm liên kết tới acemusic.ai."
   },
   "score": {
+    "lane": {
+      "clearVocal": "Xóa giọng hát: bỏ hết các nốt của nó"
+    },
     "empty": {
       "leadAce": "Bạn chỉ cần nốt nhạc nếu muốn giai điệu của riêng mình. Không có chúng, ACE Music tự nghĩ ra giai điệu."
     }

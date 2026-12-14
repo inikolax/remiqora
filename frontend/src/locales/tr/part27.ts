@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: şarkılar serbestçe, ticari olarak da kullanılabilir; ACE Music'i acemusic.ai bağlantısıyla belirtin."
   },
   "score": {
+    "lane": {
+      "clearVocal": "Vokali temizle: tüm notalarını kaldır"
+    },
     "empty": {
       "leadAce": "Notalara yalnızca kendi melodinizi istiyorsanız ihtiyacınız var. Onlar olmadan ACE Music melodiyi kendisi uydurur."
     }

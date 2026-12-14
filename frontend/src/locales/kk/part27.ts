@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: әндерді еркін, соның ішінде коммерциялық мақсатта пайдалануға болады; ACE Music атауын acemusic.ai сілтемесімен көрсетіңіз."
   },
   "score": {
+    "lane": {
+      "clearVocal": "Вокалды тазалау: оның барлық нотасын жою"
+    },
     "empty": {
       "leadAce": "Ноталар тек өз әуеніңіз керек болса ғана қажет. Оларсыз ACE Music әуенді өзі ойлап табады."
     }

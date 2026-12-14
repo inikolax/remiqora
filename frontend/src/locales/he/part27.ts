@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "רישיון הקהילה של ACE Music v1 Flash: אפשר להשתמש בשירים בחופשיות, גם מסחרית; יש לציין את ACE Music עם קישור ל-acemusic.ai."
   },
   "score": {
+    "lane": {
+      "clearVocal": "ניקוי השירה: הסרת כל התווים שלה"
+    },
     "empty": {
       "leadAce": "תווים נחוצים רק אם רוצים מנגינה משלכם. בלעדיהם ACE Music ממציא מנגינה בעצמו."
     }

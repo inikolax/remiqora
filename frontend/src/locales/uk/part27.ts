@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: піснями можна вільно користуватися, зокрема комерційно; вказуйте ACE Music із посиланням на acemusic.ai."
   },
   "score": {
+    "lane": {
+      "clearVocal": "Очистити вокал: прибрати всі його ноти"
+    },
     "empty": {
       "leadAce": "Ноти потрібні, лише якщо ви хочете власну мелодію. Без них ACE Music вигадує її сам."
     }

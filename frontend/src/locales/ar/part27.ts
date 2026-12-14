@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: يمكن استخدام الأغاني بحرية، تجارياً أيضاً؛ اذكر ACE Music مع رابط إلى acemusic.ai."
   },
   "score": {
+    "lane": {
+      "clearVocal": "مسح الغناء: إزالة كل نوتاته"
+    },
     "empty": {
       "leadAce": "لا تحتاج إلى النوتات إلا إذا أردت لحنك الخاص. وبدونها يبتكر ACE Music لحناً بنفسه."
     }

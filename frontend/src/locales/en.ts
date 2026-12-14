@@ -2076,6 +2076,7 @@ export default {
       voiceMale: 'Voice: male', voiceFemale: 'Voice: female', insShort: 'Inst.', maleAbbr: 'Male', femaleAbbr: 'Fem.',
       tooHigh: 'above {note}: hard to sing', tooLow: 'below {note}: hard to sing',
       insHint: 'one line between the vocal lines', collapse: 'Collapse the lane', expand: 'Expand the lane',
+      clearVocal: 'Clear the vocal: remove all its notes',
       activeHint: 'The pencil writes into this voice', collapsedNote: 'Instrument: {n} notes · expand', canvasLabel: 'Notes of the {voice} voice',
     },
     sections: {

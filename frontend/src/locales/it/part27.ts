@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: le canzoni possono essere usate liberamente, anche a fini commerciali; cita ACE Music con un link ad acemusic.ai."
   },
   "score": {
+    "lane": {
+      "clearVocal": "Svuota la voce: rimuovi tutte le sue note"
+    },
     "empty": {
       "leadAce": "Le note servono solo se vuoi una melodia tua. Senza, ACE Music ne inventa una da sé."
     }

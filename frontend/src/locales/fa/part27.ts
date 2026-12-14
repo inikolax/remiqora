@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License: آهنگ‌ها را می‌توان آزادانه، حتی تجاری، استفاده کرد؛ از ACE Music با پیوندی به acemusic.ai نام ببرید."
   },
   "score": {
+    "lane": {
+      "clearVocal": "پاک‌کردن آواز: حذف همه نت‌هایش"
+    },
     "empty": {
       "leadAce": "فقط اگر ملودی خودتان را می‌خواهید به نت نیاز دارید. بدون آن، ACE Music خودش یک ملودی می‌سازد."
     }

@@ -9,6 +9,7 @@ import { useGenQueueStore } from './genQueue'
 import { fileTitle, useScoreWorkspace } from './scoreWorkspace'
 import type { NotesFrom } from './scoreWorkspace'
 import { transcribeSong } from '../api/aceMusic'
+import { instrumentalAbc, noSungLines } from '../utils/abcInstrumental'
 import { i18n } from '../i18n'
 
 /** One take of ACE Music V1 Flash: a row of the session. A batch of N takes is N rows sharing one queue job. */
@@ -358,7 +359,11 @@ export const useAceMusicStore = defineStore('aceMusic', {
       if (p.keyscale?.trim()) request.keyscale = p.keyscale.trim()
       if (isNum(p.timesignature)) request.timesignature = p.timesignature
       if (p.coverOf != null) request.cover_of = p.coverOf
-      else if (p.melody === 'notes' && p.score?.trim()) request.score = p.score.trim()
+      else if (p.melody === 'notes' && p.score?.trim()) {
+        // nothing to sing (no words, or section tags alone): the engine would sing the notes' vocal melody without
+        // words, so the vocal voice goes empty
+        request.score = noSungLines(p.lyrics) ? instrumentalAbc(p.score.trim()) : p.score.trim()
+      }
       // the engine writes a score first unless told not to: "New" says so, "Notes first" is its own recipe
       else request.abc = p.melody !== 'new'
       // per stage, only what was set: an empty field is the engine's default

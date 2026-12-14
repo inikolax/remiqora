@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash कम्युनिटी लाइसेंस: गाने मुफ़्त में इस्तेमाल हो सकते हैं, व्यावसायिक रूप से भी; acemusic.ai के लिंक के साथ ACE Music को श्रेय दें।"
   },
   "score": {
+    "lane": {
+      "clearVocal": "वोकल साफ़ करें: उसके सारे नोट हटाएँ"
+    },
     "empty": {
       "leadAce": "नोट्स तभी चाहिए जब आपको अपनी धुन चाहिए। उनके बिना ACE Music खुद धुन बनाता है।"
     }

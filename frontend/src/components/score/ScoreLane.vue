@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { T32, addNote, deleteNotes, restRange, moveNotes, noteName, rangeOf, resizeNote, resizeNoteStart, scalePitchClasses, snap, snapDown, snapToScale, splitNote, parseKey } from '../../audio/score'
+import { T32, addNote, clearVoice, deleteNotes, restRange, moveNotes, noteName, rangeOf, resizeNote, resizeNoteStart, scalePitchClasses, snap, snapDown, snapToScale, splitNote, parseKey } from '../../audio/score'
 import type { Note, Score, VoiceId } from '../../audio/score'
 import { pianoKey } from '../../audio/pianoSynth'
 import { laneRange, useScoreEditor } from './useScoreEditor'
@@ -638,6 +638,10 @@ function setPreset(p: 'male' | 'female'): void {
   rangeBtn.value?.focus()
 }
 const laneLabel = computed(() => t(isVocal.value ? 'score.lane.vocal' : 'score.lane.ins'))
+/** Takes every note out of the vocal in one step of the history (Ctrl+Z brings them back); commit drops them from the selection. */
+function clearVocal(): void {
+  ed.commit(clearVoice(ed.score.value, 'vocal'))
+}
 </script>
 
 <template>
@@ -676,6 +680,11 @@ const laneLabel = computed(() => t(isVocal.value ? 'score.lane.vocal' : 'score.l
         <span v-else-if="!compact" class="min-w-0 truncate text-[12px] text-[#6e6e80]">{{ t('score.lane.insHint') }}</span>
       </template>
       <span class="flex-1"></span>
+      <button
+        v-if="isVocal && !ed.readOnly" type="button" class="se-q icon ln-sq ln-clear"
+        :disabled="!notes.length" v-tip="t('score.lane.clearVocal')" :aria-label="t('score.lane.clearVocal')"
+        @click="clearVocal"
+      ><ScoreIcon name="trash" /></button>
       <button
         type="button" class="se-q icon ln-sq ln-mute"
         :aria-pressed="ui.mute[voice]" v-tip="t('score.rollUi.mute', { voice: laneLabel })" :aria-label="`${t('score.lane.mute')}: ${laneLabel}`"

@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "Lisensi Komunitas ACE Music v1 Flash: lagu boleh dipakai bebas, termasuk komersial; cantumkan ACE Music dengan tautan ke acemusic.ai."
   },
   "score": {
+    "lane": {
+      "clearVocal": "Kosongkan vokal: hapus semua notnya"
+    },
     "empty": {
       "leadAce": "Anda hanya perlu not jika ingin melodi sendiri. Tanpa not, ACE Music membuat melodi sendiri."
     }

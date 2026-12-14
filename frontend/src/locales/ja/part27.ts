@@ -114,6 +114,9 @@ export default {
     "aceMusicLicenceHint": "ACE Music v1 Flash Community License：曲は商用も含め自由に利用できます。ACE Musicのクレジットをacemusic.aiへのリンク付きで記載してください。"
   },
   "score": {
+    "lane": {
+      "clearVocal": "ボーカルを空にする：すべてのノートを削除"
+    },
     "empty": {
       "leadAce": "音符が必要なのは、自分のメロディを使いたい場合だけです。なければACE Musicが自分でメロディを作ります。"
     }

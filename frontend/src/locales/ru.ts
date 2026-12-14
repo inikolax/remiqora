@@ -2074,6 +2074,7 @@ export default {
       voiceMale: 'Голос: мужской', voiceFemale: 'Голос: женский', insShort: 'Инстр.', maleAbbr: 'Муж.', femaleAbbr: 'Жен.',
       tooHigh: 'выше {note} — петь сложно', tooLow: 'ниже {note} — петь сложно',
       insHint: 'одна линия между строк голоса', collapse: 'Свернуть дорожку', expand: 'Развернуть дорожку',
+      clearVocal: 'Очистить голос: убрать все его ноты',
       activeHint: 'Карандаш пишет в эту дорожку', collapsedNote: 'Инструмент: нот — {n} · развернуть', canvasLabel: 'Ноты дорожки «{voice}»',
     },
     sections: {
