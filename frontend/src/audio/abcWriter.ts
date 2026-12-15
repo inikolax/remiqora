@@ -1,4 +1,4 @@
-import { keySignature, parseAbc } from './abcParser'
+import { keySignature, parseAbc } from './abcParser.ts'
 
 /**
  * Writes ABC the way YuE2 reads it best. A test (same lyrics, style and seeds, two contrasting melodies) showed that
@@ -178,9 +178,14 @@ export interface NotesToAbcOptions {
   grid?: number
   /** The channel that is the melody (the "Vocal" voice); by default the one that sits highest. */
   melodyChannel?: number
+  /**
+   * The notes' time 0 is already a bar line (an Editor sketch counted from a bar): no search for a shifted grid, so
+   * off-beat notes stay off the beat.
+   */
+  aligned?: boolean
 }
 
-type GridNote = { note: number; start: number; end: number }
+export type GridNote = { note: number; start: number; end: number }
 
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
 const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
@@ -212,7 +217,7 @@ export function detectKey(notes: GridNote[]): string {
 }
 
 /** The chord a bar's notes spell best (a major or minor triad), or '' when the bar is empty. */
-function barChord(notes: GridNote[], from: number, to: number): string {
+export function barChord(notes: GridNote[], from: number, to: number): string {
   const w = new Array(12).fill(0)
   for (const n of notes) {
     const d = Math.min(n.end, to) - Math.max(n.start, from)
@@ -253,7 +258,7 @@ export function notesToAbc(notes: { note: number; startSec: number; durationSec:
     : melodic
   let shift = 0
   let bestMiss = Infinity
-  for (let k = 0; k < 16; k++) {
+  for (let k = 0; k < (opts.aligned ? 0 : 16); k++) {
     const p = (k / 16) * secPerBeat
     let miss = 0
     for (const n of onsetCh) {

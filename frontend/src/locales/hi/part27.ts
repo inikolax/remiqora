@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "YuE2 इंस्ट्रुमेंटल एडेप्टर",
-        "text": "YuE2 को इंस्ट्रुमेंटल, यानी बिना आवाज़ के गाने बनाने देता है। Mothersuperior का एक LoRA, YuE2 की तरह CC BY-NC 4.0।"
+        "text": "YuE2 को इंस्ट्रुमेंटल, यानी बिना आवाज़ के गाने बनाने देता है। Mothersuperior का एक LoRA, CC BY-NC 4.0 के तहत; इसका मॉडल कार्ड केवल गैर-व्यावसायिक उपयोग की अनुमति देता है।"
       },
       "ace-music-main": {
         "name": "ACE Music के मुख्य मॉडल",

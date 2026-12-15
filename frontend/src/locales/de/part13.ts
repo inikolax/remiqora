@@ -361,8 +361,8 @@ export default {
       "purge": "Endgültig löschen? Wird in Editor-Projekten verwendet: {names}. Ihre Clips in den Projekten verschwinden.",
       "single": "Der Titel wird im Editor-Projekt „{name}“{more} verwendet. Im Papierkorb wird er noch abgespielt, aber wenn du den Papierkorb leerst, verschwindet der Clip im Projekt. Löschen?"
     },
-    "yueLicence": "YuE2: nicht-kommerzielle Lizenz (CC BY-NC 4.0)",
-    "yueLicenceHint": "YuE2-Songs dürfen nicht verkauft oder kommerziell genutzt werden. Details: Modelle und Lizenzen."
+    "yueLicence": "YuE2: kostenlos für einzelne Urheber, auch kommerziell",
+    "yueLicenceHint": "Wer in eigenem Namen handelt, darf YuE2-Songs veröffentlichen, verkaufen und monetarisieren; ein Unternehmen braucht eine Lizenz von den YuE2-Autoren. Mit dem Adapter erzeugte Instrumentals sind nur für nicht-kommerzielle Nutzung. Details: Modelle und Lizenzen."
   },
   "midiPanel": {
     "recognize": "Noten zu MIDI"

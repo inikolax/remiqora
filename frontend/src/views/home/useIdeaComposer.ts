@@ -247,7 +247,8 @@ export function useIdeaComposer() {
   })
 
   // ---- generate ----
-  const variantOptions = [1, 2, 4].map((n) => ({ value: n, label: String(n) }))
+  // the same 1–4 takes the engine forms offer
+  const variantOptions = [1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))
   watch(sa3Models, (list) => { if (list.length && !list.some((m) => m.id === sa3Model.value)) sa3Model.value = list[0].id }, { immediate: true })
   // music and sounds have their own best checkpoint: a change of kind picks it
   watch(sa3Kind, () => { if (sa3Models.value.length) sa3Model.value = sa3Models.value[0].id })
@@ -314,12 +315,13 @@ export function useIdeaComposer() {
         await yue2.generateBatch({
           lyrics: d.lyrics.trim(),
           style: d.caption.trim(),
-          cot: 'off',
+          // the full plan (melody and chords thought through first), as YuE2's form sends by default
+          cot: 'full',
           precision: precision.value,
           baseSeed: Math.floor(Math.random() * 2147483647),
           randomSeed: true,
           batchSize: variants.value,
-          options: { style: d.caption.trim(), cot: 'off' },
+          options: { style: d.caption.trim(), cot: 'full' },
           title: defaultTitle({ lyrics: d.lyrics, idea: idea.value, style: d.caption }),
         })
       } else {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ENGINE_SHORT, useTakes } from '../../composables/useTakes'
 import type { Song, Take } from '../../composables/useTakes'
@@ -70,10 +70,17 @@ const takesInPeriod = computed(() => inPeriod.value.reduce((n, b) => n + b.rows.
 watch(takesInPeriod, (n) => emit('count', n), { immediate: true })
 const counts = computed(() => Object.fromEntries(PERIODS.map((p) => [p, takes.value.filter((x) => x.createdAt >= since(p)).length])) as Record<Period, number>)
 
-// A long list comes a page of songs at a time.
+// A long list comes a page of songs at a time. The first page fills the window's height (a 4K screen showed 8 songs
+// over a lot of empty black): about 124 px a song card, under the header and the session's own head.
 const PAGE = 8
-const shown = ref(PAGE)
-watch(period, () => { shown.value = PAGE })
+const SONG_PX = 124
+const firstPage = (): number => Math.max(PAGE, Math.floor((window.innerHeight - 64 - 80) / SONG_PX))
+const shown = ref(firstPage())
+watch(period, () => { shown.value = firstPage() })
+// a taller window shows more; a lower one never hides songs already in sight
+function onResize(): void { shown.value = Math.max(shown.value, firstPage()) }
+onMounted(() => window.addEventListener('resize', onResize))
+onBeforeUnmount(() => window.removeEventListener('resize', onResize))
 /** A song shows its newest takes; the rest open on its "More takes" row (what is being made is always on show). */
 const TAKES_SHOWN = 4
 const expanded = reactive(new Set<string>())
@@ -145,8 +152,10 @@ function openCompare(songKey: string): void {
 </script>
 
 <template>
-  <section class="@container min-w-0 space-y-3" :aria-label="t('create.session')">
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+  <!-- from lg the page sets its height (the window's, under the header): the head stays, the songs scroll inside,
+       so the page itself does not scroll beside the sticky sheet -->
+  <section class="@container flex min-w-0 flex-col gap-3" :aria-label="t('create.session')">
+    <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
       <h2 class="text-lg font-semibold text-text">{{ t('create.session') }}</h2>
       <!-- one Tab stop, arrows choose (v-roving); each hint is the radio's description, not only a hover title -->
       <div v-roving class="ms-auto inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('create.period')">
@@ -164,22 +173,29 @@ function openCompare(songKey: string): void {
       </router-link>
     </div>
 
-    <!-- one dim line, not an alert: the Library icon, the words, a small ✕ -->
-    <div v-if="showSavedHint" class="flex items-start gap-2 px-1 text-xs leading-relaxed text-text-dim" role="note">
-      <LibraryIcon class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <p class="min-w-0 flex-1">{{ t('create.savedHint.text') }}</p>
+    <!-- one dim line, not an alert: the Library icon, the words, a small ✕. Always one line: in a narrow session it ends
+         in an ellipsis, the whole of it in the tooltip (and read whole: the clipping is only visual) -->
+    <div v-if="showSavedHint" class="flex shrink-0 items-center gap-2 px-1 text-xs leading-relaxed text-text-dim" role="note">
+      <LibraryIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <p class="min-w-0 flex-1 truncate" :title="t('create.savedHint.text')">{{ t('create.savedHint.text') }}</p>
       <button
         type="button" class="-my-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
         :title="t('create.savedHint.close')" :aria-label="t('create.savedHint.close')" @click="dismissSavedHint"
       ><svg viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
     </div>
 
+    <div class="session-scroll min-h-0 flex-1 space-y-3 lg:-me-2 lg:overflow-y-auto lg:pe-2">
     <p v-if="!props.loaded && !songs.length" class="rounded-xl border border-border bg-panel p-6 text-sm text-text-dim">{{ t('create.loading') }}</p>
 
     <!-- nothing in this period: say what to do, and offer the wider one when it has takes -->
-    <div v-else-if="!inPeriod.length" class="rounded-xl border border-dashed border-border p-8 text-center">
-      <p class="text-sm font-medium text-text">{{ t(period === 'all' ? 'create.emptyAll' : 'create.emptyPeriod') }}</p>
-      <p class="mt-1 text-sm text-text-dim">{{ t('create.emptyHint') }}</p>
+    <!-- nothing at all yet: the whole column is the place the songs will come to (min-height: the form's column) -->
+    <div
+      v-else-if="!inPeriod.length" class="flex flex-col items-center justify-center rounded-xl border border-dashed border-border p-8 text-center"
+      :class="period === 'all' && 'lg:h-full'"
+    >
+      <svg v-if="period === 'all'" viewBox="0 0 24 24" class="mb-2 h-5 w-5 text-text-dim/60" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2" /></svg>
+      <p class="text-[15px] font-semibold text-text">{{ t(period === 'all' ? 'create.emptyAll' : 'create.emptyPeriod') }}</p>
+      <p class="mt-1 max-w-[22.5rem] text-[13.5px] leading-normal text-text-dim">{{ t('create.emptyHint') }}</p>
       <button v-if="period !== 'all' && counts.all > 0" type="button" class="mt-4 rounded-lg border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2" @click="period = 'all'">
         {{ t('create.showAll', { n: counts.all }) }}
       </button>
@@ -200,6 +216,7 @@ function openCompare(songKey: string): void {
         {{ t('create.showMore', { n: inPeriod.length - shown }) }}
       </button>
     </template>
+    </div>
     <TakeCompare
       v-if="comparing" :title="comparing.title" :takes="comparing.takes" :total="comparing.total"
       @close="comparing = null" @trashed="loadAll()" @restored="loadAll()"

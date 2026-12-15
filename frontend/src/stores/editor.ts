@@ -2,8 +2,12 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import * as projectsApi from '../api/projects'
 import { defaultChannelSettings, defaultMasterSettings } from '../audio/mixerEngine'
 import type { ChannelSettings, MasterSettings } from '../audio/mixerEngine'
-import { clipEnd, projectDuration, stretchFactor } from '../audio/timelineTypes'
-import type { Clip, TimelineLane, TimelineProject } from '../audio/timelineTypes'
+import { clipDuration, clipEnd, projectDuration, stretchFactor } from '../audio/timelineTypes'
+import type { Clip, SnapResolution, TimelineLane, TimelineProject } from '../audio/timelineTypes'
+import { defaultLoopEnd, firstFreeStart, normalizeProject, numberedName } from '../audio/timelineMath'
+import { keepsNotesWhole, linkedPatch, loopPatch, newLaneSound, readLaneSound, splitNotes } from '../audio/noteClips'
+import type { LaneSound, NoteLaneKind } from '../audio/noteClips'
+import { freezeOrigin, readFrozen, unfreezeClips } from '../audio/laneFreeze'
 import { i18n } from '../i18n'
 
 const t = i18n.global.t
@@ -25,16 +29,49 @@ export interface HeldClip {
   innerId: string
 }
 
-function newLane(name: string): TimelineLane {
+function newLane(name: string, kind?: NoteLaneKind): TimelineLane {
   const colorId = TRACK_COLORS[laneColorIndex % TRACK_COLORS.length].id
   laneColorIndex++
-  return { id: crypto.randomUUID(), name, clips: [], settings: defaultChannelSettings(), colorId }
+  const lane: TimelineLane = { id: crypto.randomUUID(), name, clips: [], settings: defaultChannelSettings(), colorId }
+  // an instrument or drum lane carries its sound; an audio lane stays as older projects have it (no kind)
+  if (kind) { lane.kind = kind; lane.sound = newLaneSound(kind) }
+  return lane
+}
+
+/** An instrument or drum lane: its clips are note clips played with the lane's sound. */
+export const isNoteLane = (lane: Pick<TimelineLane, 'kind'> | undefined | null): boolean => lane?.kind === 'instrument' || lane?.kind === 'drums'
+
+/** A spec for insertLanes / insertNoteLanes. */
+export interface LaneSpec {
+  name: string; colorId?: string; muted?: boolean; volume?: number; clips: Clip[]; kind?: NoteLaneKind; sound?: LaneSound
+  /** The name follows the lane's sound until the user types one. */
+  autoName?: boolean
+}
+
+
+/** A note clip's copy: its own id and notes (ids kept: they are per clip). */
+function copyClip(clip: Clip, patch: Partial<Clip>): Clip {
+  return { ...clip, notes: clip.notes?.map((n) => ({ ...n })), id: crypto.randomUUID(), ...patch }
+}
+
+/** A loaded lane read safely: an instrument or drum lane's sound and its frozen notes, an odd kind dropped. */
+function readLane(lane: TimelineLane): void {
+  if (lane.kind === 'instrument' || lane.kind === 'drums') {
+    lane.sound = readLaneSound(lane.sound, lane.kind)
+    const frozen = lane.frozen === undefined ? null : readFrozen(lane.frozen)
+    if (frozen) lane.frozen = frozen
+    else delete lane.frozen
+  } else {
+    if (lane.kind !== undefined && lane.kind !== 'audio') delete lane.kind
+    delete lane.frozen
+  }
 }
 
 function emptyProject(): TimelineProject {
   return {
     version: 1,
-    lanes: [newLane(t('storeErrors.defaultLane', { n: 1 })), newLane(t('storeErrors.defaultLane', { n: 2 }))],
+    // no lanes: the empty timeline offers a track from the library, an instrument or drums (EditorPage)
+    lanes: [],
     master: defaultMasterSettings(),
     pxPerSecond: DEFAULT_PX_PER_SECOND,
     bpm: 120,
@@ -78,6 +115,8 @@ export const useEditorStore = defineStore('editor', {
     error: null as string | null,
     history: [] as string[],
     historyIndex: -1,
+    /** When the open project was last saved on the server (its updated_at), or null for a new one. */
+    serverUpdatedAt: null as string | null,
   }),
   getters: {
     totalDuration: (state) => projectDuration(state.project),
@@ -95,12 +134,18 @@ export const useEditorStore = defineStore('editor', {
       this.dirty = current !== this.savedSnap || this.projectName !== this.savedName
     },
     /** Marks `snap` / `name` as what the server has (or the clean starting point). */
+    /** Drops a selected clip or lane that no longer exists (after an undo, a removal, a variant resolved). */
+    pruneSelection() {
+      if (this.selectedLaneId && !this.project.lanes.some((l) => l.id === this.selectedLaneId)) this.selectedLaneId = null
+      if (this.selectedClipId && !this.project.lanes.some((l) => l.clips.some((c) => c.id === this.selectedClipId))) this.selectedClipId = null
+    },
     markSaved(snap: string, name: string) {
       this.savedSnap = snap
       this.savedName = name
       this.refreshDirty()
     },
     snapshot() {
+      this.pruneSelection()
       const snap = serialize(this.project)
       // Nothing changed since the last history entry (a click that selected a
       // clip without moving it, a slider dragged back to where it started):
@@ -124,6 +169,7 @@ export const useEditorStore = defineStore('editor', {
       const zoom = this.project.pxPerSecond
       this.project = { ...JSON.parse(this.history[index]), pxPerSecond: zoom }
       this.historyIndex = index
+      this.pruneSelection()
       this.refreshDirty()
     },
     undo() {
@@ -158,6 +204,7 @@ export const useEditorStore = defineStore('editor', {
       this.selectedLaneId = null
       this.history = [serialize(this.project)]
       this.historyIndex = 0
+      this.serverUpdatedAt = null
       this.markSaved(this.history[0], this.projectName)
       this.error = null
     },
@@ -172,7 +219,11 @@ export const useEditorStore = defineStore('editor', {
         this.session++
         this.projectId = full.id
         this.projectName = full.name
-        this.project = full.data
+        // read safely: a project saved by an older version, or damaged, still opens (unknown fields are kept)
+        this.project = normalizeProject(full.data, { channel: defaultChannelSettings, master: defaultMasterSettings, id: () => crypto.randomUUID() })
+        this.serverUpdatedAt = full.updated_at ?? null
+        // an instrument or drum lane's sound is read safely (an odd one becomes the built-in piano or kit)
+        for (const lane of this.project.lanes ?? []) readLane(lane)
         this.playheadSec = 0
         this.playing = false
         this.selectedClipId = null
@@ -185,6 +236,18 @@ export const useEditorStore = defineStore('editor', {
       } finally {
         if (seq === this.loadSeq) this.loading = false
       }
+    },
+    /** Puts a recovery copy of unsaved changes back (one undo step: undo returns to the saved project). */
+    restoreRecovery(project: unknown, name: string) {
+      const zoom = this.project.pxPerSecond
+      this.project = { ...normalizeProject(project, { channel: defaultChannelSettings, master: defaultMasterSettings, id: () => crypto.randomUUID() }), pxPerSecond: zoom }
+      for (const lane of this.project.lanes) readLane(lane)
+      if (name) this.projectName = name
+      this.snapshot()
+    },
+    /** The current project as the undo history stores it (for comparing with a recovery copy). */
+    serialized(): string {
+      return serialize(this.project)
     },
     /**
      * Resolves to true when the project was written and is still the one in
@@ -204,9 +267,11 @@ export const useEditorStore = defineStore('editor', {
           // not be attached to the project that is open now.
           if (session !== this.session) return false
           this.projectId = created.id
+          this.serverUpdatedAt = created.updated_at ?? null
         } else {
-          await projectsApi.updateProject(this.projectId, { name: sentName, data: this.project })
+          const updated = await projectsApi.updateProject(this.projectId, { name: sentName, data: this.project })
           if (session !== this.session) return false
+          this.serverUpdatedAt = updated?.updated_at ?? null
         }
         // Edits made while the request was in flight still count as unsaved.
         // Compare the live project, not the last undo step: a lane rename
@@ -228,11 +293,32 @@ export const useEditorStore = defineStore('editor', {
       this.snapshot()
       return lane
     },
+    /** Adds an instrument or drum lane (one undo step). */
+    addNoteLane(kind: NoteLaneKind, name: string): TimelineLane {
+      const lane = newLane(numberedName(name, this.project.lanes.map((l) => l.name)), kind)
+      // the name follows the lane's sound until the user types one
+      lane.autoName = true
+      this.project.lanes.push(lane)
+      this.snapshot()
+      return lane
+    },
+    /** A lane's sound or shaping. `commit = false` while a slider moves (the panel commits on release). */
+    setLaneSound(laneId: string, sound: LaneSound, commit = true, soundName?: string) {
+      const lane = this.project.lanes.find((l) => l.id === laneId)
+      // a frozen lane plays its audio: its sound waits until it is unfrozen
+      if (!lane || !isNoteLane(lane) || lane.frozen) return
+      lane.sound = sound
+      if (lane.autoName && soundName?.trim()) lane.name = numberedName(soundName.trim(), this.project.lanes.filter((l) => l !== lane).map((l) => l.name))
+      if (commit) this.snapshot()
+      else this.markDirty()
+    },
     /** Adds several lanes in one undo step (the variants of an AI part). Returns their ids. */
-    insertLanes(specs: { name: string; colorId?: string; muted?: boolean; volume?: number; clips: Clip[] }[]): string[] {
+    insertLanes(specs: LaneSpec[]): string[] {
       const ids: string[] = []
       for (const spec of specs) {
-        const lane = newLane(spec.name)
+        const lane = newLane(spec.name, spec.kind)
+        if (spec.sound) lane.sound = spec.sound
+        if (spec.autoName) lane.autoName = true
         if (spec.colorId) lane.colorId = spec.colorId
         lane.settings.muted = !!spec.muted
         if (spec.volume != null) lane.settings.volume = spec.volume
@@ -244,18 +330,79 @@ export const useEditorStore = defineStore('editor', {
       return ids
     },
     /**
+     * "A sound from any audio": new lanes right below `afterLaneId` (`lanes`), or a lane's new sound with clips added
+     * (`onLane`), and the audio clip it came from muted (`muteClipId`, kept to compare). One undo step; returns the
+     * new lanes' ids.
+     */
+    soundFromAudio(o: {
+      afterLaneId: string
+      lanes?: LaneSpec[]
+      onLane?: { laneId: string; sound: LaneSound; clips?: Clip[]; soundName?: string }
+      muteClipId?: string
+    }): string[] {
+      const ids: string[] = []
+      let at = this.project.lanes.findIndex((l) => l.id === o.afterLaneId)
+      at = at < 0 ? this.project.lanes.length : at + 1
+      for (const spec of o.lanes ?? []) {
+        const lane = newLane(numberedName(spec.name, this.project.lanes.map((l) => l.name)), spec.kind)
+        if (spec.sound) lane.sound = spec.sound
+        if (spec.colorId) lane.colorId = spec.colorId
+        if (spec.muted) lane.settings.muted = true
+        lane.clips.push(...spec.clips)
+        this.project.lanes.splice(at++, 0, lane)
+        ids.push(lane.id)
+      }
+      if (o.onLane) {
+        const lane = this.project.lanes.find((l) => l.id === o.onLane!.laneId)
+        if (lane && isNoteLane(lane) && !lane.frozen) {
+          lane.sound = o.onLane.sound
+          if (lane.autoName && o.onLane.soundName?.trim()) lane.name = numberedName(o.onLane.soundName.trim(), this.project.lanes.filter((l) => l !== lane).map((l) => l.name))
+          lane.clips.push(...(o.onLane.clips ?? []))
+        }
+      }
+      if (o.muteClipId) {
+        const clip = this.project.lanes.flatMap((l) => l.clips).find((c) => c.id === o.muteClipId)
+        if (clip) clip.muted = true
+      }
+      this.snapshot()
+      return ids
+    },
+    /**
+     * Freezes an instrument or drum lane: `audio` (its notes rendered, see EditorPage.freezeLane) becomes the lane's
+     * one clip; the note clips are kept for Unfreeze. One undo step; false when the lane cannot be frozen.
+     */
+    freezeLane(laneId: string, audio: Clip): boolean {
+      const lane = this.project.lanes.find((l) => l.id === laneId)
+      if (!lane || !isNoteLane(lane) || lane.frozen) return false
+      lane.frozen = { clips: lane.clips, at: audio.timelineStart - audio.trimStart * stretchFactor(audio, this.project.bpm), clipId: audio.id }
+      lane.clips = [audio]
+      if (this.selectedClipId && !lane.clips.some((c) => c.id === this.selectedClipId) && lane.frozen.clips.some((c) => c.id === this.selectedClipId)) this.selectedClipId = audio.id
+      this.snapshot()
+      return true
+    },
+    /** Brings a frozen lane's note clips back (moved as far as its audio was moved) in place of the audio. One undo step. */
+    unfreezeLane(laneId: string) {
+      const lane = this.project.lanes.find((l) => l.id === laneId)
+      if (!lane?.frozen) return
+      lane.clips = unfreezeClips(lane.frozen, freezeOrigin(lane, this.project.bpm))
+      delete lane.frozen
+      this.snapshot()
+    },
+    /**
      * Replaces a lane that plays one whole track (`sourceUrl`) with one lane per stem of that track: every clip is
      * copied onto each stem lane with the same position, trims, fades and warp, and each stem lane takes the
      * lane's volume, pan and effects. One undo step. Returns the new lane ids ([] if the lane is gone or holds
      * other sources too).
      */
-    splitLaneIntoStems(laneId: string, sourceUrl: string, stems: { label: string; url: string; colorId: string }[]): string[] {
+    splitLaneIntoStems(laneId: string, sourceUrl: string, stems: { label: string; url: string; colorId: string }[], shortNames = false): string[] {
       const idx = this.project.lanes.findIndex((l) => l.id === laneId)
       const lane = this.project.lanes[idx]
-      if (!lane || !stems.length || lane.clips.some((c) => c.sourceUrl !== sourceUrl)) return []
+      if (!lane || !stems.length || isNoteLane(lane) || lane.clips.some((c) => c.sourceUrl !== sourceUrl || c.type === 'midi')) return []
       const settings = JSON.stringify(lane.settings)
+      // short: the stem's name alone (a file just imported), so it is not cut off in the track's narrow header
+      const others = this.project.lanes.filter((l) => l !== lane).map((l) => l.name)
       const stemLanes = stems.map((s) => {
-        const stemLane = newLane(`${lane.name}: ${s.label}`)
+        const stemLane = newLane(shortNames ? numberedName(s.label, others) : `${lane.name}: ${s.label}`)
         stemLane.colorId = s.colorId
         stemLane.settings = JSON.parse(settings)
         stemLane.clips = lane.clips.map((c) => ({ ...c, id: crypto.randomUUID(), sourceUrl: s.url, sourceLabel: `${c.sourceLabel}: ${s.label}` }))
@@ -313,14 +460,21 @@ export const useEditorStore = defineStore('editor', {
         for (const clip of lane.clips) {
           const ts = clip.timelineStart
           const te = clipEnd(clip, bpm)
-          if (clip.type === 'midi' || clip.muted || te <= start || ts >= end) {
+          // a legacy MIDI clip on an audio lane is left alone; an instrument or drum lane's note clips are held too
+          if ((clip.type === 'midi' && !isNoteLane(lane)) || clip.muted || te <= start || ts >= end) {
             next.push(clip)
             continue
           }
           const sf = stretchFactor(clip, bpm)
           const at = (time: number) => clip.trimStart + (time - ts) / sf // timeline -> source seconds
+          // note clips: each piece takes its own notes, the ones crossing a cut shortened (as splitClip does)
+          // a repeating or linked clip keeps its notes whole in every piece (only the windows differ)
+          const midi = clip.type === 'midi' && !keepsNotesWhole(clip)
+          const [beforeNotes, fromStart] = midi ? splitNotes(clip.notes ?? [], at(Math.max(ts, start))) : [undefined, undefined]
+          const [innerNotes, afterNotes] = midi ? splitNotes(fromStart ?? [], at(Math.min(te, end))) : [undefined, undefined]
+          const whole = clip.type === 'midi' && !midi
           const pieces: Clip[] = []
-          if (ts < start) pieces.push({ ...clip, id: crypto.randomUUID(), trimEnd: at(start), fadeOutDuration: fadeOut })
+          if (ts < start) pieces.push({ ...clip, id: crypto.randomUUID(), trimEnd: at(start), fadeOutDuration: fadeOut, ...(midi ? { notes: beforeNotes } : whole ? { notes: clip.notes?.map((n) => ({ ...n })) } : {}) })
           const inner: Clip = {
             ...clip,
             id: crypto.randomUUID(),
@@ -328,10 +482,11 @@ export const useEditorStore = defineStore('editor', {
             trimStart: at(Math.max(ts, start)),
             trimEnd: at(Math.min(te, end)),
             muted: true,
+            ...(midi ? { notes: innerNotes } : whole ? { notes: clip.notes?.map((n) => ({ ...n })) } : {}),
           }
           pieces.push(inner)
           if (te > end) {
-            pieces.push({ ...clip, id: crypto.randomUUID(), timelineStart: end, trimStart: at(end), fadeInDuration: fadeIn })
+            pieces.push({ ...clip, id: crypto.randomUUID(), timelineStart: end, trimStart: at(end), fadeInDuration: fadeIn, ...(midi ? { notes: afterNotes } : whole ? { notes: clip.notes?.map((n) => ({ ...n })) } : {}) })
           }
           next.push(...pieces)
           held.push({ laneId: lane.id, original: { ...clip }, pieceIds: pieces.map((p) => p.id), innerId: inner.id })
@@ -345,12 +500,14 @@ export const useEditorStore = defineStore('editor', {
       const lane = this.project.lanes.find((l) => l.id === laneId)
       if (lane) {
         lane.name = name
+        // typed by hand: it stops following the sound
+        delete lane.autoName
         this.markDirty()
       }
     },
     removeLane(laneId: string) {
       this.project.lanes = this.project.lanes.filter((l) => l.id !== laneId)
-      if (this.selectedLaneId === laneId) this.selectedLaneId = null
+      // the selection goes with the lane (a clip on it too): snapshot prunes it
       this.snapshot()
     },
     updateLaneColor(laneId: string, colorId: string) {
@@ -362,7 +519,8 @@ export const useEditorStore = defineStore('editor', {
     },
     addClip(laneId: string, clip: Clip) {
       const lane = this.project.lanes.find((l) => l.id === laneId)
-      if (lane) {
+      // a frozen lane takes no new notes until it is unfrozen
+      if (lane && !(lane.frozen && clip.type === 'midi')) {
         lane.clips.push(clip)
         this.snapshot()
       }
@@ -392,14 +550,19 @@ export const useEditorStore = defineStore('editor', {
         // 0.001 margin to prevent splitting exactly at boundaries
         if (time <= clip.timelineStart + 0.001 || time >= clipEnd(clip, this.project.bpm) - 0.001) return null
         const cut = clip.trimStart + (time - clip.timelineStart) / sf
+        // a note clip's notes go to the half they start in; one crossing the cut is shortened to end there. A repeating
+        // or linked clip keeps its notes whole in both halves: only the windows move.
+        const [leftNotes, rightNotes] = !clip.notes ? [undefined, undefined]
+          : keepsNotesWhole(clip) ? [clip.notes, clip.notes.map((n) => ({ ...n }))] : splitNotes(clip.notes, cut)
         const right: Clip = {
           ...clip,
-          notes: clip.notes?.map((n) => ({ ...n })),
+          notes: rightNotes,
           id: crypto.randomUUID(),
           timelineStart: time,
           trimStart: cut,
           fadeInDuration: undefined,
         }
+        if (leftNotes) clip.notes = leftNotes
         clip.trimEnd = cut
         clip.fadeOutDuration = undefined
         lane.clips.push(right)
@@ -432,19 +595,64 @@ export const useEditorStore = defineStore('editor', {
       if (this.selectedClipId && !lane.clips.some((c) => c.id === this.selectedClipId)) this.selectedClipId = null
       this.snapshot()
     },
+    /** A clip's fields; its linked copies take the content part (notes, bars, repeat) too. */
     updateClip(clipId: string, patch: Partial<Clip>, commit = false) {
-      for (const lane of this.project.lanes) {
-        const clip = lane.clips.find((c) => c.id === clipId)
-        if (clip) {
-          Object.assign(clip, patch)
-          if (commit) {
-            this.snapshot()
-          } else {
-            this.markDirty()
-          }
-          return
+      const edits = linkedPatch(this.project.lanes, clipId, patch)
+      let found = false
+      for (const e of edits) {
+        for (const lane of this.project.lanes) {
+          const clip = lane.clips.find((c) => c.id === e.clipId)
+          if (clip) { Object.assign(clip, e.patch); if (e.clipId === clipId) found = true; break }
         }
       }
+      if (!found) return
+      if (commit) this.snapshot()
+      else this.markDirty()
+    },
+    /**
+     * A copy of a clip on its lane at the first free place at or after its end (on the grid when `step` is given):
+     * a plain copy, or a linked one that shares its notes with the original. One undo step; returns the copy's id.
+     */
+    duplicateClip(clipId: string, o: { linked?: boolean; step?: number } = {}): string | null {
+      const bpm = this.project.bpm
+      for (const lane of this.project.lanes) {
+        const clip = lane.clips.find((c) => c.id === clipId)
+        if (!clip) continue
+        const dur = clipDuration(clip, bpm)
+        const offset = clip.type === 'midi' ? clip.trimStart * stretchFactor(clip, bpm) : 0
+        const taken = lane.clips.map((c) => ({ start: c.timelineStart, end: clipEnd(c, bpm) }))
+        const at = firstFreeStart(taken, clip.timelineStart + dur, dur, o.step ?? 0, offset)
+        let linkId: string | undefined
+        if (o.linked && clip.type === 'midi') {
+          linkId = clip.linkId ?? crypto.randomUUID()
+          clip.linkId = linkId
+        }
+        const copy = copyClip(clip, { timelineStart: at })
+        if (linkId) copy.linkId = linkId
+        else delete copy.linkId
+        lane.clips.push(copy)
+        this.selectedClipId = copy.id
+        this.snapshot()
+        return copy.id
+      }
+      return null
+    },
+    /** Unlinks a clip from its copies (a lone remaining copy is unlinked too). One undo step. */
+    makeIndependent(clipId: string) {
+      const all = this.project.lanes.flatMap((l) => l.clips)
+      const clip = all.find((c) => c.id === clipId)
+      if (!clip?.linkId) return
+      const id = clip.linkId
+      delete clip.linkId
+      const rest = all.filter((c) => c.linkId === id)
+      if (rest.length === 1) delete rest[0].linkId
+      this.snapshot()
+    },
+    /** "Repeat the content" on or off for a note clip (and its linked copies). One undo step. */
+    setClipLoop(clipId: string, on: boolean) {
+      const clip = this.project.lanes.flatMap((l) => l.clips).find((c) => c.id === clipId)
+      if (!clip || clip.type !== 'midi') return
+      this.updateClip(clipId, loopPatch(clip, on), true)
     },
     /**
      * `commit = false` applies a slider's intermediate value without an undo
@@ -470,14 +678,25 @@ export const useEditorStore = defineStore('editor', {
       this.project.bpm = Math.max(20, Math.min(999, bpm))
       this.snapshot()
     },
+    /** The song's key for the piano roll; null = found from the notes. One undo step. */
+    setKey(key: string | null) {
+      if (key) this.project.key = key
+      else delete this.project.key
+      this.snapshot()
+    },
     toggleSnap() {
       this.project.snapEnabled = !this.project.snapEnabled
       this.snapshot()
     },
+    setSnapResolution(resolution: SnapResolution) {
+      if (resolution === 'auto') delete this.project.snapResolution
+      else this.project.snapResolution = resolution
+      this.snapshot()
+    },
     toggleLoop() {
       if (!this.project.loopRegion) {
-        // Cover the whole project; 10 s when it is still empty.
-        this.project.loopRegion = { start: 0, end: this.totalDuration > 0.1 ? this.totalDuration : 10, enabled: true }
+        // The whole project in whole bars; 4 bars when it is still empty.
+        this.project.loopRegion = { start: 0, end: defaultLoopEnd(this.totalDuration, this.project.bpm), enabled: true }
       } else {
         this.project.loopRegion.enabled = !this.project.loopRegion.enabled
       }

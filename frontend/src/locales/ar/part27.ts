@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "محوّل YuE2 للموسيقى بلا غناء",
-        "text": "يتيح لـ YuE2 صنع مقطوعات موسيقية بلا غناء. LoRA من Mothersuperior، بترخيص CC BY-NC 4.0 مثل YuE2 نفسه."
+        "text": "يتيح لـ YuE2 صنع مقطوعات موسيقية بلا غناء. LoRA من Mothersuperior بترخيص CC BY-NC 4.0؛ وتسمح بطاقة نموذجه بالاستخدام غير التجاري فقط."
       },
       "ace-music-main": {
         "name": "النماذج الأساسية لـ ACE Music",

@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "מתאם אינסטרומנטלי של YuE2",
-        "text": "מאפשר ל-YuE2 ליצור קטעים אינסטרומנטליים, שירים בלי שירה. LoRA מאת Mothersuperior, ברישיון CC BY-NC 4.0 כמו YuE2 עצמו."
+        "text": "מאפשר ל-YuE2 ליצור קטעים אינסטרומנטליים, שירים בלי שירה. LoRA מאת Mothersuperior ברישיון CC BY-NC 4.0; כרטיס המודל שלו מתיר שימוש לא מסחרי בלבד."
       },
       "ace-music-main": {
         "name": "מודלי הליבה של ACE Music",

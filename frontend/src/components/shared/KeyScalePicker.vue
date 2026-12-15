@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SCALE_MODES, TONICS, aceKeyScale, formatKeyScale, isPlainKey, modeKey, parseKeyScale } from '../../utils/keyScale'
+import { displayAccidentals } from '../../audio/score/theory'
 
 /** The key as "<tonic> <scale id>" ("D dorian"); '' = not set. */
 const model = defineModel<string>({ required: true })
@@ -24,7 +25,7 @@ const modeLabel = computed(() => modes.value.find((m) => m.id === modeId.value)?
 const aceKeyLabel = computed(() => {
   const k = aceKeyScale(model.value)
   const m = /^(\S+) (major|minor)$/.exec(k)
-  return m ? `${m[1]} ${t(`score.chips.${m[2]}`)}` : k
+  return m ? `${displayAccidentals(m[1])} ${t(`score.chips.${m[2]}`)}` : k
 })
 
 function setTonic(value: string): void {
@@ -111,7 +112,7 @@ function onKeydown(e: KeyboardEvent): void {
         @change="setTonic(($event.target as HTMLSelectElement).value)"
       >
         <option value="">{{ emptyLabel }}</option>
-        <option v-for="n in TONICS" :key="n" :value="n">{{ n }}</option>
+        <option v-for="n in TONICS" :key="n" :value="n">{{ displayAccidentals(n) }}</option>
       </select>
       <div class="relative min-w-0 flex-1">
         <input

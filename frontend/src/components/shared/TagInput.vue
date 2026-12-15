@@ -188,10 +188,10 @@ function selectSuggestion(s: string): void {
   <div class="relative">
     <!-- the field itself has no outline: the box shows the focus instead -->
     <div
-      class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-panel-2 p-2 focus-within:border-accent1/60 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent1"
+      class="ef-tags flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-panel-2 p-2.5 focus-within:border-accent1/60 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent1"
       @click="onBoxClick"
     >
-      <span v-for="tag in tags" :key="tag" class="flex items-center gap-0.5 rounded-full py-0.5 ps-2 pe-0.5 text-xs text-text" :class="replacing ? 'bg-accent1/30' : 'bg-panel'">
+      <span v-for="tag in tags" :key="tag" class="ef-tag flex h-[1.875rem] items-center gap-0.5 rounded-lg ps-2.5 pe-0.5 text-[13.5px] text-text" :class="replacing ? 'bg-accent1/30' : 'bg-panel'">
         {{ tag }}
         <!-- 24px target inside a 20px chip: the negative margin keeps the chip's height -->
         <button
@@ -199,12 +199,15 @@ function selectSuggestion(s: string): void {
           :aria-label="t('tagInput.removeTag', { tag })" :title="t('tagInput.removeTag', { tag })" @click="removeTag(tag, true)"
         ><span aria-hidden="true">✕</span></button>
       </span>
+      <!-- with tags in the box the field only needs room for a word being typed: "Clear" then stays on the last tag
+           row instead of taking a row of its own -->
       <input
         :id="id"
         ref="inputEl"
         v-model="draft"
         type="text"
-        class="min-w-[8rem] flex-1 bg-transparent text-sm text-text placeholder:text-text-dim focus:outline-none"
+        class="min-h-[1.875rem] flex-1 bg-transparent text-[14.5px] text-text placeholder:text-text-dim focus:outline-none"
+        :class="tags.length ? 'min-w-12' : 'min-w-[8rem]'"
         :placeholder="tags.length ? '' : placeholder"
         :aria-label="ariaLabel || (id ? undefined : placeholder)"
         :aria-describedby="describedby || undefined"
@@ -217,7 +220,7 @@ function selectSuggestion(s: string): void {
       <button
         v-if="tags.length"
         type="button"
-        class="min-h-6 shrink-0 rounded px-1 text-xs text-text-dim hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1"
+        class="ef-tags-clear min-h-7 shrink-0 rounded px-1.5 text-[13px] text-text-dim hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1"
         :title="t('tagInput.clearAllTitle')"
         @click="clearAll"
       >

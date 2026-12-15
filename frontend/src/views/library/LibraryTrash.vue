@@ -78,7 +78,7 @@ onBeforeUnmount(disarm)
     <div v-else class="p-2">
       <template v-for="track in rows" :key="track.id">
         <div
-          class="group flex min-h-12 max-w-[56rem] cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1.5"
+          class="group flex min-h-12 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1.5"
           :class="selectedId === track.id ? 'bg-accent1/15' : checked(track.id) ? 'bg-accent1/[0.07]' : 'hover:bg-panel-2/70'"
           @click="emit('open', track)"
         >

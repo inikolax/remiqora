@@ -1,5 +1,6 @@
 import type { ChannelSettings, MasterSettings } from './mixerEngine'
 import type { MidiNote } from './miniMidiPlayer'
+import type { LaneSound } from './noteClips'
 
 export type ClipType = 'audio' | 'midi'
 
@@ -19,6 +20,19 @@ export interface Clip {
   warpEnabled?: boolean
   originalBpm?: number
   notes?: MidiNote[]
+  /**
+   * A note clip's length in bars at `originalBpm` (4/4): what its right edge can be trimmed out to. Notes are kept
+   * in source seconds at `originalBpm`, with `warpEnabled` on, so `stretchFactor` keeps them on the beat when the
+   * project tempo changes. Missing on older MIDI clips: then the last note's end is the cap.
+   */
+  bars?: number
+  /**
+   * A note clip that repeats its content [0, bars) across its window (dragged out past its end, or "Repeat the
+   * content"): the window may be longer than `bars`, the notes stay one pattern.
+   */
+  loop?: boolean
+  /** Linked copies share this id: their notes, bars, repeat and tempo are one (noteClips.linkedPatch). */
+  linkId?: string
   instrument?: 'sawtooth' | 'square' | 'sine' | 'triangle'
   muted?: boolean
   solo?: boolean
@@ -27,12 +41,26 @@ export interface Clip {
 /** What a click on a clip does: move and trim it, cut it in two, or erase a piece of it. */
 export type EditorTool = 'select' | 'knife' | 'eraser'
 
+/** What a lane plays: audio clips (missing kind, as in every older project), or note clips with a sound. */
+export type LaneKind = 'audio' | 'instrument' | 'drums'
+
 export interface TimelineLane {
   id: string
   name: string
   clips: Clip[]
   settings: ChannelSettings
   colorId?: string
+  /** Missing = audio. */
+  kind?: LaneKind
+  /** An instrument or drum lane's sound and shaping (the Sampler's JSON, with its version; see audio/noteClips.ts). */
+  sound?: LaneSound
+  /** The name follows the lane's sound (a new instrument or drum lane) until the user types one. */
+  autoName?: boolean
+  /**
+   * An instrument or drum lane frozen to audio (audio/laneFreeze.ts): `clips` then holds the rendered audio clip, and
+   * this keeps the note clips (and where the audio started, and its clip's id) for "Unfreeze".
+   */
+  frozen?: { clips: Clip[]; at: number; clipId?: string }
 }
 
 export interface TimelineProject {
@@ -42,8 +70,18 @@ export interface TimelineProject {
   pxPerSecond: number
   bpm: number
   snapEnabled: boolean
+  /** What the magnet snaps to; missing = "auto" (a step that follows the zoom, as in older projects). */
+  snapResolution?: SnapResolution
   loopRegion?: { start: number; end: number; enabled: boolean }
+  /**
+   * The song's key for the piano roll ("Am", "C", "Ddor": score/theory parseKey): its scale is marked in the roll,
+   * chords are built from it, "Keep notes in key" snaps to it. Missing = found from the notes (abcWriter.detectKey).
+   */
+  key?: string
 }
+
+/** The magnet's grid: from the zoom, or a fixed note value of the project tempo (4/4). */
+export type SnapResolution = 'auto' | 'bar' | 'beat' | '1/8' | '1/16'
 
 /**
  * Ratio between stretched (timeline) seconds and source seconds for a clip.
@@ -101,6 +139,26 @@ export function projectDuration(project: TimelineProject): number {
   let max = 0
   for (const lane of project.lanes) {
     for (const clip of lane.clips) {
+      max = Math.max(max, clipEnd(clip, project.bpm))
+    }
+  }
+  return max
+}
+
+/**
+ * Where the audible part of the project ends: like projectDuration, but past muted clips, clips left out by another
+ * clip's solo, and lanes silenced by their mute, another lane's solo or a zero volume. An export ends here (plus the
+ * effects' tail), so a muted clip far to the right does not add silence to the file.
+ */
+export function audibleDuration(project: TimelineProject): number {
+  const laneSolo = project.lanes.some((l) => l.settings.solo)
+  const clipSolo = project.lanes.some((l) => l.clips.some((c) => c.solo))
+  let max = 0
+  for (const lane of project.lanes) {
+    const s = lane.settings
+    if (s.muted || (laneSolo && !s.solo) || !(s.volume > 0)) continue
+    for (const clip of lane.clips) {
+      if (clip.muted || (clipSolo && !clip.solo)) continue
       max = Math.max(max, clipEnd(clip, project.bpm))
     }
   }

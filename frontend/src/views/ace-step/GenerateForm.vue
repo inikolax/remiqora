@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import KeyScalePicker from '../../components/shared/KeyScalePicker.vue'
-import { aceKeyScale, formatKeyScale, normalizeKeyScale, parseKeyScale, withScaleHint } from '../../utils/keyScale'
+import { aceKeyScale, normalizeKeyScale, withScaleHint } from '../../utils/keyScale'
 import { withMetaHints } from '../../utils/aceHints'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch, watchEffect } from 'vue'
 import { defaultTitle } from '../../utils/songTitle'
 import { useI18n } from 'vue-i18n'
 import { useAceStepStore } from '../../stores/aceStep'
@@ -11,31 +11,40 @@ import type { GenerateMusicRequest } from '../../api/aceStep'
 import type { JobLora } from '../../api/jobs'
 import { useLoraRegistry } from '../../composables/useLoraRegistry'
 import ChipGroup from '../../components/shared/ChipGroup.vue'
-import CollapsibleDetails from '../../components/shared/CollapsibleDetails.vue'
 import HelpModal from '../../components/shared/HelpModal.vue'
 import MakeCoverOption from '../../components/shared/MakeCoverOption.vue'
 import HelpIconButton from '../../components/shared/HelpIconButton.vue'
 import HelpBody from '../../components/shared/help/HelpBody.vue'
+import PromptHelp from '../../components/shared/help/PromptHelp.vue'
 import HelpSection from '../../components/shared/help/HelpSection.vue'
 import HelpList from '../../components/shared/help/HelpList.vue'
 import HelpTable from '../../components/shared/help/HelpTable.vue'
-import HelpExamples from '../../components/shared/help/HelpExamples.vue'
 import TagInput from '../../components/shared/TagInput.vue'
 import StyleScriptNote, { hasNonLatinTag } from '../../components/shared/StyleScriptNote.vue'
 import ParamGroups from '../../components/shared/params/ParamGroups.vue'
-import SimpleChoices from '../../components/shared/params/SimpleChoices.vue'
-import type { SimpleChoice } from '../../components/shared/params/SimpleChoices.vue'
-import ParamConsole from '../../components/shared/params/ParamConsole.vue'
+import AssistantButton from '../create/AssistantButton.vue'
+import AssistantNote from '../create/AssistantNote.vue'
+import AssistantDialog from '../create/AssistantDialog.vue'
+import { publishFormFields, run as assistRun, startWrite, stopWrite, writingField } from '../create/assistantRun'
+import { noteInsert } from '../create/insertNotes'
+import SoundRow from '../../components/shared/sheet/SoundRow.vue'
+import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
+import SeedInline from '../../components/shared/sheet/SeedInline.vue'
+import SeedField from '../../components/shared/sheet/SeedField.vue'
+import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
+import QualitySeg from '../../components/shared/sheet/QualitySeg.vue'
+import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
+import InspectorSection from '../../components/shared/sheet/InspectorSection.vue'
+import { useInspector } from '../../components/shared/sheet/useInspector'
+import type { InspSection } from '../../components/shared/sheet/useInspector'
 import PresetMenu from '../../components/shared/PresetMenu.vue'
 import { useEngineStart } from '../../composables/useEngineStart'
-import { changedParts, resetRow, rowChanged } from '../../components/shared/params/types'
-import type { ParamGroupSpec } from '../../components/shared/params/types'
-import SlidersIcon from '../../components/shared/icons/SlidersIcon.vue'
+import { resetRow, rowMarked } from '../../components/shared/params/types'
+import type { ParamGroupSpec, ParamRowSpec, ParamSlider } from '../../components/shared/params/types'
+import ParamCell from '../../components/shared/params/ParamCell.vue'
 import ClockIcon from '../../components/shared/icons/ClockIcon.vue'
-import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
-import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
-import GearIcon from '../../components/shared/icons/GearIcon.vue'
-import PopMenu from '../../components/shared/PopMenu.vue'
+import '../../components/shared/engineForm.css'
+import { vEfFoot, vEfPanel, onCreateShortcut, CREATE_KEYS } from '../../components/shared/engineForm'
 import EngineStartNotice from '../../components/shared/EngineStartNotice.vue'
 import LyricsSheet from '../yue2/LyricsSheet.vue'
 import { useOrchestratorStore } from '../../stores/orchestrator'
@@ -48,14 +57,11 @@ import { useLyricsUnfold } from '../../composables/useLyricsUnfold'
 import LyricsUnfoldButton from '../../components/shared/LyricsUnfoldButton.vue'
 import LyricsUnfoldSummary from '../../components/shared/LyricsUnfoldSummary.vue'
 import FormModeToggle from '../../components/shared/FormModeToggle.vue'
-import QualityRow from '../../components/shared/QualityRow.vue'
 import LengthRow from '../../components/shared/LengthRow.vue'
 import { useFormMode } from '../../composables/useFormMode'
 import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
-import { PromptCancelled } from '../../api/assistant'
-import type { WriteProgress } from '../../api/assistant'
 import { useIdeaStore } from '../../stores/idea'
-import { assistantIsReady, writeIntoForm } from '../create/assistantWrite'
+import { assistantIsReady } from '../create/assistantWrite'
 
 const store = useAceStepStore()
 /** The lyrics unfolded over the whole form column (lg up, in memory only). Whatever brings a hidden field into view
@@ -163,6 +169,8 @@ function applyPreset(name: string) {
   if (p.loraPath != null || typeof p.loraScale === 'number') params.lora = { path: p.loraPath, scale: p.loraScale }
   if (params.audio_format === undefined) delete params.audio_format
   store.requestInsertParams(params, { undoable: true })
+  // the line under the header names the preset (the form takes the insert before the next render)
+  void nextTick(() => { if (store.insertUndo) noteInsert('ace_step', toRaw(store.insertUndo), { kind: 'preset', name }) })
 }
 
 function deletePreset(name: string) {
@@ -276,7 +284,7 @@ function applyInsert(params: typeof store.pendingParamsInsert) {
     draftModel = ''
     pickModel(params.model)
   }
-  if (params.batch_size === 1 || params.batch_size === 2 || params.batch_size === 4) batchSize.value = params.batch_size
+  if (params.batch_size === 1 || params.batch_size === 2 || params.batch_size === 3 || params.batch_size === 4) batchSize.value = params.batch_size
   if (params.reuse) {
     // a take's request lists only what differed from the defaults: the rest goes back to them
     setAdv(ADV_DEFAULTS)
@@ -351,7 +359,7 @@ const trackClasses = ref<string[]>([])
 const coverStrength = ref(1)
 
 const duration = ref(120)
-const batchSize = ref<1 | 2 | 4>(1)
+const batchSize = ref<1 | 2 | 3 | 4>(1)
 
 const audioFormat = ref<'mp3' | 'wav' | 'flac'>('mp3')
 const bpm = ref<number | null>(null)
@@ -373,6 +381,10 @@ const seedValue = ref<number | null>(null)
 const selectedModel = ref('')
 
 // What an idea insert would overwrite: the text fields of the mode that is on.
+// what "Own lyrics" holds, for the Assistant window's "will be replaced"
+watchEffect(() => publishFormFields('ace_step', {
+  style: !!customPrompt.value.trim(), lyrics: !!customLyrics.value.trim(), tempo: bpm.value != null || !!keyScale.value.trim(),
+}))
 watchEffect(() => {
   store.formHasText = mode.value === 'simple'
     ? !!simpleQuery.value.trim()
@@ -396,51 +408,33 @@ function setMode(m: Mode): void {
 const assistReady = computed(() => assistantIsReady(engines))
 /** Known not ready (the state has loaded and says so): the line under the field says so, with the way to the model. */
 const assistMissing = computed(() => engines.assistant != null && !assistReady.value)
-const assistCan = computed(() => !!simpleQuery.value.trim() && !assistMissing.value)
+const assistCan = computed(() => !!simpleQuery.value.trim() && !assistMissing.value && !assistRun.writing)
 const assistTitle = computed(() => {
   if (assistMissing.value) return t('create.idea.noAssistant')
   if (!simpleQuery.value.trim()) return t('home.needPhrase')
   return t('aceGen.assistTitle')
 })
-const assistWriting = ref(false)
-const assistStopping = ref(false)
-const assistProgress = ref<WriteProgress | null>(null)
+/** The same one writing as the header's window (assistantRun): the two never write over each other. Its failure is
+ *  said by the line under the header. */
+const assistWriting = computed(() => assistRun.writing && assistRun.engine === 'ace_step')
+const assistStopping = computed(() => assistRun.stopping)
 const assistError = ref('')
-let assistCancel: (() => void) | null = null
 const assistStage = computed(() => {
   if (!assistWriting.value) return ''
   if (assistStopping.value) return t('create.idea.stopping')
-  const p = assistProgress.value
+  const p = assistRun.progress
   if (!p) return t('create.idea.writing')
   const s = t(`promptProgress.stage.${p.stage}`)
   return p.stage === 'writing' || p.stage === 'retrying' ? `${s}, ${p.percent}%` : s
 })
 async function assistWrite(): Promise<void> {
   const text = simpleQuery.value.trim()
-  if (!text || assistWriting.value) return
+  if (!text || assistRun.writing) return
   if (!assistReady.value) { assistError.value = t('create.idea.noAssistant'); return }
-  assistWriting.value = true
-  assistStopping.value = false
   assistError.value = ''
-  // the language picked in the form, else the one picked in the idea line's settings, else the description's own
-  const language = vocalLanguage.value || ideaStore.language || guessVocalLanguage(text)
-  const run = writeIntoForm('ace_step', text, { language }, (p) => { assistProgress.value = p })
-  assistCancel = run.cancel
-  try {
-    await run.done
-  } catch (e) {
-    // stopped by hand: no error, the form stays as it was
-    if (!(e instanceof PromptCancelled)) assistError.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    assistWriting.value = false
-    assistStopping.value = false
-    assistProgress.value = null
-    assistCancel = null
-  }
-}
-function assistStop(): void {
-  assistStopping.value = true
-  assistCancel?.()
+  // the language picked in the form, else the description's own
+  const language = vocalLanguage.value || guessVocalLanguage(text)
+  await startWrite('ace_step', text, { language, noVocals: false, fields: ['style', 'lyrics', 'tempo'] })
 }
 // an edit of the description makes an old error stale
 watch(simpleQuery, () => { if (!assistWriting.value) assistError.value = '' })
@@ -453,14 +447,10 @@ const newLoraPath = ref('')
 const submitting = ref(false)
 const formError = ref('')
 const helpOpen = ref<null | 'style' | 'lyrics' | 'remix' | 'advanced'>(null)
-const helpStyleExamples = computed(() => (tm('aceGen.help.style.examples') as string[]).map((text) => ({ text })))
-/** An example from the help goes into its field, and the help closes. */
-function useStyleExample(i: number) {
-  customPrompt.value = (tm('aceGen.help.style.examples') as string[])[i] ?? customPrompt.value
-  helpOpen.value = null
-}
-function useLyricsExample() {
-  customLyrics.value = t('aceGen.help.lyrics.example')
+/** An example from the help goes into its field (undoable, as a preset is), and the help closes. */
+function useHelpExample(field: 'prompt' | 'lyrics', text: string) {
+  // words need the custom mode and a song with a voice, or they would go into a field that is out of sight
+  store.requestInsertParams(field === 'lyrics' ? { lyrics: text, mode: 'custom', instrumental: false } : { prompt: text }, { undoable: true })
   helpOpen.value = null
 }
 
@@ -605,6 +595,8 @@ function lmAvailable(): boolean {
 
 // Create works while the engine is stopped: the backend's queue starts it for the job.
 const { createLabel } = useEngineStart('ace_step')
+/** Create's text, also its tooltip before the shortcut's keys. */
+const createTitle = computed(() => createLabel(t('aceGen.submit')))
 
 // Create's line: while the engine is stopped, one dim line under the button says what the start costs
 const orchestrator = useOrchestratorStore()
@@ -726,8 +718,7 @@ async function submit() {
   }
   if (guidanceScale.value != null && !isTurbo.value) req.guidance_scale = guidanceScale.value
   if (!isTurbo.value && (adv.cfgStart ?? 0) >= (adv.cfgEnd ?? 1)) {
-    // the two rows are in the manual tuning: show it and focus the "from" number (ParamRow names it by its label)
-    tuningMode.value = 'manual'
+    // the two rows are in the window's tuning: focus the "from" number (ParamRow names it by its label)
     const label = t('aceGen.manual.cfgStart')
     void fail(t('aceGen.cfgIntervalOrder'), 'settings', () =>
       [...document.querySelectorAll<HTMLElement>('#ace-panel-tuning input[type="number"]')].find((x) => x.getAttribute('aria-label') === label))
@@ -774,34 +765,21 @@ async function submit() {
     submitting.value = false
   }
 }
-// ---- Two levels, as in YuE2's form: the song itself (the words or the description, the style, and one row of
-// pills: the reference track, the length, the model), and "Settings" (the seed, the cover, the tuning), a panel that
-// drops from the form's header over the body. A field's area says where it lives. ----
+// ---- The sheet's inspector ("Detailed"): Melody (the reference track), Length, Parameters, Fine tuning. A field's
+// area says where it lives. ----
 type FormArea = 'song' | 'ref' | 'settings'
-const moreOpen = ref(false)
-const moreBtn = ref<HTMLButtonElement | null>(null)
-const morePanel = ref<HTMLElement | null>(null)
-function toggleMore(): void {
-  moreOpen.value = !moreOpen.value
-  if (moreOpen.value) void nextTick(() => morePanel.value?.focus({ preventScroll: true }))
-}
-function closeMore(): void {
-  moreOpen.value = false
-  moreBtn.value?.focus({ preventScroll: true })
-}
-/** Brings a field's area into view: the form (Settings out of the way), the Reference pill's panel, or Settings
- *  (the last two are the detailed form's). */
+const insp = useInspector('ace_step')
+/** At most one section open: a header opens its own and closes the other; the open one's header closes it. */
+function toggleSection(sec: InspSection): void { insp.toggle(sec) }
+/** Brings a field's area into view: the sheet, or the inspector on the section that holds it. */
 function showArea(area: FormArea): void {
   fold()
-  if (area !== 'song') toDetailed()
-  moreOpen.value = area === 'settings'
-  refMenu.value = area === 'ref'
+  if (area === 'song') return
+  toDetailed()
+  insp.section.value = area === 'ref' ? 'melody' : 'fine'
 }
-// Settings opening from anywhere bring the whole form back first
-watch(moreOpen, (open) => { if (open) fold() })
 /** The header's button: unfolding closes Settings and the row's panels, so nothing hidden stays open. */
 function onUnfold(): void {
-  if (!unfolded.value) { moreOpen.value = false; refMenu.value = false; modelMenu.value = false }
   toggleUnfold()
 }
 /** The unfolded row's buttons: the form comes back and the focus goes to the field (the style's input, or the
@@ -812,13 +790,19 @@ function foldTo(sel: string): void {
 }
 // the words are only there in "own words" without "No vocals": leaving that state folds them back
 watch([mode, instrumental], ([m, ins]) => { if (m !== 'custom' || ins) fold() })
-/** Something in Settings is not the usual: a dot on the button, so the closed panel hides no surprise. */
-const moreChanged = computed(() => seedValue.value != null || resettableRows.value.length > 0)
+/** The inspector's "Parameters": tempo, metre, steps (the tuning's own rows: the same state) and the seed (empty =
+ *  random). The key has a two-part picker: it stays in the fine tuning. */
+const mainParams = computed<ParamRowSpec[]>(() => {
+  const byId = new Map(manualRows.value.map((r) => [r.id, r]))
+  const seedRow: ParamRowSpec = { kind: 'slider', id: 'seed', label: t('aceGen.seed'), tech: 'seed', value: seedValue.value, def: 0, auto: t('formMode.params.random'),
+    min: 0, max: 2147483647, step: 1, set: (v) => { seedValue.value = v == null ? null : clamp(Math.round(v), 0, 2147483647) } }
+  return [...['bpm', 'time', 'steps'].map((id) => byId.get(id)).filter((r): r is ParamRowSpec => !!r), seedRow]
+})
 
-// ---- The row under the style: buttons that say the choice and open a panel above ----
-const PILL = 'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 text-xs transition-colors hover:border-text-dim/60 focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-40'
-const refMenu = ref(false)
-const modelMenu = ref(false)
+/** The seed row of "Parameters": the sheet's bottom line shows the same value and sets it through the same `set`. */
+const seedRow = computed(() => mainParams.value.find((r) => r.id === 'seed') as ParamSlider)
+
+// ---- The values the sheet's line and the inspector's closed sections say ----
 const refValue = computed(() => (refLoading.value ? t('aceGen.refLoading') : refAudioFile.value?.name ?? t('aceGen.refPillNone')))
 const lengthValue = computed(() => (lengthIsAuto.value ? t('yueGen.length.auto') : LENGTHS.includes(duration.value) ? lengthLabel(duration.value) : clock(duration.value)))
 /** The unfolded row's short line of the hidden choices (the reference track if any, the length and the model: their
@@ -836,7 +820,6 @@ const choicesSummary = computed(() => {
 const styleScript = computed(() => hasNonLatinTag(customPrompt.value))
 /** "Choose from the library": the pill's panel steps aside for the library's window. */
 function openRefPicker(): void {
-  refMenu.value = false
   refPickerOpen.value = true
 }
 
@@ -884,7 +867,6 @@ function shortModel(name: string): string {
 // values stay and are still sent. ----
 const { simple: simpleForm, toDetailed } = useFormMode()
 // the simple form has none of these: nothing of the detailed form stays open over it
-watch(simpleForm, (on) => { if (on) { moreOpen.value = false; refMenu.value = false; modelMenu.value = false } })
 type AceQuality = 'draft' | 'normal' | 'final'
 const DIT = 'acestep-v15-'
 /** Each step's checkpoint among those on disk (null: none for it): Turbo to try an idea, XL Turbo for most songs
@@ -932,15 +914,6 @@ const aceQualityHint = computed(() => {
   return q === 'final' && loadedModel.value !== id ? `${text} ${t('formMode.aceQuality.loads')}` : text
 })
 
-// ---- Seed: empty lets the engine pick one for each take ----
-const seedRandom = computed(() => seedValue.value == null)
-function toggleSeedRandom() {
-  seedValue.value = seedRandom.value ? Math.floor(Math.random() * 2147483647) : null
-}
-function onSeedInput(e: Event) {
-  const raw = (e.target as HTMLInputElement).value
-  seedValue.value = raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw)
-}
 
 // ---- The tuning: every parameter in groups (the same rows as the other engines' forms) ----
 // ---- The API's other parameters, by hand: null (or the default) leaves each to the engine ----
@@ -992,7 +965,7 @@ useFormDraft('ace_step', {
 })
 // a draft from an older build or edited by hand: only values the form can hold
 if (mode.value !== 'simple' && mode.value !== 'custom') mode.value = 'simple'
-if (![1, 2, 4].includes(batchSize.value)) batchSize.value = 1
+if (![1, 2, 3, 4].includes(batchSize.value)) batchSize.value = 1
 if (!['mp3', 'wav', 'flac'].includes(audioFormat.value)) audioFormat.value = 'mp3'
 if (!TASK_TYPES.value.some((x) => x.value === taskType.value)) taskType.value = 'cover'
 if (!(duration.value > 0)) duration.value = 120
@@ -1014,6 +987,17 @@ watch(installedModels, (list) => {
   pickModel(draftModel)
   draftModel = ''
   draftModelField.value = selectedModel.value
+}, { immediate: true })
+// Turbo cuts steps above 8 to 8 in the request: steps above that, from the draft or put in by a reuse, preset or undo,
+// go back to the model's default, so the form shows what is sent (the model-switch watch above covers only a switch)
+// Only once the model is known: the 'turbo' guess before anything answered, or a draft's own model still waiting for
+// the engine's list, must not cut a base or SFT model's steps.
+const modelKnown = computed(() => !!(selectedModel.value || store.inventory?.default_model || engines.state?.engines?.ace_step?.settings?.dit_model))
+watch([isTurbo, inferenceSteps, modelKnown, draftModelField], ([turbo, steps, known]) => {
+  if (!turbo || !known || steps == null || steps <= 8) return
+  if (draftModel && !/turbo/i.test(draftModel)) return
+  inferenceSteps.value = null
+  inferenceStepsTouched.value = false
 }, { immediate: true })
 // until the draft's model is settled, the default the inventory picks must not overwrite it in the saved draft
 watch(selectedModel, (m) => { if (!draftModel) draftModelField.value = m })
@@ -1060,7 +1044,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => [
       : undefined,
     rows: [
       {
-        kind: 'select', id: 'model', label: t('aceGen.model'), tech: 'model', value: selectedModel.value, def: store.inventory?.default_model ?? selectedModel.value,
+        kind: 'select', id: 'model', formOwned: true, label: t('aceGen.model'), tech: 'model', value: selectedModel.value, def: store.inventory?.default_model ?? selectedModel.value,
         // while the engine is stopped it has no list yet: the checkpoints on disk (the Models page's), and none picked
         // is the one the engine starts with, said as such rather than an empty box
         options: [
@@ -1070,7 +1054,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => [
         set: (v) => { selectedModel.value = v },
       },
       {
-        kind: 'slider', id: 'steps', label: t('yueGen.manual.params.steps'), tech: 'inference_steps', value: inferenceSteps.value, def: modelSteps.value, min: 1, max: isTurbo.value ? 8 : 200, step: 1,
+        kind: 'slider', id: 'steps', label: t('yueGen.manual.params.steps'), title: t('formMode.params.stepsTitle'), tech: 'inference_steps', value: inferenceSteps.value, def: modelSteps.value, min: 1, max: isTurbo.value ? 8 : 200, step: 1,
         warn: isTurbo.value ? t('aceGen.manual.turboSteps') : undefined,
         set: (v) => {
           const steps = v == null ? null : clamp(Math.round(v), 1, isTurbo.value ? 8 : 200)
@@ -1205,7 +1189,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => [
         kind: 'select', id: 'format', label: t('aceGen.format'), tech: 'audio_format', value: audioFormat.value, def: 'mp3',
         options: ['mp3', 'wav', 'flac'].map((x) => ({ value: x, label: x })), set: (v) => { audioFormat.value = v as 'mp3' | 'wav' | 'flac' },
       },
-      { kind: 'slider', id: 'duration', label: t('aceGen.manual.length'), tech: 'audio_duration', value: lengthIsAuto.value ? null : duration.value, def: 120, min: 10, max: 300, step: 5, note: clock,
+      { kind: 'slider', id: 'duration', formOwned: true, label: t('aceGen.manual.length'), tech: 'audio_duration', value: lengthIsAuto.value ? null : duration.value, def: 120, min: 10, max: 300, step: 5, note: clock,
         ...(modelPicksLength.value ? { auto: t('aceGen.simple.auto') } : {}),
         set: (v) => { if (v == null) { if (modelPicksLength.value) lengthAuto.value = true; else duration.value = 120 } else { duration.value = v; lengthAuto.value = false } } },
       { kind: 'toggle', id: 'tiled', label: t('aceGen.manual.tiled'), tech: 'use_tiled_decode', value: adv.tiled, def: true, set: (v) => { adv.tiled = v } },
@@ -1213,14 +1197,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => [
   },
 ])
 const manualRows = computed(() => manualGroups.value.flatMap((g) => g.rows))
-const manualChanged = computed(() => manualRows.value.filter((r) => !r.disabled && rowChanged(r)).length)
-// The model and the length are the form's own pills too: Reset in the tuning leaves them, so it never changes
-// what the form shows under Settings without the user seeing it.
-const SONG_ROWS = new Set(['model', 'duration'])
-const resettableRows = computed(() => manualRows.value.filter((r) => !r.disabled && !SONG_ROWS.has(r.id) && rowChanged(r)))
-function resetManual() {
-  for (const r of resettableRows.value) resetRow(r)
-}
+// The model and the length are formOwned: Reset (resetFine) leaves them, and they are neither marked nor counted.
 
 // ---- Removing a LoRA from the list takes two clicks on the same button, as a take's bin does ----
 const armedLora = ref('')
@@ -1237,140 +1214,154 @@ function askRemoveLora(path: string) {
   disarmLoraTimer = setTimeout(() => { armedLora.value = '' }, 4000)
 }
 onBeforeUnmount(() => { if (disarmLoraTimer) clearTimeout(disarmLoraTimer) })
-// ---- The tuning (in Settings): a few plain choices, or every parameter by hand; the console shows them all at once ----
-const TUNING_MODE_KEY = 'remiqora_ace_tuning_mode'
-const readTuningMode = (): 'simple' | 'manual' => { try { return localStorage.getItem(TUNING_MODE_KEY) === 'manual' ? 'manual' : 'simple' } catch { return 'simple' } }
-const tuningMode = ref<'simple' | 'manual'>(readTuningMode())
-watch(tuningMode, (m) => { try { localStorage.setItem(TUNING_MODE_KEY, m) } catch { /* private window */ } })
-const consoleOpen = ref(false)
-// Turbo has no "more" (it stops at 8); the others double their own default (base 64, SFT 100)
-const moreSteps = computed(() => modelSteps.value * 2)
-const SIMPLE_TEMPOS = [{ id: 'slow', bpm: 80 }, { id: 'medium', bpm: 110 }, { id: 'fast', bpm: 140 }]
-const simpleRows = computed<SimpleChoice[]>(() => [
-  ...(isTurbo.value ? [] : [{
-    id: 'steps', label: t('params.simple.steps'), hint: t('params.simple.stepsHint'),
-    options: [{ id: 'normal', label: t('params.simple.normal', { n: modelSteps.value }) }, { id: 'more', label: t('params.simple.more', { n: moreSteps.value }) }],
-    active: inferenceSteps.value == null ? 'normal' : inferenceSteps.value === moreSteps.value ? 'more' : null,
-    pick: (id: string) => { inferenceSteps.value = id === 'more' ? moreSteps.value : null; inferenceStepsTouched.value = id === 'more' },
-  }]),
-  // no length here: it is the form's Length pill (one control, with Auto); the manual tuning's slider is the same value
-  {
-    id: 'tempo', label: t('aceGen.simple.tempo'), hint: t(modelPicksLength.value ? 'aceGen.simple.tempoWish' : 'aceGen.simple.tempoHint'),
-    options: [{ id: 'auto', label: t('aceGen.simple.auto') }, ...SIMPLE_TEMPOS.map((x) => ({ id: x.id, label: t(`aceGen.simple.${x.id}`, { n: x.bpm }) }))],
-    active: bpm.value == null ? 'auto' : SIMPLE_TEMPOS.find((x) => x.bpm === bpm.value)?.id ?? null,
-    pick: (id: string) => { bpm.value = SIMPLE_TEMPOS.find((x) => x.id === id)?.bpm ?? null },
-  },
-  {
-    id: 'key', label: t('aceGen.simple.key'), hint: t(modelPicksLength.value ? 'aceGen.simple.keyWish' : 'aceGen.simple.keyHint'),
-    options: [{ id: 'auto', label: t('aceGen.simple.auto') }, { id: 'major', label: t('aceGen.simple.major') }, { id: 'minor', label: t('aceGen.simple.minor') }],
-    active: !keyScale.value ? 'auto' : (['major', 'minor'].includes(parseKeyScale(keyScale.value)?.mode.id ?? '') ? parseKeyScale(keyScale.value)!.mode.id : null),
-    // no tonic chosen yet: the plainest keys, C major and A minor; a tonic set by hand stays
-    pick: (id: string) => { keyScale.value = id === 'auto' ? '' : formatKeyScale(parseKeyScale(keyScale.value)?.tonic || (id === 'major' ? 'C' : 'A'), id) },
-  },
-  {
-    id: 'format', label: t('aceGen.format'), hint: t('aceGen.simple.formatHint'),
-    options: ['mp3', 'wav', 'flac'].map((x) => ({ id: x, label: x })), active: audioFormat.value,
-    pick: (id) => { audioFormat.value = id as 'mp3' | 'wav' | 'flac' },
-  },
+
+// ---- the sheet's bottom line and the inspector's closed values ----
+/** The bottom line: the reference track (Melody), the length, and the quality step or the model. */
+const summaryItems = computed<SummaryItem[]>(() => [
+  { label: t('sheet.melody'), value: refAudioFile.value ? refValue.value : t('sheet.byEngine', { engine: 'ACE-Step' }), section: 'melody' },
+  { label: t('sheet.length'), value: lengthValue.value, section: 'length' },
+  // in "Simple" the steps themselves stand at the line's end: the line does not say them twice
+  ...(aceQualityOptions.value.length && simpleForm.value ? [] : [(aceQualityOptions.value.length
+    ? { label: t('yueGen.qualityLabel'), value: t(`yueGen.qualityNames.${aceQuality.value ?? 'own'}`), section: 'params' }
+    : { label: t('aceGen.model'), value: shortModel(modelName.value), section: 'fine' }) as SummaryItem]),
 ])
-/** What the request will carry: the takes and the seed, then what was set by hand. */
-const requestLine = computed(() => [
-  { k: 'batch_size', v: String(batchSize.value), set: false },
-  { k: 'seed', v: seedValue.value == null ? t('yueGen.manual.seedRandom') : String(seedValue.value), set: false },
-  ...changedParts(manualRows.value, { key: keyScale.value }),
-])
+/** The Parameters header, closed: the tempo, the steps and the seed. */
+const paramsValue = computed(() => [
+  bpm.value ?? t('aceGen.simple.auto'),
+  t('formMode.steps', { n: inferenceSteps.value ?? modelSteps.value }, inferenceSteps.value ?? modelSteps.value),
+  seedValue.value ?? t('formMode.params.random'),
+].join(' · '))
+
+/** The fine tuning's groups: every group without what "Parameters" already shows (a parameter lives in one place). */
+const fineGroups = computed(() => {
+  const inParams = new Set(mainParams.value.map((r) => r.id))
+  return manualGroups.value.map((g) => ({ ...g, rows: g.rows.filter((r) => !inParams.has(r.id)) })).filter((g) => g.rows.length)
+})
+/** What the fine tuning changed (its dots, its header's count) and its own Reset: only the rows it shows. */
+const fineChanged = computed(() => fineGroups.value.flatMap((g) => g.rows).filter(rowMarked).length)
+/** Sent too, and not said by the simple sheet: the tempo and the metre. */
+const paramsHidden = computed(() => mainParams.value.filter((r) => (r.id === 'bpm' || r.id === 'time') && rowMarked(r)).length)
+function resetFine(): void {
+  for (const r of fineGroups.value.flatMap((g) => g.rows)) if (rowMarked(r)) resetRow(r)
+}
 </script>
 
 <template>
   <div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-    <div class="flex flex-col rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1">
-      <!-- What to start from, a description or your own words; at the right the form's mode, and in the detailed form
-           Settings and the presets, as icons so the row stays one -->
-      <!-- out of sight while the lyrics are unfolded over the whole form -->
-      <div v-show="!unfolded" class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-3 py-2.5">
-        <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('aceGen.modeLabel')">
+    <!-- The song sheet: what to start from and the mode on top, the idea, the style as one line of tags, then the
+         description or the words (the sheet's one scroll) and the bottom bar with Create. "Detailed" adds the
+         inspector beside it (teleported below). Spacing: engineForm.css -->
+    <div v-ef-panel class="ef-panel flex flex-col overflow-hidden rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1" @keydown="onCreateShortcut" :class="{ 'ef-unfolded': unfolded }">
+      <div v-show="!unfolded" class="ef-head flex shrink-0 flex-wrap items-center border-b border-border" data-assist-form="ace_step">
+        <div v-roving class="ef-seg inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('aceGen.modeLabel')">
           <button
             v-for="m in (['simple', 'custom'] as const)" :key="m" type="button" role="radio" :aria-checked="mode === m"
-            class="px-3 py-1.5 transition-colors" :class="mode === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+            class="transition-colors" :class="mode === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
             @click="setMode(m)"
-          >{{ t(m === 'simple' ? 'aceGen.modeDescribe' : 'aceGen.modeOwn') }}</button>
+          ><span class="ef-long">{{ t(m === 'simple' ? 'aceGen.modeDescribe' : 'aceGen.modeOwn') }}</span><span class="ef-short" aria-hidden="true">{{ t(m === 'simple' ? 'aceGen.modeDescribeShort' : 'aceGen.modeOwnShort') }}</span></button>
         </div>
-        <div class="ms-auto flex items-center gap-1">
-          <template v-if="!simpleForm">
-            <button
-              ref="moreBtn" type="button" class="relative inline-flex h-[1.875rem] w-[1.875rem] items-center justify-center rounded-lg border text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
-              :class="moreOpen ? 'border-accent1/60 bg-accent1/10 text-text' : 'border-border text-text-dim hover:text-text'" :aria-expanded="moreOpen" aria-controls="ace-more" :title="t('yueGen.more')"
-              :aria-label="moreChanged ? `${t('yueGen.more')}, ${t('yueGen.tabs.changed')}` : t('yueGen.more')" @click="toggleMore"
-            >
-              <SlidersIcon class="h-3.5 w-3.5 shrink-0" />
-              <span v-if="moreChanged" class="absolute -end-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent2" aria-hidden="true"></span>
-            </button>
-            <PresetMenu
-              compact :presets="presets" :selected="selectedPresetName"
-              @apply="(name) => { selectedPresetName = name; applyPreset(name) }" @save="(name) => { newPresetName = name; saveCurrentPreset() }" @remove="deletePreset"
-            />
-          </template>
+        <!-- the assistant, in both modes as in the other engines' sheets: its window writes the style, the words and the
+             tempo (into "Own lyrics") -->
+        <AssistantButton engine="ace_step" />
+        <div class="ms-auto flex items-center gap-2">
           <FormModeToggle />
+          <PresetMenu
+            compact :presets="presets" :selected="selectedPresetName"
+            @apply="(name) => { selectedPresetName = name; applyPreset(name) }" @save="(name) => { newPresetName = name; saveCurrentPreset() }" @remove="deletePreset"
+          />
         </div>
       </div>
+      <!-- what the last insert was (the assistant, a preset), with Put back; the assistant's progress line -->
+      <AssistantNote v-show="!unfolded" engine="ace_step" />
+      <AssistantDialog engine="ace_step" />
+      <!-- Style: the style of one's own words, one line of tags that opens into the editor; "By description": the song
+           described in a phrase, in the same place and the same block -->
+      <SoundRow
+        v-if="mode === 'simple'" text :model-value="simpleQuery" :label="t('sheet.style')" :placeholder="t('aceGen.simplePlaceholder')"
+        editor-id="ace-simple" :hint="t('sheet.styleHint.ace_step_simple')" :class="{ 'idea-flash': flash.simple }"
+      >
+        <textarea
+          id="ace-simple" v-model="simpleQuery" rows="2"
+          class="block min-h-[4.5rem] w-full resize-none rounded-[10px] border border-border bg-panel-2 px-3 py-2 text-[14.5px] leading-[1.6] text-text [field-sizing:content] placeholder:text-text-dim/70 focus:border-accent1 focus:outline-1 focus:outline-accent1"
+          :placeholder="t('aceGen.simplePlaceholder')" :readonly="assistWriting" aria-describedby="ace-simple-note"
+        ></textarea>
+      </SoundRow>
+      <SoundRow
+        v-else v-show="!unfolded" :model-value="customPrompt" :label="t('sheet.style')" :placeholder="t('aceGen.stylePlaceholder')"
+        :class="{ 'idea-writing': writingField('ace_step') === 'style' }"
+        editor-id="ace-style" :hint="t('sheet.styleHint.ace_step')"
+      >
+        <template #actions><HelpIconButton :topic="t('aceGen.styleLabel')" @click="helpOpen = 'style'" /></template>
+        <p id="ace-style-hint" class="sr-only">{{ t('aceGen.styleHintFull') }}</p>
+        <!-- the id lands on the tag input's own <input>: the label points at it and validation focuses it -->
+        <TagInput
+          id="ace-style" v-model="customPrompt" :class="{ 'idea-flash': flash.style }" :placeholder="t('aceGen.stylePlaceholder')"
+          :describedby="styleScript ? 'ace-style-hint ace-style-script' : 'ace-style-hint'"
+        />
+        <StyleScriptNote id="ace-style-script" :style-text="customPrompt" :text="t('yueGen.styleNonLatin', { engine: 'ACE-Step' })" />
+      </SoundRow>
 
-      <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- The song itself. The description, or the words, take the height that is left; the style and one row of
-           choices sit under them. It scrolls only when the window is too low for all of it -->
-      <div id="ace-panel-song" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-        <!-- From a description: the engine's language model writes the song -->
-        <div v-if="mode === 'simple'" class="flex flex-col gap-1.5 lg:min-h-48 lg:flex-1">
-          <label class="shrink-0 text-[13px] font-medium text-text" for="ace-simple">{{ t('aceGen.simpleLabel') }}</label>
-          <div class="relative lg:min-h-0 lg:flex-1">
-            <textarea
-              id="ace-simple" v-model="simpleQuery" rows="7" :class="{ 'idea-flash': flash.simple }"
-              class="block min-h-48 w-full resize-none rounded-lg border border-border bg-panel-2 p-2.5 pb-12 text-sm leading-relaxed text-text lg:h-full lg:min-h-0"
-              :placeholder="t('aceGen.simplePlaceholder')" :readonly="assistWriting" aria-describedby="ace-simple-note"
-            ></textarea>
-            <!-- the assistant, quiet in the field's corner: pale until there is a description to write from -->
-            <div class="absolute bottom-2 end-2 flex items-center gap-1.5">
-              <button
-                v-if="assistWriting" type="button"
-                class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-panel px-2.5 py-1 text-xs text-text-dim transition-colors hover:border-status-failed/60 hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-50"
-                :disabled="assistStopping" @click="assistStop"
-              ><SparklesIcon class="h-3.5 w-3.5 animate-pulse text-accent1-text motion-reduce:animate-none" />{{ t('create.idea.stop') }}</button>
-              <button
-                v-else type="button"
-                class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-accent1/40 bg-accent1/10 px-2.5 py-1 text-xs font-medium text-accent1-text transition-colors hover:bg-accent1/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 disabled:cursor-default disabled:border-border disabled:bg-transparent disabled:text-text-dim disabled:opacity-60"
-                :disabled="!assistCan" :title="assistTitle" @click="assistWrite"
-              ><SparklesIcon class="h-3.5 w-3.5" />{{ t('create.idea.write') }}</button>
+      <div class="ef-stage relative flex min-h-0 flex-1 flex-col">
+      <!-- the description or the words: the sheet's one scroll -->
+      <div id="ace-panel-song" class="ef-body flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <!-- From a description: the engine's language model writes the song. The words' place says so, with the two
+             ways to have them now: the assistant writes them (into "Own lyrics", to edit), or one's own -->
+        <div v-if="mode === 'simple'" class="ef-main ef-group gap-2">
+          <div class="ef-gtitle !mb-0.5">
+            <h3 class="ef-gtitle-text">{{ t('aceGen.lyricsLabel') }}</h3>
+            <span class="ms-auto"></span>
+            <HelpIconButton :topic="t('aceGen.lyricsLabel')" @click="helpOpen = 'lyrics'" />
+          </div>
+          <div class="flex min-h-[13rem] flex-col justify-center rounded-[10px] border border-border bg-panel-2/30 px-6 py-8 sm:px-8">
+            <div class="max-w-[34rem] space-y-4">
+              <p class="text-[14px] leading-relaxed text-text-dim">{{ t('aceGen.bySimpleLead') }}</p>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-if="assistWriting" type="button"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[13px] text-text-dim transition-colors hover:border-status-failed/60 hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-50"
+                  :disabled="assistStopping" @click="stopWrite"
+                ><SparklesIcon class="h-3.5 w-3.5 animate-pulse text-accent1-text motion-reduce:animate-none" />{{ t('create.idea.stop') }}</button>
+                <button
+                  v-else type="button" data-ace-write-lyrics
+                  class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-accent1/40 px-3 text-[13px] font-medium text-accent1-text transition-colors hover:bg-accent1/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 disabled:cursor-default disabled:border-border disabled:text-text-dim disabled:opacity-60"
+                  :disabled="!assistCan" :title="assistTitle" @click="assistWrite"
+                ><SparklesIcon class="h-3.5 w-3.5" />{{ t('aceGen.bySimpleWrite') }}</button>
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center rounded-lg border border-border px-3 text-[13px] text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+                  @click="setMode('custom')"
+                >{{ t('aceGen.bySimpleOwn') }}</button>
+              </div>
+              <!-- what the ✦ does, or how it goes: the stage while it writes, its error, or the way to its model -->
+              <p id="ace-simple-note" class="ef-hint" :class="assistError ? 'text-status-failed' : 'text-text-dim'" role="status" aria-live="polite">
+                <span v-if="assistWriting" class="tabular-nums">{{ assistStage }}</span>
+                <template v-else-if="assistError">{{ assistError }}</template>
+                <template v-else-if="assistMissing">
+                  {{ t('create.idea.noAssistantNote') }}
+                  <router-link to="/models" class="rounded text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1">{{ t('create.idea.noAssistantLink') }}</router-link>
+                </template>
+              </p>
+              <p v-if="!lmAvailable()" class="ef-hint text-text-dim">
+                {{ t('aceGen.noLmNote') }}
+                <template v-if="selectedModel && !isTurbo">{{ t('aceGen.noLmBaseNote') }}</template>
+              </p>
             </div>
           </div>
-          <!-- what the ✦ does, or how it goes: the stage while it writes, its error, or the way to its model -->
-          <p id="ace-simple-note" class="shrink-0 text-xs leading-relaxed" :class="assistError ? 'text-status-failed' : 'text-text-dim'" role="status" aria-live="polite">
-            <span v-if="assistWriting" class="tabular-nums">{{ assistStage }}</span>
-            <template v-else-if="assistError">{{ assistError }}</template>
-            <template v-else-if="assistMissing">
-              {{ t('aceGen.assistNote') }} {{ t('create.idea.noAssistantNote') }}
-              <router-link to="/models" class="rounded text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1">{{ t('create.idea.noAssistantLink') }}</router-link>
-            </template>
-            <template v-else>{{ t('aceGen.assistNote') }}</template>
-          </p>
-          <p v-if="!lmAvailable()" class="shrink-0 text-xs leading-relaxed text-text-dim">
-            {{ t('aceGen.noLmNote') }}
-            <template v-if="selectedModel && !isTurbo">{{ t('aceGen.noLmBaseNote') }}</template>
-          </p>
         </div>
 
-        <!-- Your own words, as section blocks or as the text with its tags, and the style under them -->
         <template v-else>
-          <div class="flex flex-col gap-1.5 lg:min-h-48 lg:flex-1">
-            <div class="flex items-center gap-2">
-              <label for="ace-lyrics" class="shrink-0 text-[13px] font-medium text-text">{{ t('aceGen.lyricsLabel') }}</label>
-              <span class="ms-auto min-w-0 truncate text-xs tabular-nums text-text-dim max-sm:invisible">{{ !instrumental && sungLines ? t('yueGen.lines', { n: sungLines }) : '' }}</span>
-              <div v-if="!instrumental" v-roving class="inline-flex shrink-0 overflow-hidden rounded-md border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.sheet.view')">
+          <div class="ef-main ef-group gap-2">
+            <div class="ef-gtitle !mb-0.5">
+              <label for="ace-lyrics" class="ef-gtitle-text">{{ t('aceGen.lyricsLabel') }}</label>
+              <span class="ms-auto min-w-0 truncate text-[13px] tabular-nums text-text-dim max-sm:hidden">{{ !instrumental && sungLines ? t('yueGen.lines', { n: sungLines }) : '' }}</span>
+              <div v-if="!instrumental" v-roving class="ef-seg inline-flex shrink-0 overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('yueGen.sheet.view')">
                 <button
                   v-for="v in (['blocks', 'text'] as const)" :key="v" type="button" role="radio" :aria-checked="lyricsView === v"
-                  class="px-2 py-0.5 transition-colors" :class="lyricsView === v ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:text-text'"
+                  class="transition-colors" :class="lyricsView === v ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:text-text'"
                   @click="lyricsView = v"
                 >{{ t(`yueGen.sheet.${v}`) }}</button>
               </div>
-              <label class="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-dim">
+              <label class="flex min-h-8 shrink-0 cursor-pointer items-center gap-2 text-[13px] text-text-dim">
                 <input v-model="instrumental" type="checkbox" class="rounded border-border" />
                 {{ t('aceGen.noVocal') }}
               </label>
@@ -1379,51 +1370,78 @@ const requestLine = computed(() => [
               <HelpIconButton :topic="t('aceGen.lyricsLabel')" @click="helpOpen = 'lyrics'" />
             </div>
             <LyricsSheet
-              v-if="!instrumental" v-model="customLyrics" :view="lyricsView" input-id="ace-lyrics" :flash="flash.lyrics"
+              v-if="!instrumental" v-model="customLyrics" annotated :view="lyricsView" input-id="ace-lyrics" :flash="flash.lyrics"
+              :class="{ 'idea-writing': writingField('ace_step') === 'lyrics' }"
               :placeholder="t('aceGen.lyricsPlaceholder')"
             />
             <!-- an instrumental: no words; the place they had says why, and the style below sets the music -->
-            <p v-else class="flex min-h-24 items-center justify-center rounded-lg bg-panel-2/50 px-3 py-2 text-center text-xs text-text-dim lg:min-h-0 lg:flex-1">{{ t('aceGen.noVocalHint') }}</p>
+            <p v-else class="flex min-h-24 items-center justify-center rounded-[10px] bg-panel-2/50 px-4 py-3 text-center text-[13px] text-text-dim lg:min-h-0 lg:flex-1">{{ t('aceGen.noVocalHint') }}</p>
           </div>
 
-          <div v-show="!unfolded" class="shrink-0 space-y-1.5">
-            <div class="flex items-center gap-2">
-              <label for="ace-style" class="shrink-0 text-[13px] font-medium text-text">{{ t('aceGen.styleLabel') }}</label>
-              <!-- a short word of advice, the whole of it on hover and read with the field -->
-              <span class="ms-auto min-w-0 truncate text-xs text-text-dim" :title="t('aceGen.styleHintFull')" aria-hidden="true">{{ t('aceGen.styleHint') }}</span>
-              <HelpIconButton :topic="t('aceGen.styleLabel')" @click="helpOpen = 'style'" />
-            </div>
-            <p id="ace-style-hint" class="sr-only">{{ t('aceGen.styleHintFull') }}</p>
-            <!-- the id lands on the tag input's own <input>: the label points at it and validation focuses it -->
-            <TagInput
-              id="ace-style" v-model="customPrompt" :class="{ 'idea-flash': flash.style }" :placeholder="t('aceGen.stylePlaceholder')"
-              :describedby="styleScript ? 'ace-style-hint ace-style-script' : 'ace-style-hint'"
-            />
-            <StyleScriptNote id="ace-style-script" :style-text="customPrompt" :text="t('yueGen.styleNonLatin', { engine: 'ACE-Step' })" />
-          </div>
         </template>
+      </div>
 
-        <!-- the simple form: the quality step (a checkpoint and its steps) in place of the model and Settings -->
-        <QualityRow
-          v-if="simpleForm && aceQualityOptions.length" v-show="!unfolded" id="ace-quality" class="shrink-0"
-          :options="aceQualityOptions" :value="aceQuality" :hint="aceQualityHint"
-          @pick="(q) => setAceQuality(q as AceQuality)" @normal="setAceQuality('normal')"
-        />
-
-        <!-- the reference track and the model: buttons that say the choice, each opens a panel above (the detailed form) -->
-        <div v-show="!unfolded && !simpleForm" id="ace-choices" class="relative flex shrink-0 flex-wrap gap-2">
-          <PopMenu
-            v-model:open="refMenu" :label="t('aceGen.refPill')" :button-label="`${t('aceGen.refPill')}: ${refValue}`" :title="refAudioFile ? `${t('aceGen.taskTypes.' + taskType)}: ${refAudioFile.name}` : undefined"
-            :button-class="[PILL, 'grow basis-40', useRefAudio && 'border-accent1/50 bg-accent1/15']"
+      <!-- Always in view: how many takes, and Create, in one row -->
+      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
+      <div v-ef-foot class="ef-foot sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 lg:static lg:bg-panel-2/60">
+        <p v-if="formError" :id="ERROR_ID" role="alert" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ formError }}</p>
+        <!-- what the inspector holds, as one line (each value opens its section); "Simple" adds the quality steps -->
+        <SummaryLine v-if="!unfolded" :items="summaryItems" :changed="fineChanged" :changed-params="paramsHidden" :current="insp.shown.value" @open="insp.linkToggle">
+          <template #after><SeedInline id="ace-seed-bar" :value="seedRow.value" @update="seedRow.set" /></template>
+          <QualitySeg
+            v-if="simpleForm && aceQualityOptions.length" id="ace-quality" :label="t('yueGen.qualityLabel')" :hint="aceQualityHint"
+            :options="aceQualityOptions" :value="aceQuality" @pick="(q) => setAceQuality(q as AceQuality)"
+          />
+        </SummaryLine>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <!-- lyrics unfolded: the style and the hidden choices as one thin line left of Create (the takes' count shows
+               on the button as "× n"); each folds the form back onto its field -->
+          <LyricsUnfoldSummary
+            v-if="unfolded" :style-text="customPrompt" :summary="choicesSummary.text" :summary-label="choicesSummary.label"
+            @style="foldTo('#ace-style')" @summary="fold(); insp.open('length')"
           >
-            <template #button>
-              <WaveIcon class="h-4 w-4 shrink-0" :class="useRefAudio ? 'text-accent1-text' : 'text-text-dim'" />
-              <span class="shrink-0 text-text-dim">{{ t('aceGen.refPill') }}</span>
-              <span class="min-w-0 truncate font-semibold text-text">{{ refValue }}</span>
-              <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
+            <template #icon>
+              <ClockIcon class="h-3.5 w-3.5 shrink-0 text-text-dim" />
             </template>
+          </LyricsUnfoldSummary>
+          <div v-else class="flex items-center gap-2.5 text-[13.5px]">
+            <span id="ace-takes-label" class="ef-takes-label text-text-dim">{{ t('yueGen.takes') }}</span>
+            <!-- named by the visible word next to it (WCAG 2.5.3: the spoken name matches the label) -->
+            <div v-roving class="ef-seg ef-seg-big inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-labelledby="ace-takes-label">
+              <button
+                v-for="n in ([1, 2, 3, 4] as const)" :key="n" type="button" role="radio" :aria-checked="batchSize === n"
+                class="tabular-nums" :class="batchSize === n ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2'"
+                @click="batchSize = n"
+              >{{ n }}</button>
+            </div>
+          </div>
+          <!-- beside the takes while it fits; a longer name ("Start ACE-Step and create") takes the next row whole -->
+          <button type="button" class="ef-go accent-gradient min-w-0 rounded-[10px] py-2.5 font-semibold text-white disabled:opacity-50" :title="`${createTitle} (${CREATE_KEYS})`" aria-keyshortcuts="Control+Enter Meta+Enter" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting" @click="submit">
+            {{ submitting ? t('aceGen.submitting') : createTitle }}<span v-if="!submitting && batchSize > 1" class="ms-1.5 font-normal">× {{ batchSize }}</span>
+          </button>
+          <!-- the live region is always there (an inserted one is often not read); from lg the session is beside the form -->
+          <p role="status" class="shrink-0 text-xs text-text max-md:empty:hidden lg:sr-only">
+            <a v-if="queuedTakes" href="#create-session" class="underline underline-offset-2 hover:text-accent1" @click.prevent="toSession">{{ t('aceGen.queuedStatus', { n: queuedTakes }) }}</a>
+          </p>
+        </div>
+        <!-- the engine is stopped: Create starts it; one dim line says what that costs -->
+        <!-- the one notice line, kept in its place when empty so the bar has one height in every engine (engineForm.css) -->
+        <div class="ef-notice"><EngineStartNotice v-if="engineStopped" model-id="ace_step" line /></div>
+      </div>
+      </div>
+    </div>
+
+    <!-- The inspector ("Settings ACE-Step", "Detailed"): an accordion, one section open, in the page's inspector column
+         or drawer (CreatePage). Mounted in "Simple" too (its box is hidden then), so a check can open a field -->
+    <Teleport defer to="#sheet-insp-ace_step">
+      <InspectorPanel model-id="ace_step">
+        <!-- the reference track (a cover, a redone range, a part taken out or added): where the melody comes from -->
+        <InspectorSection
+          engine="ace_step" name="melody" :title="t('sheet.melody')" :value="refAudioFile ? refValue : t('sheet.byEngine', { engine: 'ACE-Step' })"
+          :open="insp.section.value === 'melody'" @toggle="toggleSection('melody')"
+        >
             <!-- A reference track: a cover, a redone range, a part taken out or added -->
-            <div class="space-y-3 p-1.5">
+            <div id="ace-ref" class="space-y-3">
               <div class="flex items-center justify-between">
                 <span class="text-[13px] font-medium text-text">{{ t('aceGen.refAudio') }}</span>
                 <HelpIconButton :topic="t('aceGen.refAudio')" @click="helpOpen = 'remix'" />
@@ -1487,232 +1505,94 @@ const requestLine = computed(() => [
                 <p class="mt-1 text-xs text-text-dim">{{ t('aceGen.closenessHint') }}</p>
               </div>
             </div>
-          </PopMenu>
-
-          <PopMenu v-if="models.length > 1" v-model:open="modelMenu" :label="t('aceGen.model')" :button-label="`${t('aceGen.model')}: ${shortModel(modelName)}`" :title="t('aceGen.model')" :button-class="[PILL, 'grow']">
-            <template #button>
-              <GearIcon class="h-4 w-4 shrink-0 text-text-dim" />
-              <span id="ace-model-label" class="sr-only">{{ t('aceGen.model') }}</span>
-              <span class="min-w-0 truncate font-semibold text-text">{{ shortModel(modelName) }}</span>
-              <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
-            </template>
-            <div v-roving class="space-y-0.5" role="radiogroup" aria-labelledby="ace-model-label">
-              <button
-                v-for="m in models" :key="m.name" type="button" role="radio" :aria-checked="selectedModel === m.name"
-                class="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors" :class="selectedModel === m.name ? 'bg-accent1/10' : 'hover:bg-panel-2'"
-                @click="selectedModel = m.name"
-              >
-                <span class="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2" :class="selectedModel === m.name ? 'border-accent1 bg-accent1 shadow-[inset_0_0_0_3px_var(--color-panel)]' : 'border-text-dim/60'" aria-hidden="true"></span>
-                <span class="min-w-0">
-                  <span class="block text-[13px] font-semibold text-text">{{ shortModel(m.name) }}</span>
-                  <span class="block truncate text-xs text-text-dim">{{ m.name }}</span>
-                </span>
-              </button>
-            </div>
-            <p class="px-2.5 pt-2 text-xs text-text-dim">{{ t('aceGen.modelNote') }}</p>
-          </PopMenu>
-        </div>
-
-        <!-- the length in seconds, in both forms: common lengths, or the seconds themselves; from a description Auto
-             leaves it to the model -->
+        </InspectorSection>
+        <InspectorSection
+          engine="ace_step" name="length" :title="t('sheet.length')" :value="lengthValue"
+          :open="insp.section.value === 'length'" @toggle="toggleSection('length')"
+        >
         <LengthRow
-          v-show="!unfolded" id="ace-length" class="shrink-0" input-id="ace-length-seconds"
+          id="ace-length" input-id="ace-length-seconds"
           :model-value="duration" :presets="LENGTH_CHIPS" :min="ACE_MIN_SECONDS" :max="ACE_MAX_SECONDS" :step="1"
           :hint="lengthRowHint" who="ACE-Step" :auto="modelPicksLength" :is-auto="lengthIsAuto"
           @update:model-value="setLength" @auto="lengthAuto = true"
         />
-      </div>
-
-      <!-- Settings: what a song does not need to be made. The panel drops from the header over the body and scrolls
-           inside itself; the form keeps its height, Create stays in reach -->
-      <div v-show="moreOpen" class="absolute inset-0 z-30 bg-bg/60" aria-hidden="true" @click="moreOpen = false"></div>
-      <div
-        v-show="moreOpen" id="ace-more" ref="morePanel" role="dialog" :aria-label="t('yueGen.more')" tabindex="-1"
-        class="absolute inset-x-0 top-0 z-30 flex max-h-full flex-col rounded-b-xl border-b border-text-dim/25 bg-panel shadow-2xl outline-none" @keydown.esc.stop="closeMore"
-      >
-        <div class="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
-          <p class="text-sm font-semibold text-text">{{ t('yueGen.more') }} <span class="ms-1 text-xs font-normal text-text-dim">ACE-Step</span></p>
-          <button
-            type="button" class="ms-auto flex h-7 w-7 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
-            :title="t('common.close')" :aria-label="t('common.close')" @click="closeMore"
-          ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
-        </div>
-        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
-          <!-- the seed: empty (the dice pressed) lets the engine pick one for each take -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label for="ace-seed" class="text-[13px] font-medium text-text">{{ t('aceGen.seed') }}</label>
-            <div class="flex items-center gap-1.5 text-xs">
-              <input
-                id="ace-seed" type="number" :value="seedValue ?? ''" :disabled="seedRandom" :placeholder="t('aceGen.seedPlaceholder')"
-                class="w-36 rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-xs tabular-nums text-text disabled:text-text-dim" @change="onSeedInput"
-              />
-              <!-- a toggle: pressed = a new random seed for each take -->
-              <button
-                type="button" class="min-h-6 min-w-6 rounded-lg border px-2 py-1.5" :class="seedRandom ? 'border-accent1/60 bg-accent1/15 text-text' : 'border-border text-text-dim hover:text-text'"
-                :aria-pressed="seedRandom" :title="t('yueGen.randomSeed')" :aria-label="t('yueGen.randomSeed')" @click="toggleSeedRandom"
-              ><span aria-hidden="true">🎲</span></button>
-            </div>
+        </InspectorSection>
+        <InspectorSection
+          engine="ace_step" name="params" :title="t('sheet.params')" :value="paramsValue"
+          :open="insp.section.value === 'params'" @toggle="toggleSection('params')"
+        >
+          <div class="ef-params">
+            <ParamCell v-for="row in mainParams" :key="row.id" :row="row" :field-id="row.id === 'seed' ? 'ace-seed' : undefined">
+              <template v-if="row.id === 'seed'" #default="{ id }"><SeedField :id="id" :value="seedRow.value" :label="row.label" @update="seedRow.set" /></template>
+            </ParamCell>
           </div>
+        </InspectorSection>
+        <!-- the rest: the model, the plain choices, the after-song option, every group and the LoRA list -->
+        <InspectorSection
+          engine="ace_step" name="fine" fill :title="t('sheet.fine')" :value="t('sheet.byDefault')" :changed="fineChanged"
+          :open="insp.section.value === 'fine'" @toggle="toggleSection('fine')" @reset="resetFine"
+        >
+          <div class="insp-fine">
+          <!-- the checkpoint, the plain choices (presets over the groups' fields) and the after-song option -->
+          <section class="insp-grp">
+            <h4 class="insp-gh">{{ t('sheet.model') }}</h4>
+            <MakeCoverOption engine="ace_step" row />
+          </section>
 
-          <MakeCoverOption engine="ace_step" />
-
-          <!-- The tuning: a few plain choices, or every parameter in groups -->
-          <div id="ace-panel-tuning" class="space-y-3">
-            <p class="text-[13px] font-medium text-text">{{ t('aceGen.tuningTitle') }}</p>
-            <div class="flex flex-wrap items-center gap-2">
-              <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('aceGen.tuningTitle')">
-                <button
-                  v-for="m in (['simple', 'manual'] as const)" :key="m" type="button" role="radio" :aria-checked="tuningMode === m"
-                  class="px-3 py-1.5 transition-colors" :class="tuningMode === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                  @click="tuningMode = m"
-                >{{ t(`yueGen.manual.${m}`) }}</button>
-              </div>
-              <HelpIconButton :topic="t('aceGen.tuningTitle')" @click="helpOpen = 'advanced'" />
-              <template v-if="tuningMode === 'manual'">
-                <span class="ms-auto text-xs text-text-dim">{{ t('yueGen.manual.changed', { n: resettableRows.length, total: manualRows.filter((r) => !SONG_ROWS.has(r.id)).length }) }}</span>
-                <!-- only the tuning's own rows: the model and the length are the form's pills and stay -->
-                <button type="button" class="min-h-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text disabled:cursor-not-allowed disabled:opacity-40" :disabled="!resettableRows.length" @click="resetManual">{{ t('yueGen.manual.reset') }}</button>
-              </template>
-              <!-- the console (every group at once, in a window) opens from Simple too -->
-              <button type="button" class="min-h-6 min-w-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text" :class="tuningMode === 'manual' ? '' : 'ms-auto'" :title="t('yueGen.manual.console')" :aria-label="t('yueGen.manual.console')" @click="consoleOpen = true"><span aria-hidden="true">⤢</span></button>
-            </div>
-            <SimpleChoices v-if="tuningMode === 'simple'" :rows="simpleRows" />
-            <!-- the LoRA in plain view too: the one in use (or none) and the way to train one -->
-            <div v-if="tuningMode === 'simple'" class="flex flex-wrap items-center justify-between gap-2">
-              <label for="ace-simple-lora" class="text-[13px] font-medium text-text">{{ t('aceGen.loraSimple') }}</label>
-              <span class="flex items-center gap-2 text-xs">
-                <select id="ace-simple-lora" v-model="selectedLoraPath" class="max-w-[12rem] rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-xs text-text">
-                  <option value="">{{ t('aceGen.noLora') }}</option>
-                  <option v-for="l in loras" :key="l.path" :value="l.path">{{ l.name }}</option>
-                </select>
-                <span class="text-text-dim" aria-hidden="true">·</span>
-                <button type="button" class="text-accent1-text hover:underline" @click="openLoraTraining">{{ t('aceGen.loraTrain') }}</button>
-              </span>
-            </div>
-            <ParamGroups v-else :groups="manualGroups">
+          <!-- the tuning: every group at once -->
+          <section id="ace-panel-tuning" class="insp-grp">
+            <h4 class="insp-gh">{{ t('aceGen.tuningTitle') }}<HelpIconButton class="self-center" :topic="t('aceGen.tuningTitle')" @click="helpOpen = 'advanced'" /></h4>
+            <ParamGroups dense :groups="fineGroups">
               <template #key><KeyScalePicker v-model="keyScale" :empty-label="t('keyScale.notSet')" /></template>
             </ParamGroups>
-
+          </section>
             <!-- the LoRA list: adapters are registered by a name and a folder -->
-            <CollapsibleDetails v-if="tuningMode === 'manual'" :summary="t('aceGen.manual.myLoras', { n: loras.length })">
-              <div class="flex items-center gap-2">
-                <input
-                  v-model="newLoraName" type="text" :placeholder="t('aceGen.loraNamePlaceholder')" :aria-label="t('aceGen.loraName')"
-                  class="w-1/3 rounded-lg border border-border bg-panel-2 p-1.5 text-xs text-text"
-                />
-                <input
-                  v-model="newLoraPath" type="text" :placeholder="t('aceGen.loraPathPlaceholder')" :aria-label="t('aceGen.loraPath')"
-                  class="min-w-0 flex-1 rounded-lg border border-border bg-panel-2 p-1.5 text-xs text-text"
-                />
-                <button
-                  type="button" class="min-h-6 rounded-lg border border-border px-2 py-1.5 text-xs text-text-dim hover:text-text"
-                  :title="t('aceGen.addLora')" :aria-label="t('aceGen.addLora')" @click="registerNewLora"
-                ><span aria-hidden="true">+</span></button>
-              </div>
-              <ul v-if="loras.length" class="space-y-1">
-                <li v-for="l in loras" :key="l.path" class="flex items-center justify-between gap-2 text-xs text-text">
-                  <span class="truncate" :title="l.path">{{ l.name }}</span>
-                  <!-- the first click turns it into "Remove?" for a few seconds, the second removes -->
-                  <button
-                    type="button" class="min-h-6 shrink-0 rounded-lg px-2"
-                    :class="armedLora === l.path ? 'border border-status-failed/60 bg-status-failed/15 font-medium text-status-failed' : 'text-status-failed hover:underline'"
-                    :aria-label="armedLora === l.path ? t('aceGen.removeLoraConfirm') : t('aceGen.removeLoraNamed', { name: l.name })"
-                    @click="askRemoveLora(l.path)"
-                  >{{ armedLora === l.path ? t('aceGen.removeLoraConfirm') : t('aceGen.removeLora') }}</button>
-                </li>
-              </ul>
-            </CollapsibleDetails>
-          </div>
-        </div>
-      </div>
-      </div>
-
-      <!-- Always in view: how many takes, and Create, in one row -->
-      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
-      <div class="sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:bg-panel-2/60">
-        <p v-if="formError" :id="ERROR_ID" role="alert" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ formError }}</p>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <!-- lyrics unfolded: the style and the hidden choices as one thin line left of Create (the takes' count shows
-               on the button as "× n"); each folds the form back onto its field -->
-          <LyricsUnfoldSummary
-            v-if="unfolded" :style-text="customPrompt" :summary="choicesSummary.text" :summary-label="choicesSummary.label"
-            @style="foldTo('#ace-style')" @summary="foldTo(simpleForm ? '#ace-length-seconds' : '#ace-choices button[aria-expanded]')"
-          >
-            <template #icon>
-              <ClockIcon class="h-3.5 w-3.5 shrink-0 text-text-dim" />
-            </template>
-          </LyricsUnfoldSummary>
-          <div v-else class="flex items-center gap-2 text-xs">
-            <span id="ace-takes-label" class="text-text-dim">{{ t('yueGen.takes') }}</span>
-            <!-- named by the visible word next to it (WCAG 2.5.3: the spoken name matches the label) -->
-            <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-labelledby="ace-takes-label">
-              <button
-                v-for="n in ([1, 2, 4] as const)" :key="n" type="button" role="radio" :aria-checked="batchSize === n"
-                class="min-w-8 px-2 py-1.5 tabular-nums" :class="batchSize === n ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2'"
-                @click="batchSize = n"
-              >{{ n }}</button>
+          <section class="insp-grp space-y-2" :aria-label="t('aceGen.manual.myLoras', { n: loras.length })">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="insp-gh">{{ t('aceGen.manual.myLoras', { n: loras.length }) }}</h4>
+              <button type="button" class="text-xs text-accent1-text hover:underline" @click="openLoraTraining">{{ t('aceGen.loraTrain') }}</button>
             </div>
+            <div class="flex items-center gap-2">
+              <input
+                v-model="newLoraName" type="text" :placeholder="t('aceGen.loraNamePlaceholder')" :aria-label="t('aceGen.loraName')"
+                class="w-1/3 rounded-lg border border-border bg-panel-2 p-1.5 text-xs text-text"
+              />
+              <input
+                v-model="newLoraPath" type="text" :placeholder="t('aceGen.loraPathPlaceholder')" :aria-label="t('aceGen.loraPath')"
+                class="min-w-0 flex-1 rounded-lg border border-border bg-panel-2 p-1.5 text-xs text-text"
+              />
+              <button
+                type="button" class="min-h-6 rounded-lg border border-border px-2 py-1.5 text-xs text-text-dim hover:text-text"
+                :title="t('aceGen.addLora')" :aria-label="t('aceGen.addLora')" @click="registerNewLora"
+              ><span aria-hidden="true">+</span></button>
+            </div>
+            <ul v-if="loras.length" class="space-y-1">
+              <li v-for="l in loras" :key="l.path" class="flex items-center justify-between gap-2 text-xs text-text">
+                <span class="truncate" :title="l.path">{{ l.name }}</span>
+                <!-- the first click turns it into "Remove?" for a few seconds, the second removes -->
+                <button
+                  type="button" class="min-h-6 shrink-0 rounded-lg px-2"
+                  :class="armedLora === l.path ? 'border border-status-failed/60 bg-status-failed/15 font-medium text-status-failed' : 'text-status-failed hover:underline'"
+                  :aria-label="armedLora === l.path ? t('aceGen.removeLoraConfirm') : t('aceGen.removeLoraNamed', { name: l.name })"
+                  @click="askRemoveLora(l.path)"
+                >{{ armedLora === l.path ? t('aceGen.removeLoraConfirm') : t('aceGen.removeLora') }}</button>
+              </li>
+            </ul>
+          </section>
           </div>
-          <!-- beside the takes while it fits; a longer name ("Start ACE-Step and create") takes the next row whole -->
-          <button type="button" class="accent-gradient min-w-0 rounded-lg py-2.5 text-sm font-semibold text-white disabled:opacity-50" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting" @click="submit">
-            {{ submitting ? t('aceGen.submitting') : createLabel(t('aceGen.submit')) }}<span v-if="!submitting && batchSize > 1" class="ms-1.5 font-normal">× {{ batchSize }}</span>
-          </button>
-        </div>
-        <!-- the engine is stopped: Create starts it; one dim line says what that costs -->
-        <EngineStartNotice v-if="engineStopped" model-id="ace_step" line class="-mt-1" />
-        <!-- the live region is always there (an inserted one is often not read); from lg the session is beside the form -->
-        <p role="status" class="text-center text-xs text-text empty:-mt-2.5 lg:sr-only">
-          <a v-if="queuedTakes" href="#create-session" class="underline underline-offset-2 hover:text-accent1" @click.prevent="toSession">{{ t('aceGen.queuedStatus', { n: queuedTakes }) }}</a>
-        </p>
-      </div>
-    </div>
+        </InspectorSection>
+      </InspectorPanel>
+    </Teleport>
 
     <LibraryPicker v-if="refPickerOpen" mode="pick" @pick="onRefPick" @close="refPickerOpen = false" />
 
-    <ParamConsole
-      :open="consoleOpen" :title="t('params.consoleTitle', { name: 'ACE-Step' })" :groups="manualGroups" :changed="manualChanged" :total="manualRows.length"
-      :request="requestLine" :note="t('params.consoleNote')" @close="consoleOpen = false" @reset="resetManual"
-    >
-      <template #key><KeyScalePicker v-model="keyScale" :empty-label="t('keyScale.notSet')" /></template>
-    </ParamConsole>
 
     <!-- The help windows, in the editor guide's look (HelpBody, HelpSection, HelpTable) -->
-    <HelpModal :open="helpOpen === 'style'" :title="t('aceGen.help.style.title')" wide @close="helpOpen = null">
-      <HelpBody :lead="t('aceGen.help.style.intro')">
-        <HelpTable
-          :columns="[{ key: 'dim', label: t('aceGen.help.style.dimHeader'), nowrap: true }, { key: 'examples', label: t('aceGen.help.style.examplesHeader') }]"
-          :rows="tm('aceGen.help.style.rows') as { dim: string; examples: string }[]"
-        />
-        <HelpSection :title="t('aceGen.help.style.tipsTitle')" tone="tips">
-          <HelpList :items="tm('aceGen.help.style.tips') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('aceGen.help.style.examplesTitle')">
-          <HelpExamples :items="helpStyleExamples" mono pickable @pick="useStyleExample" />
-        </HelpSection>
-      </HelpBody>
+    <HelpModal :open="helpOpen === 'style'" :title="t('promptHelp.aceStep.style.title')" wide @close="helpOpen = null">
+      <PromptHelp topic="aceStep.style" pickable @pick="(text) => useHelpExample('prompt', text)" />
     </HelpModal>
-    <HelpModal :open="helpOpen === 'lyrics'" :title="t('aceGen.help.lyrics.title')" wide @close="helpOpen = null">
-      <!-- what the person sees first: the words and the section buttons; the tags of the "Text" view after them -->
-      <HelpBody :lead="t('aceGen.help.lyrics.intro')">
-        <HelpSection :title="t('aceGen.help.lyrics.sectionsTitle')">
-          <HelpList :items="tm('aceGen.help.lyrics.sections') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('aceGen.help.lyrics.textTitle')" :intro="t('aceGen.help.lyrics.textIntro')">
-          <HelpTable
-            :columns="[{ key: 'tag', label: t('aceGen.help.lyrics.tagHeader'), mono: true, nowrap: true }, { key: 'purpose', label: t('aceGen.help.lyrics.purposeHeader') }]"
-            :rows="tm('aceGen.help.lyrics.rows') as { tag: string; purpose: string }[]"
-          />
-        </HelpSection>
-        <HelpSection :title="t('aceGen.help.lyrics.marksTitle')" :intro="t('aceGen.help.lyrics.marksIntro')">
-          <HelpTable :columns="[{ key: 'tag', mono: true, nowrap: true }, { key: 'purpose' }]" :rows="tm('aceGen.help.lyrics.marks') as { tag: string; purpose: string }[]" />
-        </HelpSection>
-        <HelpSection :title="t('aceGen.help.lyrics.tipsTitle')" tone="tips">
-          <HelpList :items="tm('aceGen.help.lyrics.tips') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('aceGen.help.lyrics.exampleTitle')">
-          <HelpExamples :items="[{ text: t('aceGen.help.lyrics.example') }]" mono pickable @pick="useLyricsExample" />
-        </HelpSection>
-      </HelpBody>
+    <HelpModal :open="helpOpen === 'lyrics'" :title="t('promptHelp.aceStep.lyrics.title')" wide @close="helpOpen = null">
+      <PromptHelp topic="aceStep.lyrics" pickable @pick="(text) => useHelpExample('lyrics', text)" />
     </HelpModal>
     <HelpModal :open="helpOpen === 'remix'" :title="t('aceGen.help.remix.title')" wide @close="helpOpen = null">
       <HelpBody>

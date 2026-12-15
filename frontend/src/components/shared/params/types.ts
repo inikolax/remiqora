@@ -15,6 +15,10 @@ interface ParamBase {
   warn?: string
   /** A quiet line under the row (what an "Auto" value stands for now). */
   hint?: string
+  /** A fuller name for the label's tooltip, when the label is kept short ("Steps"). */
+  title?: string
+  /** The form's own choice shown here too (the model, the length): neither marked as changed nor counted. */
+  formOwned?: boolean
 }
 
 export interface ParamSlider extends ParamBase {
@@ -80,7 +84,7 @@ export interface ParamGroupSpec {
   /** The simple mode's choice for this group, as one-click presets in its heading. */
   quick?: ParamQuick
   rows: ParamRowSpec[]
-  /** Column in the console's two-column layout. */
+  /** Which side it took in the old two-column console; the window flows the groups as masonry in their order. */
   column?: 0 | 1
   /** A help icon in the group's heading: what it opens is the form's. */
   help?: { topic: string; open: () => void }
@@ -94,6 +98,13 @@ export function rowChanged(r: ParamRowSpec): boolean {
   return v != null && v !== '' && Math.abs(Number(v) - r.def) > 1e-9
 }
 
+/** A row the window marks as changed and counts: set by hand, usable now, and not one of the form's own choices.
+ *  The window's counter is the number of these (plus the form's own non-row values), so every counted change can be
+ *  found by its mark. */
+export function rowMarked(r: ParamRowSpec): boolean {
+  return !r.formOwned && !r.disabled && rowChanged(r)
+}
+
 /** Back to the default: a slider is left to the engine again, the others take their default value. */
 export function resetRow(r: ParamRowSpec): void {
   if (r.kind === 'slider') r.set(null)
@@ -101,11 +112,4 @@ export function resetRow(r: ParamRowSpec): void {
   else if (r.kind === 'toggle') r.set(r.def)
   else if (r.kind === 'text') r.set(r.def)
   else r.reset()
-}
-
-/** The rows set by hand as name=value, for the line of what a request will carry. `slots` gives a slot row's value. */
-export function changedParts(rows: ParamRowSpec[], slots: Record<string, string> = {}): { k: string; v: string; set: boolean }[] {
-  return rows
-    .filter((r) => !r.disabled && rowChanged(r))
-    .map((r) => ({ k: r.tech, v: r.kind === 'slot' ? slots[r.id] ?? '' : String(r.value), set: true }))
 }

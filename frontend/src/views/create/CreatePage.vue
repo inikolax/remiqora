@@ -20,6 +20,7 @@ import AceStepPage from '../ace-step/AceStepPage.vue'
 import StableAudioPage from '../stable-audio/StableAudioPage.vue'
 import AceMusicPage from '../ace-music/AceMusicPage.vue'
 import SessionPanel from './SessionPanel.vue'
+import { takePercent } from './takeStage'
 import MicIcon from '../../components/shared/icons/MicIcon.vue'
 import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
 import PulseIcon from '../../components/shared/icons/PulseIcon.vue'
@@ -28,12 +29,10 @@ import TargetIcon from '../../components/shared/icons/TargetIcon.vue'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
 import LibraryIcon from '../../components/shared/icons/LibraryIcon.vue'
 import LoraTrainingPage from '../ace-step/LoraTrainingPage.vue'
-import IdeaLine from './IdeaLine.vue'
-import { useIdeaStore } from '../../stores/idea'
+import { formMode } from '../../composables/useFormMode'
 import NotesWorkspace from './NotesWorkspace.vue'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import { createEngineOf, engineChosen, hasNotes, useNotesView } from '../../composables/useNotesView'
-import { lyricsUnfolded } from '../../composables/useLyricsUnfold'
 import { useScoreWorkspace } from '../../stores/scoreWorkspace'
 
 /**
@@ -41,7 +40,9 @@ import { useScoreWorkspace } from '../../stores/scoreWorkspace'
  * chosen engine's form is next to it, and what was made, by whichever engine, is the session on the right.
  * ACE-Step has a second mode, LoRA training, which takes the form's and the session's room. YuE2 has "Notes": its
  * score editor in the session's place (`view=notes`), on the whole width; under 1100 px the form steps aside for it
- * (a drawer brings it back) and on a phone it is a screen of its own.
+ * (a drawer brings it back) and on a phone it is a screen of its own. Under 3200 px the notes take the session's whole
+ * place (the sheet's bottom bar says the take being made); from 3200 px the session stays whole beside them.
+ * On a phone (under 768 px) the song and the session are two tabs and the engine a list.
  */
 const { t } = useI18n()
 const route = useRoute()
@@ -56,8 +57,6 @@ const marks = useMarksStore()
 const genQueue = useGenQueueStore()
 /** The idea line stands above a form that asks for the song's lyrics (YuE2, ACE-Step's own lyrics); where the form
  *  itself asks for a description (ACE-Step's "From a description", Stable Audio) its ✦ is in that field instead. */
-const ideaStore = useIdeaStore()
-const ideaLineFor = (id: ModelId): boolean => id === 'yue2' || id === 'ace_music' || (id === 'ace_step' && !ideaStore.aceDescribing)
 
 const ENGINES: { id: ModelId; icon: Component; pane: Component }[] = [
   { id: 'yue2', icon: MicIcon, pane: Yue2Page },
@@ -123,27 +122,96 @@ function media(query: string) {
 const wide = media('(min-width: 1100px)')
 /** The rail layout (lg); under it the notes are a screen of their own. */
 const desktop = media('(min-width: 1024px)')
-const xl = media('(min-width: 1280px)')
-const xxl = media('(min-width: 1536px)')
-/** The rail with names and purposes: 164 px from 1280, 200 px from 1536 (the page grid sets the widths). Under 1536
- *  the open notes take its room back: the narrow strip of icons, so the score editor keeps its width. */
-const railWide = computed(() => xxl.value || (xl.value && !notesOpen.value))
+/** The rail with names, and the inspector as a column of its own beside the sheet: from 1800 px. */
+const w1800 = media('(min-width: 1800px)')
+/** With the notes open: the inspector's column beside the sheet from 2400 px, the whole session beside the notes from
+ *  3200 px. Under 3200 px the notes take the session's whole place (the take being made is said in the sheet's
+ *  bottom bar, useTakeMaking). */
+const huge = media('(min-width: 2400px)')
+const w3200 = media('(min-width: 3200px)')
+/** A phone: the song and the session as tabs, the engine as a list, the inspector as a sheet from the bottom. */
+const phone = media('(max-width: 767px)')
+// the old fold state of the slim takes rail (gone): dropped, never read
+try { localStorage.removeItem('remiqora.takesRailFolded') } catch { /* private window */ }
+const sessionBeside = computed(() => notesOpen.value && w3200.value)
+/** The rail with names and purposes: 200 px from 1800 (the page grid sets the widths). Under 1800, and with the notes
+ *  open between 2400 and 3199 px (the sheet, the inspector, the notes and the takes share the row), the narrow strip
+ *  of icons. */
+const railWide = computed(() => w1800.value && !(notesOpen.value && huge.value && !w3200.value))
+
+// ---- the song sheet's inspector (the sheet's "Settings" toggle pressed): a column of its own from 1800 px beside the
+// sheet (with the notes open from 2400 px); narrower a drawer from the end side over the session (or over the notes),
+// dimmed and inert under it; on a phone a sheet over the whole screen. "Settings" pressed always shows it somewhere:
+// never pressed with nothing in sight. The forms teleport their sections into #sheet-insp-<engine> (useInspector),
+// which stays in the page while it is hidden too ----
+/** The notes take the form's room too: the form is a drawer the workspace's "Form" opens. */
+const formAside = computed(() => notesOpen.value && !wide.value)
+const detailed = computed(() => formMode.value === 'detailed')
+const inspColumn = computed(() => detailed.value && !loraMode.value && (notesOpen.value ? huge.value : w1800.value))
+const inspDrawer = computed(() => detailed.value && !inspColumn.value && !loraMode.value)
+/** On a phone the drawer is a sheet over the whole screen, with "Done". */
+const inspSheet = computed(() => inspDrawer.value && phone.value)
+// The notes opened while "Settings" is pressed and there is no column for it beside them: the settings close (the
+// toggle un-presses), so the notes just opened are not covered by the drawer; pressing it again shows the drawer.
+watch(notesOpen, (open, was) => { if (open && !was && detailed.value && !huge.value) formMode.value = 'simple' })
+const inspEl = ref<HTMLElement | null>(null)
+/** The drawer's box: the sheet's own top and bottom edges (so the two read as one level), measured while it is open. */
+const drawerBox = ref<{ top: number; height: number } | null>(null)
+function placeDrawer(): void {
+  if (phone.value) { drawerBox.value = null; return }
+  const r = document.querySelector(`#create-panel-${engine.value} .ef-panel`)?.getBoundingClientRect()
+  drawerBox.value = r && r.height > 200 ? { top: Math.max(0, r.top), height: Math.min(r.bottom, window.innerHeight - 12) - Math.max(0, r.top) } : null
+}
+watch(inspDrawer, (open) => {
+  if (open) {
+    void nextTick(placeDrawer)
+    window.addEventListener('scroll', placeDrawer, { passive: true })
+    window.addEventListener('resize', placeDrawer)
+  } else {
+    window.removeEventListener('scroll', placeDrawer)
+    window.removeEventListener('resize', placeDrawer)
+  }
+}, { immediate: true })
+onBeforeUnmount(() => { window.removeEventListener('scroll', placeDrawer); window.removeEventListener('resize', placeDrawer) })
+// the drawer takes the focus when it opens (the open section's header; a summary value then puts it on its own
+// section's, useInspector)
+watch(inspDrawer, (open, was) => {
+  // (in the shown engine's own box: ACE Music keeps YuE2's form, and its hidden box, in the page too)
+  if (open && !was) void nextTick(() => {
+    const box = document.getElementById(`sheet-insp-${engine.value}`)
+    ;(box?.querySelector<HTMLElement>('[aria-expanded="true"]') ?? box?.querySelector<HTMLElement>('[aria-expanded]'))?.focus()
+  })
+})
+// the inspector put away (its column or its drawer: "Hide", "Done", Escape, the backdrop) with the focus in it: the
+// focus goes to the sheet's "Settings" toggle, the one lever that brings it back
+watch(() => inspColumn.value || inspDrawer.value, (open, was) => {
+  if (open || !was || !(inspEl.value?.contains(document.activeElement) || document.activeElement === document.body)) return
+  void nextTick(() => {
+    const toggle = document.querySelector<HTMLElement>(`#create-panel-${engine.value} [data-form-mode]`)
+    if (toggle?.offsetParent) toggle.focus()
+  })
+})
+const hideInsp = (): void => { formMode.value = 'simple' }
 /** The rail's classes for its two looks; only one set applies, so the narrow and the wide ones never compete. Each
  *  class carries `lg:` (and `2xl:` for the wider rail), so under lg the phone's row of tabs is left as it is. */
 const rail = (narrow: string, wide: string): string => (railWide.value ? wide : narrow)
 /** A tab's tooltip: the name and the light's state, the purpose on a line of its own (the narrow rail shows neither). */
 const tabTitle = (id: ModelId): string =>
   `${t('create.engineTitle', { name: ENGINE_SHORT[id], status: t(`modelStatus.${statusOf(id)}`) })}\n${t(`create.engines.${id}`)}`
-/** The notes take the form's room too: the form is a drawer the workspace's "Form" opens. */
-const formAside = computed(() => notesOpen.value && !wide.value)
 watch(formAside, (aside) => { if (!aside) ws.formDrawer = false })
 function onKeydown(e: KeyboardEvent): void {
   // an Escape a dialog or a menu inside already took is not the drawer's
-  if (e.defaultPrevented) return
-  if (e.key === 'Escape' && formAside.value && ws.formDrawer) { ws.formDrawer = false; e.preventDefault() }
+  if (e.defaultPrevented || e.key !== 'Escape') return
+  // the inspector's drawer first (it may stand over the form's own drawer): Escape from inside it un-presses "Settings"
+  if (inspDrawer.value && inspEl.value?.contains(e.target as Node)) { hideInsp(); e.preventDefault() }
+  else if (formAside.value && ws.formDrawer) { ws.formDrawer = false; e.preventDefault() }
 }
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+// a form's "N takes waiting" link points at the session: on a phone that is the other tab
+function onSessionLink(e: MouseEvent): void {
+  if (phone.value && (e.target as Element | null)?.closest?.('a[href="#create-session"]')) phoneTab.value = 'session'
+}
+onMounted(() => { window.addEventListener('keydown', onKeydown); document.addEventListener('click', onSessionLink, true) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKeydown); document.removeEventListener('click', onSessionLink, true) })
 
 // A form stays mounted once opened, so what was typed survives a look at another engine (or at LoRA training).
 const opened = reactive(new Set<ModelId>())
@@ -196,6 +264,7 @@ const reduceMotion = (): boolean => !!window.matchMedia?.('(prefers-reduced-moti
  *  a screen reader lands where the settings went. On lg the form is a sticky column beside the session, already in
  *  sight: the focus is enough. On a phone the form is above the session: scroll to it, gently unless motion is reduced. */
 async function onReuse(take: Take): Promise<void> {
+  phoneTab.value = 'song'
   if (take.engine !== engine.value || loraMode.value) await pick(take.engine)
   await nextTick()
   const panel = document.getElementById(`create-panel-${take.engine}`)
@@ -205,10 +274,20 @@ async function onReuse(take: Take): Promise<void> {
   panel.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' })
 }
 
-/** On a phone the session is below the form: the button by the engine tabs takes you there. */
+/** On a tablet the session is below the form: the button by the engine tabs takes you there. */
 const sessionCount = ref(0)
 function toSession(): void {
   document.getElementById('create-session')?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' })
+}
+/** A phone's two tabs: the song (the sheet) or the session; the session's tab shows how far the take being made is. */
+const phoneTab = ref<'song' | 'session'>('song')
+const runningPercent = computed(() => {
+  const x = takes.value.find((k) => k.status === 'running')
+  const p = x ? takePercent(x) : null
+  return p != null ? `${Math.round(p)}%` : ''
+})
+function onEngineSelect(e: Event): void {
+  void pick((e.target as HTMLSelectElement).value as ModelId)
 }
 
 /**
@@ -254,31 +333,80 @@ watch([takes, loaded], ([list, ready]) => {
 </script>
 
 <template>
-  <!-- Three layouts. Under lg: one column, the engines a row of tabs on top, the session below the form.
-       lg: a rail of icons, the form 440-480 px, the session the rest. xl: the rail with names and purposes
-       (164 px; back to icons while the notes are open), the same form. 2xl: that rail at 200 px, a wider form. In LoRA mode the training page takes the form's and the session's room.
+  <!-- The song sheet. Under lg: one column, the engines a row of tabs on top, the session below the sheet.
+       lg: a rail of icons, the sheet 440-500 px, the session the rest; xl: the sheet 520-640 px. From 1800 px the rail
+       with names and purposes (200 px), the sheet 680-820 px in "Simple" (600-820 in "Detailed", with the inspector
+       column of 360-400 px beside it) and the session one column of at most 1440 px (longer rows are hard to scan),
+       the rest of the row left empty at the end. Under 1800 "Detailed" opens the inspector as a drawer over the
+       session. In LoRA mode the training page takes the sheet's and the session's room. With the notes open the form stays narrow up to 2400 px; from there the
+       notes stand between the form and the session, the rail back to icons: 2400-3199 a 440-520 px form and a 640 px
+       session, from 3200 a 560-640 px form and a 700 px session.
        The side columns stick under the header (its real height, --header-h) and end above the player; dvh, not vh,
        so a phone's or a tablet's browser bars are not counted in. They never get shorter than 30rem: on a low
        window the page scrolls rather than the form shrinking to a sliver. -->
   <div
-    class="grid grid-cols-1 items-start gap-3 lg:gap-6"
+    class="grid grid-cols-1 items-start gap-3 lg:-mb-5 lg:gap-6"
     :class="loraMode || formAside
-      ? 'lg:grid-cols-[3.5rem_minmax(0,1fr)] xl:grid-cols-[10.25rem_minmax(0,1fr)] 2xl:grid-cols-[12.5rem_minmax(0,1fr)]'
+      ? 'lg:grid-cols-[3.5rem_minmax(0,1fr)] min-[112.5rem]:grid-cols-[12.5rem_minmax(0,1fr)]'
       : notesOpen
-        ? 'lg:grid-cols-[3.5rem_clamp(400px,30vw,440px)_minmax(0,1fr)] 2xl:grid-cols-[12.5rem_clamp(420px,28vw,520px)_minmax(0,1fr)]'
-        : 'lg:grid-cols-[3.5rem_clamp(440px,36vw,480px)_minmax(0,1fr)] xl:grid-cols-[10.25rem_clamp(440px,36vw,480px)_minmax(0,1fr)] 2xl:grid-cols-[12.5rem_clamp(440px,34vw,640px)_minmax(0,1fr)]'"
+        ? ['lg:grid-cols-[3.5rem_clamp(400px,30vw,440px)_minmax(0,1fr)] xl:grid-cols-[3.5rem_clamp(380px,30vw,440px)_minmax(0,1fr)] min-[112.5rem]:grid-cols-[12.5rem_clamp(560px,31vw,680px)_minmax(0,1fr)]',
+           inspColumn
+             ? 'min-[150rem]:grid-cols-[3.5rem_clamp(520px,24vw,640px)_clamp(340px,15vw,400px)_minmax(0,1fr)] min-[200rem]:grid-cols-[12.5rem_clamp(680px,21vw,820px)_clamp(360px,10.5vw,400px)_minmax(0,1fr)_clamp(640px,28vw,1100px)]'
+             : 'min-[150rem]:grid-cols-[3.5rem_clamp(520px,24vw,640px)_minmax(0,1fr)] min-[200rem]:grid-cols-[12.5rem_clamp(680px,21vw,820px)_minmax(0,1fr)_clamp(640px,28vw,1100px)]']
+        : inspColumn
+          ? 'lg:grid-cols-[3.5rem_clamp(440px,40vw,500px)_minmax(0,1fr)] xl:grid-cols-[3.5rem_clamp(520px,44vw,640px)_minmax(0,1fr)] min-[112.5rem]:grid-cols-[12.5rem_clamp(600px,35vw,820px)_clamp(360px,20vw,400px)_minmax(0,1440px)] min-[112.5rem]:justify-start'
+          : 'lg:grid-cols-[3.5rem_clamp(440px,40vw,500px)_minmax(0,1fr)] xl:grid-cols-[3.5rem_clamp(520px,44vw,640px)_minmax(0,1fr)] min-[112.5rem]:grid-cols-[12.5rem_clamp(680px,40vw,820px)_minmax(0,1440px)] min-[112.5rem]:justify-start'"
     :style="{ '--side-max': player.track
-      ? 'max(30rem, calc(100dvh - var(--header-h, 4rem) - 1.75rem - var(--player-h, 4.25rem)))'
-      : 'max(30rem, calc(100dvh - var(--header-h, 4rem) - 1.75rem))' }"
+      ? 'max(30rem, calc(100dvh - var(--header-h, 4rem) - 1px - 1.75rem - var(--footer-h) - var(--player-h, 4.25rem)))'
+      : 'max(30rem, calc(100dvh - var(--header-h, 4rem) - 1px - 1.75rem - var(--footer-h)))',
+      /* a phone's sheet footer (takes and Create) sticks above the player bar when one is shown */
+      '--ef-foot-bottom': player.track ? 'var(--player-h, 4.25rem)' : '0px' }"
   >
     <!-- the takes' news for a screen reader: queued, ready, failed (see the watcher) -->
     <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
+
+    <!-- a phone: the song and the session as two tabs (the session's says how far the take being made is), the engine
+         as a list, the notes a button (they open as a screen of their own) -->
+    <div v-if="!notesOpen && !loraMode" class="flex min-w-0 flex-wrap items-center gap-2 md:hidden">
+      <div v-roving class="order-last flex w-full min-w-0 rounded-lg border border-border bg-panel p-0.5" role="tablist" :aria-label="t('create.phone.tabs')">
+        <button
+          type="button" role="tab" :aria-selected="phoneTab === 'song'" :aria-controls="`create-panel-${engine}`"
+          class="h-9 min-w-0 flex-1 truncate rounded-md px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
+          :class="phoneTab === 'song' ? 'bg-panel-2 font-semibold text-text' : 'text-text-dim'" @click="phoneTab = 'song'"
+        >{{ t('create.phone.song') }}</button>
+        <button
+          type="button" role="tab" :aria-selected="phoneTab === 'session'" aria-controls="create-session"
+          class="flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
+          :class="phoneTab === 'session' ? 'bg-panel-2 font-semibold text-text' : 'text-text-dim'" @click="phoneTab = 'session'"
+        >
+          <span class="truncate">{{ t('create.phone.session', { n: sessionCount }) }}</span>
+          <template v-if="runningPercent"><span class="h-1.5 w-1.5 shrink-0 rounded-full bg-status-running" aria-hidden="true"></span><span class="shrink-0 tabular-nums text-xs">{{ runningPercent }}</span></template>
+        </button>
+      </div>
+      <label for="create-engine-select" class="sr-only">{{ t('create.phone.engine') }}</label>
+      <select
+        id="create-engine-select" :value="engine"
+        class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-panel px-2 text-sm font-medium text-text focus-visible:outline-2 focus-visible:outline-accent1"
+        @change="onEngineSelect"
+      >
+        <option v-for="e in ENGINES" :key="e.id" :value="e.id">{{ ENGINE_SHORT[e.id] }}</option>
+      </select>
+      <button
+        v-if="hasNotes(engine)" type="button" :title="t('create.notes.railTip')" :aria-label="t('create.notes.rail')"
+        class="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-text-dim hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+        @click="notes.open()"
+      >
+        <ScoreIcon name="notes" class="h-4 w-4" />
+        <span v-if="notesDot" class="absolute end-1 top-1 h-1.5 w-1.5 rounded-full" :class="notesDotClass" aria-hidden="true"></span>
+        <span v-if="notesDot" class="sr-only">{{ notesDotText }}</span>
+      </button>
+    </div>
 
     <!-- The engine rack: fits the window under the header and above the player, like the form's column. On lg it is
          a grid whose rows the tablist shares (subgrid), so ACE-Step's modes sit right under its tab while staying
          outside the tablist: rows 1, 3, 5 and 6 are the tabs (YuE2, ACE-Step, Stable Audio, ACE Music), row 2 YuE2's
          notes, row 4 ACE-Step's modes, row 7 ACE Music's notes, row 8 the models link. -->
-    <div v-show="!(notesOpen && !desktop)" class="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:grid lg:max-h-[var(--side-max)] lg:self-start lg:grid-cols-1 lg:grid-rows-[auto_auto_auto_auto_auto_auto_auto_auto] lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:rounded-xl lg:border lg:border-border lg:bg-panel lg:p-1.5 2xl:p-2" :data-rail="railWide ? 'wide' : 'narrow'">
+    <div v-show="!(notesOpen && !desktop)" class="flex min-w-0 items-center max-md:hidden gap-1.5 sm:gap-2 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:grid lg:max-h-[var(--side-max)] lg:self-start lg:grid-cols-1 lg:grid-rows-[auto_auto_auto_auto_auto_auto_auto_auto] lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:rounded-xl lg:border lg:border-border lg:bg-panel lg:p-1.5 2xl:p-2" :data-rail="railWide ? 'wide' : 'narrow'">
       <!-- arrows move between the engines (v-roving): left/right on a phone's row, up/down on the rail -->
       <div
         v-roving
@@ -318,7 +446,7 @@ watch([takes, loaded], ([list, ready]) => {
            form has a score and the workspace is closed. -->
       <div v-if="hasNotes(engine)" class="hidden lg:col-start-1 lg:flex lg:flex-col lg:pb-2" :class="[engine === 'ace_music' ? 'lg:row-start-7' : 'lg:row-start-2', rail('lg:items-center', 'lg:items-stretch lg:ps-6 2xl:ps-7')]">
         <button
-          type="button" :aria-pressed="notesOpen" :title="t('create.notes.railTip')"
+          id="create-notes-toggle" type="button" :aria-pressed="notesOpen" :title="t('create.notes.railTip')"
           class="relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-1 text-[10.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1"
           :class="[rail('', 'lg:w-full lg:flex-row lg:justify-start lg:gap-2 lg:px-2 lg:py-1.5 lg:text-sm'), notesOpen ? 'bg-accent1/15 font-medium text-text ring-1 ring-accent1/40' : 'text-text-dim hover:bg-panel-2/60 hover:text-text']"
           @click="notesOpen ? notes.close() : notes.open()"
@@ -391,45 +519,64 @@ watch([takes, loaded], ([list, ready]) => {
       </div>
     </div>
 
-    <!-- the column fits the window under the header and above the player: the form's footer with Create stays in sight.
-         YuE2's column is always that tall: its lyric sheet takes the height the rest of the form leaves -->
+    <!-- the column fits the window under the header and above the player: the form's body is its one scroll and the
+         footer with Create stays in sight under it -->
     <!-- the form steps aside for the notes on a narrow window: the workspace's "Form" shows it as a drawer -->
     <div v-if="formAside && ws.formDrawer" class="fixed inset-0 z-40 bg-black/50" aria-hidden="true" @click="ws.formDrawer = false"></div>
     <div
       v-show="!loraMode && (!formAside || ws.formDrawer)"
       :class="formAside
         ? 'fixed inset-y-0 start-0 z-50 flex w-[min(480px,94vw)] min-w-0 flex-col space-y-3 overflow-y-auto border-e border-border bg-bg p-3 shadow-2xl'
-        : ['min-w-0 space-y-3 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:flex lg:h-[var(--side-max)] lg:max-h-[var(--side-max)] lg:flex-col']"
+        : ['min-w-0 space-y-3 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:flex lg:h-[var(--side-max)] lg:max-h-[var(--side-max)] lg:flex-col', phoneTab === 'session' && 'max-md:hidden']"
       :role="formAside ? 'dialog' : undefined" :aria-label="formAside ? t('score.workspace.form') : undefined"
     >
-      <!-- one phrase: the assistant writes the lyrics and the style into the form below (out of sight while the
-           form's lyrics are unfolded over the whole column, and above a form that asks for a description itself;
-           v-show keeps what was typed in it and a write in progress) -->
-      <IdeaLine v-show="!lyricsUnfolded(engine) && ideaLineFor(engine)" :engine="engine" />
-
-      <!-- tabindex -1: a reuse moves the focus here (onReuse); the form keeps at least 16rem, a banner above it
-           or a long idea cannot squeeze it to a sliver -->
+      <!-- tabindex -1: a reuse moves the focus here (onReuse); the form keeps at least 16rem. The idea line is the
+           sheet's own first row now (each form renders it). The named container the forms ask for: as wide as the
+           column -->
       <template v-for="e in ENGINES" :key="e.id">
         <div
           v-if="opened.has(e.id)" v-show="paneShown(e.id)" :id="`create-panel-${e.id}`"
           role="tabpanel" :aria-labelledby="`create-tab-${e.id}`" tabindex="-1"
-          class="scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] outline-none lg:flex lg:min-h-[16rem] lg:flex-1 lg:flex-col"
+          class="@container/form scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] outline-none lg:flex lg:min-h-[16rem] lg:flex-1 lg:flex-col"
         ><component :is="e.pane" /></div>
       </template>
     </div>
 
+    <!-- the sheet's inspector ("Detailed"): its own column from 1800 px, else a drawer over the session from the end
+         side. Each engine's form teleports its sections into its own box here; only the shown engine's box is in
+         view. Always in the page (v-show): "Simple" keeps the fields reachable for a check that opens them -->
+    <div v-if="inspSheet" class="fixed inset-0 z-40 bg-black/50" aria-hidden="true" @click="hideInsp"></div>
+    <aside
+      v-show="inspColumn || inspDrawer" ref="inspEl" :aria-label="t('sheet.inspector')"
+      :role="inspSheet ? 'dialog' : undefined" :aria-modal="inspSheet || undefined"
+      :style="inspDrawer && !inspSheet && drawerBox ? { top: `${drawerBox.top}px`, height: `${drawerBox.height}px` } : undefined"
+      :class="inspColumn
+        ? 'min-w-0 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:h-[var(--side-max)]'
+        : inspSheet
+          ? 'insp-drawer insp-sheet fixed inset-x-0 bottom-0 top-[max(1.5rem,env(safe-area-inset-top))] z-50'
+          : ['insp-drawer fixed end-3 top-[calc(var(--header-h,4rem)+0.25rem)] h-[min(var(--side-max),calc(100dvh-var(--header-h,4rem)-0.75rem))] w-[min(400px,calc(100vw-1.5rem))] shadow-2xl lg:end-6',
+             /* over the form's own drawer (the notes on a narrow window) it stands above it */
+             formAside ? 'z-50' : 'z-40']"
+    >
+      <div v-for="e in ENGINES" v-show="e.id === engine" :id="`sheet-insp-${e.id}`" :key="e.id" class="h-full"></div>
+    </aside>
+
     <!-- LoRA training: a long page of its own steps, it scrolls with the window -->
     <div v-if="loraMode" id="create-panel-lora" role="tabpanel" aria-labelledby="create-tab-ace_step" class="min-w-0 max-w-6xl"><LoraTrainingPage /></div>
 
-    <!-- the notes in the session's place, as tall as the form's column -->
+    <!-- the notes in the session's whole place, as tall as the window under the header. From 3200 px the whole session
+         stays in sight beside them: their header closes instead of going back. Under the inspector's drawer they are
+         dimmed and inert, as the session is -->
     <NotesWorkspace
-      v-if="notesOpen" :engine="engine" class="h-[var(--side-max)] lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)]"
-      :narrow="formAside" :form-shown="ws.formDrawer" @toggle-form="ws.formDrawer = !ws.formDrawer"
+      v-if="notesOpen" :engine="engine" class="h-[var(--side-max)] transition-opacity lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)]"
+      :class="inspDrawer && !inspSheet && 'pointer-events-none opacity-35'" :inert="(inspDrawer && !inspSheet) || undefined"
+      :narrow="formAside" :beside="sessionBeside" :form-shown="ws.formDrawer" @toggle-form="ws.formDrawer = !ws.formDrawer"
     />
 
     <SessionPanel
-      v-show="!loraMode && !notesOpen" id="create-session"
-      class="mt-3 scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] lg:mt-0"
+      v-show="!loraMode && (!notesOpen || sessionBeside)" id="create-session"
+      class="mt-3 scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] transition-opacity lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:mt-0 lg:h-[var(--side-max)]"
+      :class="[inspDrawer && !inspSheet && 'pointer-events-none opacity-35', phoneTab === 'song' && 'max-md:hidden']" :inert="inspDrawer || undefined"
       :loaded="loaded" @reuse="onReuse" @count="sessionCount = $event"
     />
   </div>

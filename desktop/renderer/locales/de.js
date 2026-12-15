@@ -62,6 +62,7 @@ window.STRINGS['de'] = {
   'pick.prec.bf16': 'Unkomprimiert, die größte Datei. Braucht mehr Videospeicher als q8_0.',
   'pick.demucs': 'Stem-Trennung', 'pick.demucs.text': 'Teilt jeden Track in Gesang, Schlagzeug, Bass und den Rest auf; die Stems-Schaltfläche benötigt es.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Instrumentals, Soundeffekte und Samples, Repaint und Cover im Editor. Ohne Gesang.',
+  'pick.stableAudio.sampler': 'Der Sampler im Editor braucht es: Eigene Instrumente, Drumkits und Loops entstehen mit dem Modell medium.',
   'pick.sa3': 'Modelle',
   'pick.sa3.medium': 'Die beste Qualität, Musik und Sounds bis zu 6 Minuten. Die App lädt es standardmäßig.',
   'pick.sa3.small-music': 'Musik bis zu 2 Minuten: schneller und leichter, läuft auch auf der CPU.',

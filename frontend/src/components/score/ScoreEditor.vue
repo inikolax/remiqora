@@ -417,6 +417,8 @@ defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
           :title="ui.fullscreen ? `${t('score.full.close')} · Esc` : `${t('score.toolbar.fullscreen')} · F`"
           :aria-label="ui.fullscreen ? t('score.full.close') : t('score.toolbar.fullscreen')" @click="ui.fullscreen = !ui.fullscreen"
         ><ScoreIcon :name="ui.fullscreen ? 'min' : 'max'" /></button>
+        <!-- the header's very end: a close of the whole workspace, when its host has one -->
+        <slot name="end" :fullscreen="ui.fullscreen" />
       </div>
       <slot name="banner" />
       <div v-if="notice" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg p-2 text-xs" :class="noticeError ? 'bg-status-failed/10 text-status-failed' : 'bg-panel-2 text-text-dim'">

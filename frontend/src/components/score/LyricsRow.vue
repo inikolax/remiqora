@@ -43,13 +43,21 @@ const xOf = (tick: number): number => tick * ui.ppt - ui.scrollX
 
 const ribbons = computed(() => {
   const { lo, hi } = range.value
-  return rows.value
+  const shown = rows.value
     .filter((r) => r.line.end > lo && r.line.start < hi)
     .map((r) => {
       const x = xOf(r.line.start)
       const w = Math.max(6, (r.line.end - r.line.start) * ui.ppt - 2)
       return { ...r, x: x + 1, w }
     })
+  // a note dragged past the next line's first one makes the two lines' spans cross: each ribbon stops where the next
+  // one (in time) begins, so the words never lie over each other (the tooltip still has the whole line)
+  const byX = [...shown].sort((a, b) => a.x - b.x)
+  byX.forEach((r, i) => {
+    const next = byX[i + 1]
+    if (next && r.x + r.w > next.x - 2) r.w = Math.max(6, next.x - 2 - r.x)
+  })
+  return shown
 })
 
 /** Start of the next vocal note after each note (where its syllable must stop). */

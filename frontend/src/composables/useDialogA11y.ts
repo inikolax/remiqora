@@ -24,6 +24,9 @@ export function useDialogA11y(dialogEl: Ref<HTMLElement | null>, active: () => b
         await nextTick()
         const el = dialogEl.value
         if (!el) return
+        // Whoever opened it may already have put the focus on a field inside (a form's check pointing at a value in
+        // its "All parameters" window): that field keeps it.
+        if (el.contains(document.activeElement)) return
         // A dialog can name its starting point (e.g. a search field) with data-autofocus.
         const first = el.querySelector<HTMLElement>('[data-autofocus]') ?? focusableIn(el)[0]
         if (first) first.focus()

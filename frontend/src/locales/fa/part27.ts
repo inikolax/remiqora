@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "آداپتور بی‌کلام YuE2",
-        "text": "به YuE2 امکان ساخت قطعه‌های بی‌کلام، یعنی آهنگ بدون آواز، می‌دهد. یک LoRA از Mothersuperior، با CC BY-NC 4.0 مثل خود YuE2."
+        "text": "به YuE2 امکان ساخت قطعه‌های بی‌کلام، یعنی آهنگ بدون آواز، می‌دهد. یک LoRA از Mothersuperior با CC BY-NC 4.0؛ کارت مدل آن فقط استفاده غیرتجاری را مجاز می‌کند."
       },
       "ace-music-main": {
         "name": "مدل‌های اصلی ACE Music",

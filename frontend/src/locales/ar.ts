@@ -28,6 +28,7 @@ import part24 from './ar/part24'
 import part25 from './ar/part25'
 import part26 from './ar/part26'
 import part27 from './ar/part27'
+import part28 from './ar/part28'
 import { mergeParts } from './mergeParts'
 
 const base = {
@@ -83,9 +84,9 @@ const base = {
     licensesIntro: 'Remiqora منسّق: الموسيقى تصنعها نماذج من جهات خارجية تُنزَّل بشكل منفصل. لكل نموذج ترخيصه، والمقطع المولَّد يخضع لترخيص النموذج الذي أنتجه لا لترخيص Remiqora.',
     remiqoraNote: 'التطبيق نفسه (الواجهة والمنسّق). لا يقول شيئًا عن المقاطع التي تولّدها.',
     aceNote: 'الشيفرة والأوزان بترخيص MIT. تحقّق من شروط النموذج الحالية قبل نشر أي مقطع.',
-    yueNote: 'الأوزان للاستخدام غير التجاري: لا بيع ولا رفع للربح ولا عمل للعملاء. اذكر النموذج عند المشاركة.',
+    yueNote: 'الأوزان بترخيص CC BY-NC 4.0 مع إذن للمبدعين الأفراد: يجوز لمن يعمل بصفته الشخصية نشر أغانيه وبيعها وتحقيق الدخل منها، بما في ذلك العمل للعملاء؛ وتحتاج الشركة إلى ترخيص من مؤلفي YuE2. لا يجوز بيع الأوزان نفسها. والمقطوعات بلا غناء التي تُصنع بالمحوّل الاختياري للاستخدام غير التجاري فقط.',
     audiocppNote: 'يشغّل YuE2 وSheetSage2 وMuScriptor (استخراج اللحن وMIDI).',
-    demucsNote: 'فصل المسارات (Stems).',
+    demucsNote: 'فصل المسارات (Stems). الشيفرة بترخيص MIT؛ ويقول مؤلفها إن ترخيص الأوزان المدرَّبة غير واضح.',
     ffmpegNote: 'نسخ ثابتة ينزّلها تطبيق سطح المكتب عند أول تشغيل.',
     responsibility: 'أنت المسؤول عمّا تنشره وعن التحقق من ترخيص النموذج الذي أنتجه.',
     artist: 'الفنان',
@@ -253,4 +254,4 @@ const base = {
   },
 }
 
-export default mergeParts(base, part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16, part17, part18, part19, part20, part21, part22, part23, part24, part25, part26, part27)
+export default mergeParts(base, part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16, part17, part18, part19, part20, part21, part22, part23, part24, part25, part26, part27, part28)

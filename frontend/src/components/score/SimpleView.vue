@@ -164,7 +164,7 @@ watch(playingKey, (k) => {
 
 <template>
   <div
-    ref="scroller" class="relative overflow-y-auto rounded-[10px] bg-panel p-3" :class="props.large ? 'min-h-[200px] flex-1' : 'h-[480px]'"
+    ref="scroller" class="se-simple relative overflow-y-auto rounded-[10px] bg-panel p-3" :class="props.large ? 'min-h-[200px] flex-1' : 'h-[480px]'"
     role="region" :aria-label="t('score.simple.label')" @scroll.passive="onScroll"
   >
     <div v-if="!map.hasLyrics" class="mx-auto my-10 flex max-w-[440px] flex-col items-center gap-1.5 text-center">
@@ -196,7 +196,7 @@ watch(playingKey, (k) => {
             @click="openInRoll(s)"
           ><ScoreIcon name="roll" /><span v-if="!compact">{{ t('score.simple.openRoll') }}</span></button>
         </div>
-        <div v-for="l in s.lines" :key="l.key" :ref="(el) => observe(l.key, el)" :data-key="l.key" class="min-h-[144px]" @focusin="markLine(l)" @pointerdown="markLine(l)">
+        <div v-for="l in s.lines" :key="l.key" :ref="(el) => observe(l.key, el)" :data-key="l.key" :data-line="l.text" class="min-h-[144px]" @focusin="markLine(l)" @pointerdown="markLine(l)">
           <SimpleLine
             v-if="visible.has(l.key)" :line="l" :section-type="s.type" :lo="rangeOf(s)[0]" :hi="rangeOf(s)[1]" :width="drawW"
             :active="ui.simpleLine?.key === l.key" :compact="compact" @drag="onDrag" @touch="touch(s, l)"

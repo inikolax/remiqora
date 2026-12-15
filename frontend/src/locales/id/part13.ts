@@ -361,8 +361,8 @@ export default {
       "purge": "Hapus permanen? Dipakai di proyek editor: {names}. Klipnya di proyek akan hilang.",
       "single": "Lagu ini dipakai di proyek editor “{name}”{more}. Di tempat sampah ia masih bisa diputar, tetapi jika tempat sampah dikosongkan, klipnya di proyek hilang. Hapus?"
     },
-    "yueLicence": "YuE2: lisensi nonkomersial (CC BY-NC 4.0)",
-    "yueLicenceHint": "Lagu YuE2 tidak boleh dijual atau dipakai secara komersial. Detail: Model dan lisensi."
+    "yueLicence": "YuE2: gratis untuk pencipta perorangan, termasuk untuk komersial",
+    "yueLicenceHint": "Orang yang bertindak atas nama sendiri boleh merilis, menjual, dan memonetisasi lagu YuE2; perusahaan memerlukan lisensi dari pencipta YuE2. Instrumental yang dibuat dengan adaptor hanya untuk penggunaan nonkomersial. Detail: Model dan lisensi."
   },
   "midiPanel": {
     "recognize": "Not ke MIDI"

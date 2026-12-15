@@ -65,6 +65,12 @@ export function isPromptTitle(title: string, style: string): boolean {
   return s.startsWith(t) && ((title.match(/,/g)?.length ?? 0) >= 2 || t.length >= 40 || /…$/.test(title.trim()))
 }
 
+/** The name ACE Music takes used to get: the style up to its first comma or full stop ("female vocal", "Anguished"). */
+function isStyleStart(title: string, style: string): boolean {
+  const start = (style || '').split(/[,.\n]/)[0].trim().slice(0, 60)
+  return !!start && norm(title) === norm(start)
+}
+
 /**
  * What a track is called on every screen (the library, the session, Home, the player, Compare), and the line under
  * it. One rule: the track's own name; for a track still called by its prompt, the hook of its words (the most
@@ -75,6 +81,11 @@ export function isPromptTitle(title: string, style: string): boolean {
 export function songName(title: string, style: string, lyrics: string): { name: string; sub: string; prompt: boolean } {
   // the line under the name reads without Stable Audio's service tags ("TrackType: SFX. soft rain…")
   const sub = withoutServiceTags(style)
+  // a song with words named by the start of its style: the words name it; without words that start stays the name
+  if (isStyleStart(title || '', style || '')) {
+    const hook = hookTitle(lyrics || '', 6)
+    if (hook) return { name: hook, sub, prompt: true }
+  }
   if (!isPromptTitle(title || '', style || '')) return { name: friendlyTitle(title), sub, prompt: false }
   const hook = hookTitle(lyrics || '', 6) || cutAtPhrase(firstSungLine(lyrics || ''), 64)
   return { name: hook, sub, prompt: true }

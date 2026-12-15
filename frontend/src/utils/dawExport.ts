@@ -6,15 +6,16 @@
  *    layout of the format's own example (https://github.com/bitwig/dawproject), audio inside.
  */
 import { defaultChannelSettings, defaultMasterSettings } from '../audio/mixerEngine'
+import { freezeSpan } from '../audio/laneFreeze'
 import { effectiveLaneGain } from '../audio/timelineEngine'
-import { projectDuration } from '../audio/timelineTypes'
+import { audibleDuration } from '../audio/timelineTypes'
 import type { TimelineLane, TimelineProject } from '../audio/timelineTypes'
 import { encodeWav } from '../audio/wavEncoder'
 import { TRACK_COLORS } from './trackColors'
 import { makeZip } from './zip'
 import type { ZipEntry } from './zip'
 
-type Render = (project: TimelineProject, buffers: Map<string, AudioBuffer>, totalDurationSec: number) => Promise<AudioBuffer>
+type Render = (project: TimelineProject, buffers: Map<string, AudioBuffer>, totalDurationSec: number, opts?: { anyClipSolo?: boolean }) => Promise<AudioBuffer>
 
 interface Stem {
   name: string
@@ -41,33 +42,16 @@ function laneHex(lane: TimelineLane): string {
   return TRACK_COLORS.find((c) => c.id === lane.colorId)?.baseHex ?? '#a855f7'
 }
 
-/** Lanes that are heard in the mix (mute / solo respected) and have at least one audible clip. */
-export function exportableLanes(project: TimelineProject): TimelineLane[] {
-  const anySolo = project.lanes.some((l) => l.settings.solo)
-  return project.lanes.filter((l) => effectiveLaneGain(l.settings, anySolo) > 0 && l.clips.some((c) => !c.muted))
+/** Whether any clip of the project is soloed: then only soloed clips are heard, on every lane. */
+export function anyClipSolo(project: TimelineProject): boolean {
+  return project.lanes.some((l) => l.clips.some((c) => c.solo))
 }
 
-/**
- * Samples by which the effect graph delays its output (the DynamicsCompressor lookahead on the lane,
- * the master and the limiter, ~18 ms in Chromium), measured by rendering one impulse through it.
- * Stems are shifted back by this much so they start exactly at the project's 0:00 in another DAW.
- */
-async function measureLatency(project: TimelineProject, render: Render): Promise<number> {
-  const sr = 48000
-  const probe = new AudioBuffer({ numberOfChannels: 2, length: Math.round(0.5 * sr), sampleRate: sr })
-  probe.getChannelData(0)[Math.round(0.1 * sr)] = 0.5
-  probe.getChannelData(1)[Math.round(0.1 * sr)] = 0.5
-  const lane: TimelineLane = {
-    id: 'latency-probe', name: 'latency-probe', settings: defaultChannelSettings(),
-    clips: [{ id: 'latency-probe', sourceUrl: 'latency-probe', sourceLabel: '', timelineStart: 0, trimStart: 0, trimEnd: 0.5,
-      fadeInDuration: 0.005, fadeOutDuration: 0.005 }],
-  }
-  const out = await render({ ...project, lanes: [lane], master: defaultMasterSettings(), loopRegion: undefined },
-    new Map([['latency-probe', probe]]), 0.5)
-  const data = out.getChannelData(0)
-  let at = 0
-  for (let i = 1; i < data.length; i++) if (Math.abs(data[i]) > Math.abs(data[at])) at = i
-  return Math.max(0, at - Math.round(0.1 * out.sampleRate))
+/** Lanes that are heard in the mix (lane and clip mute / solo respected) and have at least one audible clip. */
+export function exportableLanes(project: TimelineProject): TimelineLane[] {
+  const anySolo = project.lanes.some((l) => l.settings.solo)
+  const clipSolo = anyClipSolo(project)
+  return project.lanes.filter((l) => effectiveLaneGain(l.settings, anySolo) > 0 && l.clips.some((c) => !c.muted && (!clipSolo || c.solo)))
 }
 
 async function renderStems(
@@ -77,24 +61,25 @@ async function renderStems(
   onProgress?: (done: number, total: number) => void,
 ): Promise<Stem[]> {
   const lanes = exportableLanes(project)
-  const end = projectDuration(project)
-  const latency = await measureLatency(project, render)
+  // clip solo counts over the whole project, not over the one lane each stem is rendered from
+  const clipSolo = anyClipSolo(project)
+  // the audible part only: a muted clip or a silenced lane past the end adds no silence
+  const end = audibleDuration(project)
   const rendered: AudioBuffer[] = []
   for (const [i, lane] of lanes.entries()) {
     onProgress?.(i, lanes.length)
     const alone = { ...lane, settings: { ...lane.settings, muted: false, solo: false } }
-    // Render a little past the end so dropping the latency at the start does not cut the tail.
-    const tail = latency / 48000 + 0.05
-    rendered.push(await render({ ...project, lanes: [alone], master: defaultMasterSettings(), loopRegion: undefined }, buffers, end + tail))
+    // the render starts exactly at the project's 0:00 (its effect chain's delay taken off) and rings out past the end
+    rendered.push(await render({ ...project, lanes: [alone], master: defaultMasterSettings(), loopRegion: undefined }, buffers, end, { anyClipSolo: clipSolo }))
   }
   onProgress?.(lanes.length, lanes.length)
   // Same length for every stem (effect tails differ), so DAWs line them up without trimming.
-  const length = Math.max(1, ...rendered.map((b) => b.length - latency))
+  const length = Math.max(1, ...rendered.map((b) => b.length))
   const used = new Set<string>()
   const stems: Stem[] = []
   for (const [i, buf] of rendered.entries()) {
     const padded = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: buf.sampleRate })
-    for (let c = 0; c < 2; c++) padded.copyToChannel(buf.getChannelData(Math.min(c, buf.numberOfChannels - 1)).subarray(latency), c)
+    for (let c = 0; c < 2; c++) padded.copyToChannel(buf.getChannelData(Math.min(c, buf.numberOfChannels - 1)), c)
     let base = `${String(i + 1).padStart(2, '0')} ${safeFileName(lanes[i].name)}`
     while (used.has(base.toLowerCase())) base += '_'
     used.add(base.toLowerCase())
@@ -108,6 +93,31 @@ async function renderStems(
     })
   }
   return stems
+}
+
+/**
+ * One lane rendered on its own over its heard clips ("Freeze to audio"): from its first unmuted clip's start (the
+ * buffer's 0) to its last one's end, with the ring-out after it. `dry`: the lane's strip (volume, pan, effects) is left
+ * out, since it stays live on the lane and acts on the frozen audio as it did on the notes. The master is neutral, the
+ * loop range is ignored, clip solo elsewhere in the project does not silence it. `render` already takes its effect
+ * chain's delay off and rings out past the end. Null when no clip of the lane is heard.
+ */
+export async function renderLaneAlone(
+  project: TimelineProject,
+  laneId: string,
+  buffers: Map<string, AudioBuffer>,
+  render: Render,
+  o: { dry?: boolean } = {},
+): Promise<{ buffer: AudioBuffer; start: number } | null> {
+  const lane = project.lanes.find((l) => l.id === laneId)
+  const span = lane ? freezeSpan(lane, project.bpm) : null
+  if (!lane || !span) return null
+  const settings = o.dry ? defaultChannelSettings() : { ...lane.settings, muted: false, solo: false }
+  // the render starts at its 0:00: the lane's clips are moved so that the first one starts there
+  const clips = lane.clips.filter((c) => !c.muted).map((c) => ({ ...c, solo: false, timelineStart: c.timelineStart - span.start }))
+  const alone: TimelineLane = { ...lane, settings, clips }
+  const buffer = await render({ ...project, lanes: [alone], master: defaultMasterSettings(), loopRegion: undefined }, buffers, span.end - span.start, { anyClipSolo: false })
+  return { buffer, start: span.start }
 }
 
 /** Reaper project; FILE paths are relative to the .RPP, which Reaper resolves next to it. */
@@ -227,7 +237,7 @@ function metadataXml(title: string): string {
 
 /**
  * Renders the stems and packs them. `readme` is the text for README.txt in the stems ZIP (localised by
- * the caller). Returns the file to download and its suggested name.
+ * the caller). Returns the file to download, its suggested name, and each stem's WAV (lane name and bytes).
  */
 export async function exportForDaw(
   kind: DawExportKind,
@@ -237,24 +247,27 @@ export async function exportForDaw(
   projectName: string,
   readme: (bpm: number, files: string[]) => string,
   onProgress?: (done: number, total: number) => void,
-): Promise<{ blob: Blob; fileName: string }> {
+  /** Added to the file's name after " · " (the export's time, so exports of one project differ). */
+  stamp = '',
+): Promise<{ blob: Blob; fileName: string; stems: { name: string; wav: Uint8Array }[] }> {
   const stems = await renderStems(project, buffers, render, onProgress)
   if (stems.length === 0) throw new Error('nothing to export')
   const bpm = project.bpm || 120
   const enc = new TextEncoder()
-  const base = safeFileName(projectName || 'Remiqora')
+  const name = safeFileName(projectName || 'Remiqora')
+  const base = stamp ? `${name} · ${safeFileName(stamp)}` : name
   if (kind === 'dawproject') {
     const entries: ZipEntry[] = [
       { name: 'project.xml', data: enc.encode(dawProjectXml(stems, bpm)) },
-      { name: 'metadata.xml', data: enc.encode(metadataXml(projectName || base)) },
+      { name: 'metadata.xml', data: enc.encode(metadataXml(projectName || name)) },
       ...stems.map((s) => ({ name: `audio/${s.file}`, data: s.wav })),
     ]
-    return { blob: makeZip(entries), fileName: `${base}.dawproject` }
+    return { blob: makeZip(entries), fileName: `${base}.dawproject`, stems: stems.map((s) => ({ name: s.name, wav: s.wav })) }
   }
   const entries: ZipEntry[] = [
     ...stems.map((s) => ({ name: `stems/${s.file}`, data: s.wav })),
-    { name: `${base}.RPP`, data: enc.encode(reaperProject(stems, bpm)) },
+    { name: `${name}.RPP`, data: enc.encode(reaperProject(stems, bpm)) },
     { name: 'README.txt', data: enc.encode(readme(bpm, stems.map((s) => `stems/${s.file}`))) },
   ]
-  return { blob: makeZip(entries), fileName: `${base} - stems.zip` }
+  return { blob: makeZip(entries), fileName: `${base} · stems.zip`, stems: stems.map((s) => ({ name: s.name, wav: s.wav })) }
 }

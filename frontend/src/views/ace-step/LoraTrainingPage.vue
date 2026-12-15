@@ -287,7 +287,7 @@ async function onExport() {
 
     <template v-else>
       <div class="rounded-xl border border-status-queued/40 bg-status-queued/10 p-4 text-sm text-text-dim">
-        <i18n-t keypath="lora.serverNotice" tag="span">
+        <i18n-t keypath="lora.serverNotice" tag="span" scope="global">
           <template #example><code class="rounded bg-panel-2 px-1">datasets/...</code></template>
         </i18n-t>
       </div>

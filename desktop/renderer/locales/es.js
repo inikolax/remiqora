@@ -62,6 +62,7 @@ window.STRINGS['es'] = {
   'pick.prec.bf16': 'Sin cuantizar, el archivo más grande. Necesita más memoria de vídeo que q8_0.',
   'pick.demucs': 'Separación en stems', 'pick.demucs.text': 'Divide cualquier pista en voz, batería, bajo y resto; el botón de stems lo necesita.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Instrumentales, efectos de sonido y samples, regeneración y versiones en el editor. Sin voz.',
+  'pick.stableAudio.sampler': 'El sampler del editor lo necesita: tus propios instrumentos, baterías y loops se crean con el modelo medium.',
   'pick.sa3': 'Modelos',
   'pick.sa3.medium': 'La mejor calidad, música y sonidos de hasta 6 minutos. La aplicación la carga por defecto.',
   'pick.sa3.small-music': 'Música de hasta 2 minutos: más rápida y ligera, también funciona en la CPU.',

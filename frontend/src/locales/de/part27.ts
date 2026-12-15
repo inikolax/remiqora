@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "YuE2-Instrumental-Adapter",
-        "text": "Ermöglicht YuE2 Instrumentals, also Songs ohne Gesang. Ein LoRA von Mothersuperior, CC BY-NC 4.0 wie YuE2 selbst."
+        "text": "Ermöglicht YuE2 Instrumentals, also Songs ohne Gesang. Ein LoRA von Mothersuperior unter CC BY-NC 4.0; laut seiner Model Card ist nur nicht-kommerzielle Nutzung erlaubt."
       },
       "ace-music-main": {
         "name": "ACE-Music-Kernmodelle",

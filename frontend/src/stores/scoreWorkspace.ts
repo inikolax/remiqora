@@ -273,7 +273,8 @@ export const useScoreWorkspace = defineStore('scoreWorkspace', () => {
 
   // ---- requests for the workspace (it may not be mounted yet when they are made) ----
   /** Bars to show once the workspace is up: a bar of the card's strip or a section chip. */
-  const focus = ref<{ from: number; to: number } | null>(null)
+  // bars to show once the workspace is up; `line`: the sung line asked for ("By words" scrolls to it)
+  const focus = ref<{ from: number; to: number; line?: string } | null>(null)
   /** A MIDI file picked in the form's card: the workspace opens its track picker for it. */
   const pendingMidi = shallowRef<File | null>(null)
   /** "ABC" pressed in the form's card: the workspace takes ABC text from the clipboard. */

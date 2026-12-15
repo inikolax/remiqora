@@ -62,6 +62,7 @@ window.STRINGS['pl'] = {
   'pick.prec.bf16': 'Bez kwantyzacji, największy plik. Potrzebuje więcej pamięci wideo niż q8_0.',
   'pick.demucs': 'Rozdzielanie na stemy', 'pick.demucs.text': 'Dzieli dowolny utwór na wokal, perkusję, bas i resztę; bez tego nie działa przycisk stemów.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Podkłady, efekty dźwiękowe i sample, repaint i cover w edytorze. Bez wokalu.',
+  'pick.stableAudio.sampler': 'Potrzebuje go sampler w edytorze: własne instrumenty, zestawy perkusyjne i pętle powstają z modelem medium.',
   'pick.sa3': 'Modele',
   'pick.sa3.medium': 'Najlepsza jakość, muzyka i dźwięki do 6 minut. Aplikacja ładuje go domyślnie.',
   'pick.sa3.small-music': 'Muzyka do 2 minut: szybszy i lżejszy, działa także na procesorze.',

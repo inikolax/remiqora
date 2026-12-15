@@ -7,6 +7,8 @@ export interface MidiNote {
   durationSec: number
   velocity: number
   channel: number
+  /** A stable id for the Editor's piano roll (its selection survives edits). Optional: older data has none. */
+  id?: string
 }
 
 export interface MidiParsed {

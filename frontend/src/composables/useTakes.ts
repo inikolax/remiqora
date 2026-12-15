@@ -121,9 +121,11 @@ function yueFormParams(job: Yue2Job): Record<string, any> {
     ['temperature', 'top_p', 'top_k', 'repetition_penalty', 'penalty_window', 'min_tokens', 'max_tokens'].map((k) => [k, typeof p[`${prefix}_${k}`] === 'number' ? p[`${prefix}_${k}`] : null]),
   )
   const reset = ['cfg_scale', 'num_inference_steps'].filter((k) => typeof p[k] !== 'number')
+  // token bounds the notes' length set (length_from_notes): the form leaves the length to the notes again
+  const semantic = p.length_from_notes === true ? { ...stage('semantic'), min_tokens: null, max_tokens: null } : stage('semantic')
   return {
     ...p, lyrics: job.lyrics || p.lyrics || '', style: job.style || p.style || '', cot: job.cot || p.cot || 'off', precision: job.precision || p.precision || 'q8_0',
-    seed: job.seed ?? p.seed, abc: job.abcPlan || p.abc || '', semantic: stage('semantic'), abc_sampling: stage('abc'), reset, randomSeed: false,
+    seed: job.seed ?? p.seed, abc: job.abcPlan || p.abc || '', semantic, abc_sampling: stage('abc'), reset, randomSeed: false,
   }
 }
 

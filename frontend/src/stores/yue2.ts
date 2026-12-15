@@ -282,11 +282,15 @@ export const useYue2Store = defineStore('yue2', {
       /** Where the notes sung come from (the form's description): kept with the take only (never sent to the engine),
        *  so its row can say by which notes it was sung. Only when notes go with the request. */
       notesFrom?: NotesFrom | null
+      /** The token bounds were set by the notes' length (the form's notes sung): kept with the take only, so a reuse
+       *  leaves the length to the notes again rather than as tokens set by hand. */
+      lengthFromNotes?: boolean
     }) {
       const batch: JobBatchEntry[] = []
       const makeCover = useCoversStore().wantsCover
       const cont = params.continueFrom != null ? { continue_from: params.continueFrom, continue_seconds: params.continueSeconds ?? 60 } : {}
       const instr = params.instrumental ? { instrumental: true } : {}
+      const notesLen = params.lengthFromNotes ? { length_from_notes: true } : {}
       const from = params.notesFrom && typeof params.options.abc === 'string' && params.options.abc.trim() ? { notes_from: { ...params.notesFrom } } : {}
       for (let i = 0; i < params.batchSize; i++) {
         const seed = params.randomSeed ? Math.floor(Math.random() * 2147483647) : params.baseSeed + i
@@ -297,7 +301,7 @@ export const useYue2Store = defineStore('yue2', {
             title: params.title || params.style,
             lyrics: params.lyrics,
             style: params.style,
-            params: { ...params.options, cot: params.cot, precision: params.precision, style: params.style, lyrics: params.lyrics, ...instr, ...from },
+            params: { ...params.options, cot: params.cot, precision: params.precision, style: params.style, lyrics: params.lyrics, ...instr, ...from, ...notesLen },
           },
         })
       }

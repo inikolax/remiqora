@@ -13,6 +13,8 @@
 - translate: a description of music or a sound, into English and nothing else (Stable Audio 3 reads only English).
 - title: a track's name (one to five words, in the lyrics' or the UI's language) and an English album-cover scene, from
   a "Lyrics: / Style: / Idea:" text and an optional last "Avoid: A | B" line (names not to give again).
+- notes-part: one part for the editor's "Write a part" as notes: an ABC body in L:1/8 (a pitched part) or a grid of
+  sixteenths per drum, written over the chords and melody the input gives; the bar count is checked.
 - cover: the picture for a track's album cover as an English visual scene for the image model (Z-Image-Turbo), from a
   "Lyrics: / Style: / Idea: / Title:" text and an optional "Wish:" (the user's own description, in any language).
 Replies in JSON are parsed leniently (a small model sometimes leaves a string or a brace open) and asked again once.
@@ -414,6 +416,168 @@ def ace_part(generate: Generate, idea: str, kind: str | None = None, seed: int |
     raise TaskError(last)
 
 
+# ---------------------------------------------------------------- the editor's "Write a part": notes
+
+NOTES_PITCHED = """You write one instrument part in ABC music notation for a music editor.
+The input gives the tempo, the number of bars, the key, the chords (one per bar), sometimes the melody, the part
+(bass, melody or chords) and the user's request in any language.
+Answer with the notes only: no header lines, no words, no quotes, no chord names.
+Rules:
+- L:1/8: a plain note is an eighth; C2 is a quarter, C4 a half, C8 a whole bar. Every bar holds exactly 8 eighths
+  and ends with |.
+- Write exactly {bars} bars: {bars} times |.
+- Notes: C D E F G A B c d e f g a b. A comma lowers an octave (C, A,), an apostrophe raises one (c'). ^ is a sharp,
+  _ a flat, z a rest.
+- Play the chord of each bar and stay in the key. A bass plays low notes (E, to E) and mostly the chord's root.
+  A melody plays c to c' and moves mostly by steps. Chords: stack notes in brackets, [ACE]4.
+- Vary the rhythm and the notes; do not play one note all the time.
+Example input: BPM 100. 2 bars of 4/4. Key C. Chords: | C | G |. Part: bass. Request: simple pumping bass
+Example output: C,2 C,2 G,,2 C,2 | G,,2 G,,2 D,2 B,,2 |
+Example input: BPM 90. 2 bars of 4/4. Key Am. Chords: | Am | F |. Part: melody. Request: мечтательная мелодия
+Example output: e2 c2 A2 c2 | f3 e d4 |"""
+
+NOTES_DRUMS = """You write a drum pattern for a music editor: one bar that the editor repeats.
+The input gives the tempo, the drums you may use and the user's request in any language.
+Answer with one line per drum and nothing else: the drum's name, a colon, then the bar's 16 steps (sixteenth notes)
+in 4 groups of 4 separated by spaces. x is a hit, X a loud hit, . is silence. Every line has exactly 16 steps.
+Use only the drums named in the input, 3 to 6 of them. Fit the style the user asks for.
+Example input: BPM 124. Drums: kick, snare, closed hat, open hat, clap. Part: drums. Request: house groove
+Example output:
+kick: x... x... x... x...
+clap: .... x... .... x...
+closed hat: ..x. ..x. ..x. ..x.
+open hat: .... .... .... ..x.
+Example input: BPM 90. Drums: kick, snare, closed hat. Part: drums. Request: хип-хоп бит
+Example output:
+kick: x... ...x ..x. ....
+snare: .... X... .... X...
+closed hat: x.x. x.x. x.x. x.xx"""
+
+_BARS_RE = re.compile(r"\b(\d+)\s+bars?\b", re.I)
+_DRUMS_RE = re.compile(r"^Drums:\s*(.+?)\.?\s*$", re.I | re.M)
+_ABC_FIELD_RE = re.compile(r"^\s*[A-Za-z]\s*:")
+_ABC_OK_RE = re.compile(r"^[A-Ga-gzZx^_=,'0-9/ \t\[\]()<>.\-|~:]*$")
+_ABC_NOTE_RE = re.compile(r"[A-Ga-g]")
+_GRID_LINE_RE = re.compile(r"^\s*[-*•]?\s*[*_`]*([A-Za-z][A-Za-z \-]*?)[*_`]*\s*[:=]\s*`?([xXoO.\-_|0-9 ]+?)`?\s*$")
+
+
+def _notes_bars(idea: str) -> int:
+    m = _BARS_RE.search(idea)
+    return max(1, min(16, int(m.group(1)))) if m else 4
+
+
+def abc_body(reply: str) -> str:
+    """The notes of a reply: fences, header fields, chord symbols, comments and lines of words left out."""
+    lines = []
+    for raw in reply.replace("```abc", "\n").replace("```", "\n").splitlines():
+        line = re.sub(r"%.*$", "", raw).strip()
+        line = re.sub(r'"[^"]*"', "", line).strip()
+        if not line or _ABC_FIELD_RE.match(line):
+            continue
+        if "|" not in line and (re.search(r"[a-z]{4,}", line) or not _ABC_OK_RE.match(line)):
+            continue  # a sentence, not notes
+        lines.append(line)
+    return " ".join(lines).replace("|]", "|").replace("||", "|").replace(":|", "|").replace("|:", "|").strip()
+
+
+def abc_bars(body: str) -> int:
+    return sum(1 for b in body.split("|") if re.search(r"[A-Ga-gz]", b))
+
+
+def _check_pitched(reply: str, bars: int) -> tuple[str | None, str, int]:
+    """(the body or None, what is wrong, how far the bar count is off)."""
+    body = abc_body(reply)
+    if not body or not _ABC_NOTE_RE.search(body):
+        return None, "the reply has no notes", 99
+    if not _ABC_OK_RE.match(body):
+        return None, "the reply is not ABC notes", 99
+    written = abc_bars(body)
+    pitches = {m.group(0) for m in re.finditer(r"[\^_=]?[A-Ga-g][,']*", body)}
+    if len(pitches) < 2:
+        return None, "the part plays one note only", 99
+    if written != bars:
+        return body, f"the reply has {written} bars, not {bars}", abs(written - bars)
+    return body, "", 0
+
+
+def _grid_cells(text: str) -> str:
+    """A drum line's steps. Written as 4 groups (beats) with a group a step long or short, each group is set to 4."""
+    groups = [g for g in re.split(r"[\s|]+", text.strip()) if g]
+    if len(groups) == 4 and any(len(g) != 4 for g in groups) and all(3 <= len(g) <= 5 for g in groups):
+        groups = [(g + "....")[:4] for g in groups]
+    return "".join(groups)
+
+
+_KICK_SNARE_RE = re.compile(r"kick|snare|bass ?drum|\bbd\b|\bsd\b|бочк|малый", re.I)
+
+
+def _to_bar(cells: str) -> str:
+    """A drum line as one bar of 16 steps: a line of 8 steps is in eighths (each step doubled with a rest after it),
+    a longer line is cut to its first 16 steps."""
+    if len(cells) == 8:
+        return "".join(c + "." for c in cells)
+    return cells[:16] if len(cells) > 16 else cells
+
+
+def drum_grid(reply: str, names: list[str]) -> tuple[str | None, str, int]:
+    """The drum lines of a reply as "name: 16 steps" (names as the input gave them), what is wrong, how far off. A
+    line of 8 steps is read as eighths, a longer line keeps its first bar. Lines of drums the input did not name are
+    dropped, as long as a kick or a snare is left."""
+    allowed = {n.strip().lower() for n in names if n.strip()}
+    lines = []
+    unknown = 0
+    worst = 0
+    for raw in reply.replace("```", "\n").splitlines():
+        m = _GRID_LINE_RE.match(raw)
+        if not m:
+            continue
+        name = m.group(1).strip().lower()
+        if allowed and name not in allowed:
+            unknown += 1
+            continue
+        cells = _to_bar(_grid_cells(m.group(2)))
+        if not re.search(r"[xXoO1-9]", cells):
+            continue
+        worst = max(worst, abs(len(cells) - 16))
+        lines.append(f"{name}: {cells}")
+    if not lines:
+        return None, "the reply has no drum lines", 99
+    if len({ln.split(":")[0] for ln in lines}) < 2:
+        return None, "the beat has one drum only", 99
+    if unknown and not any(_KICK_SNARE_RE.search(ln.split(":")[0]) for ln in lines):
+        return None, "the beat has no kick or snare", 99
+    if worst:
+        return "\n".join(lines), "a line does not have 16 steps", worst
+    return "\n".join(lines), "", 0
+
+
+def notes_part(generate: Generate, idea: str, kind: str | None = None, seed: int | None = None) -> dict[str, Any]:
+    """`kind` 'drums': one bar of 16 steps per drum ({"grid"}; the editor repeats it); anything else a pitched part as an ABC body in
+    L:1/8 ({"abc"}). The bar count and the characters are checked; a wrong reply is asked for again (three times at
+    most, the seed moved on), and the nearest one is kept when none is right."""
+    bars = _notes_bars(idea)
+    drums = kind == "drums"
+    system = (NOTES_DRUMS if drums else NOTES_PITCHED).replace("{bars}", str(bars))
+    names = [n.strip() for n in (_DRUMS_RE.search(idea).group(1).split(",") if drums and _DRUMS_RE.search(idea) else [])]
+    max_new = 220 if drums else min(900, 60 + bars * 50)
+    best: tuple[int, str] | None = None
+    last = "the reply is empty"
+    user = f"Input: {idea}\nOutput:"
+    for attempt in range(3):
+        reply, _ = generate(system, user, max_new, 0.7, None if seed is None else seed + attempt)
+        text, problem, off = drum_grid(reply, names) if drums else _check_pitched(reply, bars)
+        if text and not problem:
+            return {"grid": text} if drums else {"abc": text}
+        if text and (best is None or off < best[0]):
+            best = (off, text)
+        last = problem
+        # asked again with what was wrong
+        user = f"Input: {idea}\n{'Every line has exactly 16 steps.' if drums else f'Write exactly {bars} bars.'}\nOutput:"
+    if best is not None and best[0] <= (2 if drums else 1):
+        return {"grid": best[1]} if drums else {"abc": best[1]}
+    raise TaskError(last)
+
+
 # ---------------------------------------------------------------- translation to English
 
 TRANSLATE = """You translate text into English. The text describes music or a sound for a text-to-audio model.
@@ -721,7 +885,8 @@ def _int(v: Any) -> int | None:
         return None
 
 
-TASKS = ("sa3", "yue2-song", "ace-song", "ace-instrumental", "ace-music-song", "ace-music-instrumental", "ace-part", "translate", "title", "cover")
+TASKS = ("sa3", "yue2-song", "ace-song", "ace-instrumental", "ace-music-song", "ace-music-instrumental", "ace-part", "translate", "title", "cover",
+         "notes-part")
 
 
 def run(task: str, generate: Generate, idea: str, *, language: str | None = None, kind: str | None = None,
@@ -745,4 +910,6 @@ def run(task: str, generate: Generate, idea: str, *, language: str | None = None
         return title(generate, idea, language, seed)
     if task == "cover":
         return cover(generate, idea, seed)
+    if task == "notes-part":
+        return notes_part(generate, idea, kind, seed)
     raise TaskError(f"unknown task '{task}', one of {TASKS}")

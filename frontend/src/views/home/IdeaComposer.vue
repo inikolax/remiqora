@@ -21,7 +21,7 @@ import StatusLed from './StatusLed'
 import { IDEA_COMPOSER, IDEA_ENGINES, useIdeaComposer } from './useIdeaComposer'
 import type { HomeKind } from './useIdeaComposer'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const features = useFeaturesStore()
 const sa = useStableAudioStore()
@@ -29,7 +29,7 @@ const c = useIdeaComposer()
 provide(IDEA_COMPOSER, c)
 const {
   orchestrator, engines, idea, kind, language, writerPref, engine, draft, writing, error, progress, stopping,
-  instrumental, effectiveLanguage, engineInfo, engineAvailable, unavailableReason, fitEngine,
+  instrumental, effectiveLanguage, engineInfo, engineAvailable, unavailableReason, engineRunning, fitEngine,
   aceRunning, assistantReady, writerKnown, writer, writerOptions, assistantOnGpu, assistantOnCpu, write, stopWriting, startAce,
 } = c
 const uid = useId()
@@ -53,9 +53,11 @@ function engineWhy(id: IdeaEngine): string | undefined {
   return isSound.value ? t('home.soundBySa3') : unavailableReason(id)
 }
 // The store's engine starts as ACE-Step and is saved with the idea whatever the reason, so a saved ACE-Step says nothing
-// about a choice. A pick by hand is kept apart: only that stops the preselection below. The first song with vocals is
-// YuE2's (the help says so), but only where it can really be composed: installed, and the assistant, which alone writes
-// YuE2's lyrics and style, is ready; otherwise ACE-Step stays (it can write its own).
+// about a choice. A pick by hand is kept apart: only that stops the preselection below. First the running engine, when
+// it makes this kind and its prompt can be written now (the header's Create opens it too, so the two agree and nothing
+// has to be loaded). Without one, the first song with vocals is YuE2's (the help says so), but only where it can really
+// be composed: installed, and the assistant, which alone writes YuE2's lyrics and style, is ready; otherwise ACE-Step
+// stays (it can write its own).
 const PICKED_KEY = 'remiqora.home.enginePicked'
 const pickedByHand = ref(false)
 try { pickedByHand.value = localStorage.getItem(PICKED_KEY) === '1' } catch { /* blocked storage: not picked */ }
@@ -65,13 +67,37 @@ function pickEngine(id: IdeaEngine): void {
   pickedByHand.value = true
   try { localStorage.setItem(PICKED_KEY, '1') } catch { /* not kept */ }
 }
-watch([assistantReady, writerKnown, () => features.has('yue2'), kind, () => !!draft.value], () => {
-  if (pickedByHand.value || !writerKnown.value || kind.value !== 'song' || draft.value) return
-  if (engine.value !== 'yue2' && assistantReady.value && engineAvailable('yue2')) engine.value = 'yue2'
+/** The engine that runs now, if it can make this kind and something can write its prompt (ACE-Step writes its own). */
+const runningFit = computed<IdeaEngine | null>(() => {
+  const id = IDEA_ENGINES.find((e) => engineRunning(e.id))?.id
+  if (!id || !engineAvailable(id)) return null
+  return id === 'ace' || assistantReady.value ? id : null
+})
+watch([assistantReady, writerKnown, () => features.has('yue2'), kind, () => !!draft.value, runningFit], () => {
+  if (pickedByHand.value || !writerKnown.value || draft.value) return
+  if (runningFit.value) { engine.value = runningFit.value; return }
+  if (kind.value === 'song' && engine.value !== 'yue2' && assistantReady.value && engineAvailable('yue2')) engine.value = 'yue2'
 }, { immediate: true })
 const statusOf = (id: IdeaEngine) => {
   const model = IDEA_ENGINES.find((e) => e.id === id)!.model
   return orchestrator.statuses[model]?.status ?? 'stopped'
+}
+/** The picked engine, said in one quiet line under the choices: what it makes and whether it runs (the tiles that used
+ *  to repeat the engines under the capsule said it; there is one list of engines on the page now). */
+const shownInfo = computed(() => IDEA_ENGINES.find((e) => e.id === shownEngine.value)!)
+const engineWhat = computed(() => {
+  const what = t(`create.engines.${shownInfo.value.model}`)
+  // "ACE Music: songs, notes, covers": lower case after the colon only where the language writes it so
+  return /^(ru|en|uk|kk)/.test(String(locale.value)) ? what.charAt(0).toLocaleLowerCase() + what.slice(1) : what
+})
+/** The engine's own empty form on Create, for everything the capsule leaves out. The phrase and the kind live in the
+ *  idea store, which Create's idea line reads too, so they come along; a written prompt goes into the form itself, a
+ *  sound's phrase into Stable Audio's description (as Compose does without the assistant). */
+function openForm(): void {
+  if (draft.value) return void c.openInForm()
+  const text = idea.value.trim()
+  if (isSound.value && text) sa.requestInsertParams({ kind: 'sfx', prompt: text }, { undoable: true })
+  void router.push({ name: 'create', query: { engine: shownInfo.value.model } })
 }
 const installedEngine = (id: IdeaEngine): boolean => (id === 'yue2' ? features.has('yue2') : id === 'sa3' ? features.has('stableAudio') : id === 'am' ? features.has('aceMusic') : true)
 
@@ -93,7 +119,7 @@ const composeKey = computed(() => {
   return instrumental.value ? 'create.idea.writeStyle' : 'create.idea.write'
 })
 
-// grows from two lines to five, then scrolls
+// grows from two lines (three on a tall screen, its min-height) to five, then scrolls
 const box = ref<HTMLTextAreaElement | null>(null)
 function fit(): void {
   const el = box.value
@@ -189,7 +215,7 @@ const SEG_OFF = 'text-text-dim hover:text-text'
         <SparklesIcon class="mt-1 h-5 w-5 shrink-0 text-accent1" />
         <textarea
           ref="box" v-model="idea" rows="2" dir="auto"
-          class="min-w-0 flex-1 resize-none bg-transparent text-base leading-6 text-text outline-none placeholder:text-text-dim"
+          class="min-w-0 flex-1 resize-none bg-transparent text-base leading-6 text-text outline-none placeholder:text-text-dim [@media(min-height:1200px)]:min-h-18"
           :placeholder="placeholder" :aria-label="t('home.phraseLabel')"
           @keydown.enter="onEnter"
         ></textarea>
@@ -228,7 +254,7 @@ const SEG_OFF = 'text-text-dim hover:text-text'
           </template>
         </div>
 
-        <div class="ms-auto flex shrink-0 items-center gap-1">
+        <div class="ms-auto flex flex-wrap items-center justify-end gap-1">
           <button
             type="button"
             class="inline-flex h-10 items-center gap-1 rounded-lg px-2.5 text-sm text-text-dim transition-colors hover:text-text motion-reduce:transition-none"
@@ -240,6 +266,13 @@ const SEG_OFF = 'text-text-dim hover:text-text'
               <path d="m6 9 6 6 6-6" />
             </svg>
           </button>
+          <!-- the direct way: the engine's form, quiet beside the main action; works with or without a phrase -->
+          <button
+            type="button"
+            class="inline-flex h-10 shrink-0 items-center rounded-lg px-2.5 text-sm text-text-dim transition-colors hover:text-text motion-reduce:transition-none"
+            :class="FOCUS" :title="t('home.openFormTitle', { engine: ENGINE_SHORT[shownInfo.model] })"
+            @click="openForm"
+          >{{ t('home.openForm') }}</button>
           <!-- off without a phrase, and then it looks off too; the labels share one cell, so the width stays -->
           <button
             type="submit"
@@ -258,6 +291,15 @@ const SEG_OFF = 'text-text-dim hover:text-text'
           </button>
         </div>
       </div>
+
+      <!-- the picked engine: what it makes and its light -->
+      <p class="-mt-1 flex min-w-0 items-center gap-2 px-4 pb-3 text-xs text-text-dim">
+        <span v-if="installedEngine(shownInfo.id)" class="inline-flex" :title="t(`modelStatus.${statusOf(shownInfo.id)}`)">
+          <StatusLed :status="statusOf(shownInfo.id)" />
+          <span class="sr-only">{{ t(`modelStatus.${statusOf(shownInfo.id)}`) }}</span>
+        </span>
+        <span class="min-w-0 truncate">{{ t('home.engineLine', { engine: ENGINE_SHORT[shownInfo.model], what: engineWhat }) }}</span>
+      </p>
 
       <!-- nothing can write for this engine: said up front, with the ways out -->
       <p v-if="noWriter" class="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-3 text-xs leading-relaxed text-status-queued">

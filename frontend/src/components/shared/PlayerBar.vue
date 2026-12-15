@@ -1,23 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
 import { usePlayerStore } from '../../stores/player'
 import { formatClock } from '../../composables/formatCreated'
 import { downloadSavedTrack } from '../../composables/useTrackDownload'
+import { downloadFileName } from '../../utils/downloadName'
 import MiniWave from './MiniWave.vue'
 import FavoriteStar from './FavoriteStar.vue'
 import CoverThumb from './CoverThumb.vue'
 import PlayIcon from './icons/PlayIcon.vue'
 import PauseIcon from './icons/PauseIcon.vue'
 import DownloadIcon from './icons/DownloadIcon.vue'
+import { PAGE_EDGES } from '../../composables/pageEdges'
 
 /** The player at the bottom of the window: what plays keeps playing while you move between pages. */
 const { t } = useI18n()
 const player = usePlayerStore()
-// under a wide page (route meta, see App.vue) the player keeps that page's edges, not the narrow column's
-const route = useRoute()
-const wide = computed(() => route.meta.wide === true)
 
 function toggle(): void {
   if (player.track) player.toggle(player.track)
@@ -25,14 +23,14 @@ function toggle(): void {
 function download(): void {
   const track = player.track
   if (!track) return
-  const name = track.filename || `${track.title}.wav`
+  // the title the bar shows ("Song, take 2" for a song with several takes) is the file's name
   if (track.dbId != null) {
-    void downloadSavedTrack(track.dbId, name)
+    void downloadSavedTrack(track.dbId, track.title)
     return
   }
   const a = document.createElement('a')
   a.href = track.src
-  a.download = name
+  a.download = downloadFileName(track.title, /\.(\w{2,5})$/.exec(track.filename ?? '')?.[1] ?? 'wav')
   a.click()
 }
 // ---- the volume: a slider and mute, kept between visits; it is the bar's own element, other players keep theirs ----
@@ -88,7 +86,7 @@ const ICON_BTN = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg b
 </script>
 
 <template>
-  <div v-if="player.track" class="sticky bottom-0 z-30 border-t border-border bg-bg/95 backdrop-blur" role="region" :aria-label="t('player.label')" @keydown.capture="onKey">
+  <div v-if="player.track" class="sticky bottom-[var(--footer-h)] z-30 border-t border-border bg-bg/95 backdrop-blur" role="region" :aria-label="t('player.label')" @keydown.capture="onKey">
     <!-- a phone has no room for the waveform: a thin seek bar with the time and the length keeps both in reach -->
     <div class="flex items-center gap-2 px-4 pt-2 text-[11px] tabular-nums text-text-dim sm:hidden">
       <span class="w-9 shrink-0">{{ formatClock(Math.floor(player.time)) }}</span>
@@ -101,7 +99,7 @@ const ICON_BTN = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg b
       />
       <span class="w-9 shrink-0 text-end">{{ player.total ? formatClock(Math.floor(player.total)) : '' }}</span>
     </div>
-    <div class="mx-auto flex w-full items-center gap-3 px-4 py-2.5 sm:gap-4 sm:px-6" :class="wide ? 'max-w-[1920px] 2xl:px-8' : 'max-w-7xl'">
+    <div class="flex w-full items-center gap-3 py-2.5 sm:gap-4" :class="PAGE_EDGES">
       <button type="button" :class="[ICON_BTN, 'hidden border-transparent sm:flex']" :title="t('player.prev')" :aria-label="t('player.prev')" @click="player.prev()">
         <svg viewBox="0 0 24 24" class="h-4 w-4 rtl:-scale-x-100" fill="currentColor" aria-hidden="true"><path d="M18 5.5v13l-9-6.5z" /><rect x="5.3" y="5" width="2.2" height="14" rx="1" /></svg>
       </button>

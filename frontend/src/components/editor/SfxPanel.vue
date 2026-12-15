@@ -7,7 +7,8 @@ import { useI18n } from 'vue-i18n'
 import { decodeStem } from '../../audio/mixerEngine'
 import type { Clip } from '../../audio/timelineTypes'
 import * as tracksApi from '../../api/tracks'
-import { audioBufferToWavFile, renderContext } from '../../utils/aiParts'
+import { audioBufferToWavFile, renderContext, renderNoteContext } from '../../utils/aiParts'
+import { useSamplerSoundsStore } from '../../stores/samplerSounds'
 import { shortLaneNames } from '../../utils/laneNames'
 import { TRACK_COLORS } from '../../utils/trackColors'
 import { claimPlayback, fetchAndComputePeaks, releasePlaybackIfCurrent } from '../../composables/audioPlayback'
@@ -110,7 +111,9 @@ function fmtPos(sec: number): string {
 const listen = ref(false)
 // At 0.5 the result is still the source (its timbre survives); from about 0.3 down the words win.
 const closeness = ref(0.3)
-const candidateLanes = computed(() => store.project.lanes.filter((l) => l.clips.some((c) => c.type !== 'midi' && c.sourceUrl)))
+// audio lanes with audio, and instrument or drum lanes with notes (rendered with their sounds for the reference)
+const candidateLanes = computed(() => store.project.lanes.filter((l) => l.clips.some((c) => (c.type !== 'midi' && c.sourceUrl)
+  || ((l.kind === 'instrument' || l.kind === 'drums') && c.type === 'midi' && !!c.notes?.length))))
 /** Chip labels: stems of one track differ only after the colon, so the shared start is dropped. */
 const laneLabels = computed(() => {
   const short = shortLaneNames(candidateLanes.value.map((l) => l.name))
@@ -204,7 +207,8 @@ async function generate() {
     if (listen.value && !('error' in listenSpan.value)) {
       const { start, end } = listenSpan.value
       reference = { laneIds: [...listenIds.value], start, end, closeness: closeness.value }
-      audio = audioBufferToWavFile(renderContext(store.project, props.buffers, listenIds.value, start, end).buffer, 'reference.wav')
+      const notes = await renderNoteContext(store.project, listenIds.value, start, end, useSamplerSoundsStore())
+      audio = audioBufferToWavFile(renderContext(store.project, props.buffers, listenIds.value, start, end, notes).buffer, 'reference.wav')
     }
     const device = useCpu.value ? 'cpu' : 'gpu'
     if (device === 'cpu' && cpu.value?.status !== 'running') {
@@ -346,7 +350,7 @@ function statusKey(job: SfxJob): string {
           :key="o.value"
           type="button"
           class="rounded-md py-1 transition-colors"
-          :class="[narrow ? 'flex-auto px-2 text-xs' : 'px-3 text-sm', kind === o.value ? 'accent-gradient text-white shadow-sm' : 'text-text-dim hover:text-text']"
+          :class="[narrow ? 'flex-auto px-2 text-xs' : 'px-3 text-sm', kind === o.value ? 'bg-panel text-text shadow-sm ring-1 ring-border' : 'text-text-dim hover:text-text']"
           :aria-pressed="kind === o.value"
           @click="kind = o.value"
         >
@@ -360,7 +364,7 @@ function statusKey(job: SfxJob): string {
       </div>
       <button
         type="button"
-        class="accent-gradient flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium text-white shadow-md shadow-accent1/20 transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:hover:scale-100"
+        class="flex items-center gap-1.5 rounded-lg bg-accent1/85 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-accent1 disabled:opacity-50 disabled:hover:bg-accent1/85"
         :class="narrow && 'order-5'"
         :disabled="!canGenerate"
         @click="generate"
@@ -394,7 +398,7 @@ function statusKey(job: SfxJob): string {
       </template>
       <template v-else>
         <p class="text-text-dim">{{ t('sfx.offline') }}</p>
-        <button type="button" class="accent-gradient rounded-lg px-3 py-1.5 text-xs font-medium text-white" :disabled="orchestrator.switching" @click="startEngine">{{ t('aiPart.startEngine', { engine: engineLabel }) }}</button>
+        <button type="button" class="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text hover:bg-panel disabled:opacity-50" :disabled="orchestrator.switching" @click="startEngine">{{ t('aiPart.startEngine', { engine: engineLabel }) }}</button>
         <span v-if="orchestrator.activeModel && orchestrator.activeModel !== 'stable_audio'" class="text-[11px] text-text-dim">{{ t('aiPart.engineSwitchNote', { running: MODEL_LABELS[orchestrator.activeModel] }) }}</span>
         <RouterLink v-if="cpu?.available" to="/models#samples-cpu" class="basis-full text-[11px] text-accent1 underline">{{ t('sfx.cpuOffer') }}</RouterLink>
       </template>

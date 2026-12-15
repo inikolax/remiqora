@@ -1,4 +1,5 @@
 import { nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { normalizeNotesFrom, useScoreWorkspace } from '../stores/scoreWorkspace'
@@ -40,10 +41,21 @@ export function useSingFromNotes() {
   const ws = useScoreWorkspace()
   const yue = useYue2Store()
   const am = useAceMusicStore()
+  const { t } = useI18n()
 
-  async function sing(src: NotesSource, engine: SingEngine): Promise<void> {
-    if (!src.abc.trim()) return
-    const settings = src.engine === engine && src.settings ? src.settings : {}
+  /**
+   * `notesOnly` (the Editor's "Make a song from this melody"): only the notes go in, the form keeps its words, style
+   * and settings; when Create already holds other notes the user is asked first (the form's undo returns them).
+   * Returns false when the user said no.
+   */
+  async function sing(src: NotesSource, engine: SingEngine, opts: { notesOnly?: boolean } = {}): Promise<boolean> {
+    if (!src.abc.trim()) return false
+    if (opts.notesOnly) {
+      const had = ws.formAbc.trim()
+      if (had && had !== src.abc.trim() && !window.confirm(t('editor.clipMenu.replaceNotes'))) return false
+    }
+    const settings = opts.notesOnly ? {} : src.engine === engine && src.settings ? src.settings : {}
+    const words = (k: string, v: string): Record<string, string> => (opts.notesOnly ? {} : { [k]: v })
     // as the form will keep it (the forms compare it to end the flow when other notes come)
     const fromKey = JSON.stringify(normalizeNotesFrom(src.from))
     const taken = { takeKey: src.key, n: src.n ?? null, title: src.title, fromKey }
@@ -53,16 +65,17 @@ export function useSingFromNotes() {
       am.endTaken()
       yue.cancelContinuing()
       yue.requestInsertParams({
-        ...settings, lyrics: src.lyrics, style: src.style, instrumental: false,
+        ...settings, ...words('lyrics', src.lyrics), ...words('style', src.style), instrumental: false,
         abc: src.abc, melodySource: 'notes', origin: 'own', from: src.from,
-      }, { undoable: true, resing: true })
+      }, { undoable: true, resing: !opts.notesOnly })
       // after the request (sync, before the form applies it): the form hands its undo snapshot to this flow
-      yue.startResing(taken)
+      // (an Editor sketch is no take: no "sung again" flow, the form's own undo puts the old notes back)
+      if (!opts.notesOnly) yue.startResing(taken)
     } else {
       yue.endResing()
       am.coverSource = null
-      am.requestInsert({ ...settings, caption: src.style, lyrics: src.lyrics, score: src.abc, melody: 'notes', from: src.from }, { undoable: true, taken: true })
-      am.startTaken(taken)
+      am.requestInsert({ ...settings, ...words('caption', src.style), ...words('lyrics', src.lyrics), score: src.abc, melody: 'notes', from: src.from }, { undoable: true, taken: !opts.notesOnly })
+      if (!opts.notesOnly) am.startTaken(taken)
     }
     try { localStorage.setItem('remiqora_create_engine', engine) } catch { /* private window */ }
     // Create on that engine (Notes stay open when they are: they show the form's notes, the taken ones now)
@@ -74,6 +87,7 @@ export function useSingFromNotes() {
     await nextTick()
     // the form takes the focus, as for a repeat: a keyboard or a screen reader lands where the notes went
     document.getElementById(`create-panel-${engine}`)?.focus({ preventScroll: window.matchMedia?.('(min-width: 1024px)').matches ?? false })
+    return true
   }
 
   return { sing }

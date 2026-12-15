@@ -10,6 +10,7 @@ import { useAceStepStore } from '../../stores/aceStep'
 import { jobLabel, useAiPartsStore } from '../../stores/aiParts'
 import type { AiPartJob, AiPartRequest } from '../../stores/aiParts'
 import { useEditorStore } from '../../stores/editor'
+import { useSamplerSoundsStore } from '../../stores/samplerSounds'
 import type { HeldClip } from '../../stores/editor'
 import { useOrchestratorStore } from '../../stores/orchestrator'
 import { useStableAudioStore } from '../../stores/stableAudio'
@@ -17,7 +18,7 @@ import { shortLaneNames } from '../../utils/laneNames'
 import { TRACK_COLORS } from '../../utils/trackColors'
 import {
   AI_MODE_TASK, AI_MODES, AI_TRACK_COLOR, AI_TRACKS, COPY_THRESHOLD, ENGINE_MAX_CONTEXT_SEC, NOISE_EXEMPT_TRACKS, NOISE_THRESHOLD, ENGINE_MODEL_ID, ENGINE_MODES,
-  SA3_ARRANGER_MODELS, VOCAL_TRACKS, audioBufferToWavFile, correlationWithContext, modelKey, noiseScore, parseModelKey, renderContext, variantVolume,
+  SA3_ARRANGER_MODELS, VOCAL_TRACKS, audioBufferToWavFile, correlationWithContext, modelKey, noiseScore, parseModelKey, renderContext, renderNoteContext, variantVolume,
 } from '../../utils/aiParts'
 import type { AiEngine, AiMode, AiTrack } from '../../utils/aiParts'
 import { MODEL_LABELS } from '../../composables/useModelSwitch'
@@ -32,6 +33,7 @@ import SparklesIcon from '../shared/icons/SparklesIcon.vue'
 import HelpIconButton from '../shared/HelpIconButton.vue'
 import HelpModal from '../shared/HelpModal.vue'
 import HelpBody from '../shared/help/HelpBody.vue'
+import PromptHelp from '../shared/help/PromptHelp.vue'
 import HelpSection from '../shared/help/HelpSection.vue'
 import HelpList from '../shared/help/HelpList.vue'
 import HelpTable from '../shared/help/HelpTable.vue'
@@ -72,7 +74,6 @@ const MODE_PLACEHOLDERS: Record<Exclude<AiMode, 'lego'>, string> = {
   continue: 'the track continues naturally, same style and instruments',
   cover: 'acoustic guitar ballad, warm and intimate',
 }
-const DOWNLOAD_CMD = 'uv run acestep-download --model acestep-v15-base'
 /** Crossfade where a repaint / continue variant meets the original (both sides carry the same audio there). */
 const SEAM = 0.4
 /** Cover output differs from the original everywhere, so its cuts are short. */
@@ -358,6 +359,16 @@ const canGenerate = computed(() => engineRunning.value && !preparing.value && !s
   && (engine.value === 'sa3' ? !!sa3Models[mode.value] : !baseNotInstalled.value && !!models[mode.value])
   && (mode.value === 'lego' || listenIds.value.length > 0))
 
+/** Why "Generate" cannot run now, said next to it (null: it can, or it is preparing). */
+const generateBlocker = computed<string | null>(() => {
+  if (canGenerate.value || preparing.value) return null
+  if (!engineRunning.value) return engineStatus.value === 'starting' ? t('aiPart.why.starting', { engine: engineLabel.value }) : t('aiPart.why.engine', { engine: engineLabel.value })
+  if (engine.value === 'sa3' ? !sa3Models[mode.value] : baseNotInstalled.value || !models[mode.value]) return t('aiPart.why.model')
+  if (spanError.value) return spanError.value
+  if (mode.value !== 'lego' && listenIds.value.length === 0) return t('aiPart.needLanes')
+  return null
+})
+
 async function generate() {
   formError.value = null
   const sp = spans.value
@@ -380,7 +391,9 @@ async function generate() {
   }
   preparing.value = true
   try {
-    const { buffer: ctx, gain: contextGain } = renderContext(store.project, props.buffers, listenIds.value, sp.ctxStart, sp.ctxEnd)
+    // instrument and drum lanes are heard too: rendered with their sounds first
+    const notes = await renderNoteContext(store.project, listenIds.value, sp.ctxStart, sp.ctxEnd, useSamplerSoundsStore())
+    const { buffer: ctx, gain: contextGain } = renderContext(store.project, props.buffers, listenIds.value, sp.ctxStart, sp.ctxEnd, notes)
     const m = mode.value
     const job = await aiStore.submit(
       {
@@ -560,7 +573,7 @@ function statusText(job: AiPartJob): string {
           class="flex items-center justify-center gap-1.5 rounded-md py-1 transition-colors"
           :class="[
             narrow ? 'flex-auto whitespace-nowrap px-2 text-xs' : 'px-3 text-sm',
-            mode === o.value ? 'accent-gradient text-white shadow-sm' : 'text-text-dim hover:text-text',
+            mode === o.value ? 'bg-panel text-text shadow-sm ring-1 ring-border' : 'text-text-dim hover:text-text',
           ]"
           :aria-pressed="mode === o.value"
           @click="mode = o.value"
@@ -571,21 +584,6 @@ function statusText(job: AiPartJob): string {
         </button>
       </div>
       <p class="min-w-[12rem] flex-1 text-xs text-text-dim" :class="narrow && 'order-3 basis-full'">{{ engine === 'sa3' ? t(`aiPart.modeHintsSa3.${mode}`) : t(`aiPart.modeHints.${mode}`) }}</p>
-      <!-- the action stays in view however small the panel gets -->
-      <div class="flex items-center gap-2" :class="narrow && 'order-4'">
-        <span class="text-[13px] font-medium text-text">{{ t('aiPart.variants') }}</span>
-        <ChipGroup v-model="count" small :options="[{ value: 2, label: '2' }, { value: 3, label: '3' }, { value: 4, label: '4' }]" />
-      </div>
-      <button
-        type="button"
-        class="accent-gradient flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium text-white shadow-md shadow-accent1/20 transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:hover:scale-100"
-        :class="narrow && 'order-5'"
-        :disabled="!canGenerate"
-        @click="generate"
-      >
-        <SparklesIcon class="h-4 w-4 shrink-0" />
-        {{ preparing ? t('aiPart.preparing') : t(`aiPart.generateBtn.${mode}`) }}
-      </button>
       <button
         type="button"
         class="rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:bg-panel-2"
@@ -605,13 +603,14 @@ function statusText(job: AiPartJob): string {
       </p>
       <template v-else>
         <p class="text-text-dim">{{ t('aiPart.engineOffline', { engine: engineLabel }) }}</p>
-        <button type="button" class="accent-gradient rounded-lg px-3 py-1.5 text-xs font-medium text-white" :disabled="orchestrator.switching" @click="startEngine">{{ t('aiPart.startEngine', { engine: engineLabel }) }}</button>
+        <button type="button" class="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text hover:bg-panel disabled:opacity-50" :disabled="orchestrator.switching" @click="startEngine">{{ t('aiPart.startEngine', { engine: engineLabel }) }}</button>
         <span v-if="orchestrator.activeModel && orchestrator.activeModel !== ENGINE_MODEL_ID[engine]" class="text-[11px] text-text-dim">{{ t('aiPart.engineSwitchNote', { running: MODEL_LABELS[orchestrator.activeModel] }) }}</span>
       </template>
     </div>
     <NotInstalled v-if="baseNotInstalled" feature="aceBase" compact />
     <p v-else-if="aceRunning && engine === 'ace' && missingLegoModel" class="rounded-lg bg-status-failed/10 p-3 text-xs text-status-failed">
-      {{ t('aiPart.noModel', { cmd: DOWNLOAD_CMD }) }}
+      {{ t('aiPart.noModelShort') }}
+      <RouterLink to="/models#ace-step" class="ml-1 font-medium text-text underline underline-offset-2">{{ t('aiPart.openModels') }}</RouterLink>
     </p>
 
     <!-- The form reads left to right: what to make, how to describe it, what the model hears and where it goes.
@@ -777,6 +776,27 @@ function statusText(job: AiPartJob): string {
       </div>
     </div>
 
+
+    <!-- What, then where, then the action: it closes the form, kept in view at the panel's bottom edge however small
+         the panel gets; while it cannot run, the reason stands next to it -->
+    <div class="sticky bottom-0 z-[1] -mx-1 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-border/50 bg-panel/95 px-1 pt-2 backdrop-blur-sm">
+      <p v-if="generateBlocker" id="ai-part-blocker" class="min-w-0 flex-1 text-xs text-text-dim">{{ generateBlocker }}</p>
+      <div class="flex items-center gap-2">
+        <span class="text-[13px] font-medium text-text">{{ t('aiPart.variants') }}</span>
+        <ChipGroup v-model="count" small :options="[{ value: 2, label: '2' }, { value: 3, label: '3' }, { value: 4, label: '4' }]" />
+      </div>
+      <button
+        type="button"
+        class="flex items-center gap-1.5 rounded-lg bg-accent1/85 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-accent1 disabled:opacity-50 disabled:hover:bg-accent1/85"
+        :disabled="!canGenerate"
+        :aria-describedby="generateBlocker ? 'ai-part-blocker' : undefined"
+        @click="generate"
+      >
+        <SparklesIcon class="h-4 w-4 shrink-0" />
+        {{ preparing ? t('aiPart.preparing') : t(`aiPart.generateBtn.${mode}`) }}
+      </button>
+    </div>
+
     <!-- Jobs, newest first, as a strip of cards -->
     <div v-if="jobs.length" class="flex gap-3 overflow-x-auto pb-1">
       <div v-for="job in jobs" :key="job.id" class="flex w-80 shrink-0 flex-col gap-2 rounded-lg border border-border bg-panel-2 p-3">
@@ -873,19 +893,11 @@ function statusText(job: AiPartJob): string {
     <!-- The tag tables and the example are the ones from ACE-Step generation: the same model reads the lyrics. -->
     <HelpModal :open="helpOpen === 'lyrics'" :title="t('aiPart.lyricsHelp.title')" wide @close="helpOpen = null">
       <HelpBody :lead="t('aiPart.lyricsHelp.intro')">
-        <HelpTable
-          :columns="[{ key: 'tag', label: t('aceGen.help.lyrics.tagHeader'), mono: true, nowrap: true }, { key: 'purpose', label: t('aceGen.help.lyrics.purposeHeader') }]"
-          :rows="tm('aceGen.help.lyrics.rows') as { tag: string; purpose: string }[]"
-        />
-        <HelpSection :title="t('aceGen.help.lyrics.marksTitle')" :intro="t('aceGen.help.lyrics.marksIntro')">
-          <HelpTable :columns="[{ key: 'tag', mono: true, nowrap: true }, { key: 'purpose' }]" :rows="tm('aceGen.help.lyrics.marks') as { tag: string; purpose: string }[]" />
-        </HelpSection>
+        <PromptHelp topic="aceStep.lyrics" :only="['tags', 'voice', 'signs']" />
         <HelpSection :title="t('aiPart.lyricsHelp.tipsTitle')" tone="tips">
           <HelpList :items="tm('aiPart.lyricsHelp.tips') as string[]" />
         </HelpSection>
-        <HelpSection :title="t('aceGen.help.lyrics.exampleTitle')">
-          <HelpExamples :items="[{ text: t('aceGen.help.lyrics.example') }]" mono />
-        </HelpSection>
+        <PromptHelp topic="aceStep.lyrics" :only="['example']" />
       </HelpBody>
     </HelpModal>
   </section>

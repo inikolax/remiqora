@@ -62,6 +62,7 @@ window.STRINGS['tr'] = {
   'pick.prec.bf16': 'Nicemlenmemiş, en büyük dosya. q8_0\'dan daha fazla video belleği gerektirir.',
   'pick.demucs': 'Stem ayrıştırma', 'pick.demucs.text': 'Herhangi bir parçayı vokal, davul, bas ve diğerleri olarak ayırır; stem düğmesi bunsuz çalışmaz.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Enstrümantaller, ses efektleri ve örnekler, düzenleyicide yeniden boyama ve cover. Vokal yok.',
+  'pick.stableAudio.sampler': 'Düzenleyicideki sampler için gereklidir: kendi enstrümanlarınız, davul setleriniz ve döngüleriniz medium modeliyle yapılır.',
   'pick.sa3': 'Modeller',
   'pick.sa3.medium': 'En iyi kalite, 6 dakikaya kadar müzik ve sesler. Uygulama bunu varsayılan olarak yükler.',
   'pick.sa3.small-music': '2 dakikaya kadar müzik: daha hızlı ve hafif, işlemcide de çalışır.',

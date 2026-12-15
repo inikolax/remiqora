@@ -1,5 +1,8 @@
 import { clipBuffer } from '../audio/timelineTypes'
+import { clipFades, findJoins } from '../audio/timelineMath'
 import type { TimelineProject } from '../audio/timelineTypes'
+import { laneVoice, scheduleNoteClip } from '../audio/noteClipEngine'
+import { laneSoundUrl, planClip } from '../audio/noteClips'
 import { encodeWav } from '../audio/wavEncoder'
 import { getSharedAudioCtx } from '../composables/audioPlayback'
 import type { ModelId } from '../types'
@@ -77,6 +80,8 @@ export function renderContext(
   laneIds: string[],
   start: number,
   end: number,
+  /** The chosen instrument and drum lanes over the same span (renderNoteContext), mixed in before the level is set. */
+  notes: AudioBuffer | null = null,
 ): RenderedContext {
   const sampleRate = getSharedAudioCtx().sampleRate
   const frames = Math.max(1, Math.round((end - start) * sampleRate))
@@ -87,17 +92,19 @@ export function renderContext(
   for (const lane of project.lanes) {
     if (!laneIds.includes(lane.id)) continue
     const gain = lane.settings.volume ?? 1
-    for (const clip of lane.clips) {
-      if (clip.muted || clip.type === 'midi' || !clip.sourceUrl) continue
-      // Same buffer choice and source-domain math as toScheduledClips / renderTimeline.
+    // Same buffer choice, source-domain math, fades and joins as toScheduledClips / the engine.
+    const playing = lane.clips.flatMap((clip) => {
+      if (clip.muted || clip.type === 'midi' || !clip.sourceUrl) return []
       const chosen = clipBuffer(clip, bpm, buffers)
-      if (!chosen) continue
+      return chosen ? [{ clip, chosen }] : []
+    })
+    const joins = findJoins(playing.map(({ clip, chosen }) => ({ ...clip, key: chosen.buffer, stretch: chosen.sf })))
+    for (const [k, { clip, chosen }] of playing.entries()) {
       const buf = chosen.buffer
       const sf = chosen.sf
       const srcStart = clip.trimStart * sf
       const dur = (clip.trimEnd - clip.trimStart) * sf
-      const fadeIn = Math.min(Math.max(0.005, clip.fadeInDuration || 0.015), dur / 2)
-      const fadeOut = Math.min(Math.max(0.005, clip.fadeOutDuration || 0.015), dur / 2)
+      const { fadeIn, fadeOut } = clipFades(clip.fadeInDuration, clip.fadeOutDuration, dur, joins.joinIn[k], joins.joinOut[k])
       const t0 = Math.max(start, clip.timelineStart)
       const t1 = Math.min(end, clip.timelineStart + dur)
       if (t1 <= t0) continue
@@ -108,11 +115,19 @@ export function renderContext(
         const si = Math.floor((srcStart + into) * buf.sampleRate)
         if (si < 0 || si >= srcL.length) continue
         let g = gain
-        if (into < fadeIn) g *= into / fadeIn
-        else if (dur - into < fadeOut) g *= (dur - into) / fadeOut
+        if (fadeIn > 0 && into < fadeIn) g *= into / fadeIn
+        if (fadeOut > 0 && dur - into < fadeOut) g *= (dur - into) / fadeOut
         outL[o] += srcL[si] * g
         outR[o] += srcR[si] * g
       }
+    }
+  }
+  if (notes) {
+    const nL = notes.getChannelData(0)
+    const nR = notes.getChannelData(Math.min(1, notes.numberOfChannels - 1))
+    for (let i = 0; i < Math.min(frames, notes.length); i++) {
+      outL[i] += nL[i]
+      outR[i] += nR[i]
     }
   }
   // A quiet selection (e.g. a fade) still reaches the model at a usable level.
@@ -127,6 +142,39 @@ export function renderContext(
     }
   }
   return { buffer: out, gain }
+}
+
+/**
+ * The chosen instrument and drum lanes between `start` and `end`, rendered offline with their sounds (lane volume,
+ * no effects, like renderContext): what renderContext mixes in as `notes`. Null when none of the lanes has notes
+ * there. The lanes' sounds are loaded first (a gone one plays the built-in piano or kit).
+ */
+export async function renderNoteContext(
+  project: TimelineProject,
+  laneIds: string[],
+  start: number,
+  end: number,
+  sounds: { buffer(url: string): AudioBuffer | null; load(url: string): Promise<AudioBuffer | null> },
+): Promise<AudioBuffer | null> {
+  const lanes = project.lanes.filter((l) => laneIds.includes(l.id) && (l.kind === 'instrument' || l.kind === 'drums')
+    && l.clips.some((c) => c.type === 'midi' && !c.muted && c.notes?.length))
+  if (!lanes.length || end <= start) return null
+  await Promise.all(lanes.map((l) => laneSoundUrl(l.sound)).filter((u): u is string => !!u).map((u) => sounds.load(u)))
+  const sampleRate = getSharedAudioCtx().sampleRate
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.round((end - start) * sampleRate)), sampleRate)
+  const bpm = project.bpm || 120
+  for (const lane of lanes) {
+    const voice = laneVoice(lane, (url) => sounds.buffer(url))
+    if (!voice) continue
+    const g = ctx.createGain()
+    g.gain.value = lane.settings.volume ?? 1
+    g.connect(ctx.destination)
+    for (const clip of lane.clips) {
+      if (clip.type !== 'midi' || clip.muted) continue
+      scheduleNoteClip(ctx, g, planClip(clip, bpm), voice, start, 0, end)
+    }
+  }
+  return ctx.startRendering()
 }
 
 /** RMS of both channels between two times (seconds from the buffer start); null when the span is empty. */

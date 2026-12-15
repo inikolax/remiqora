@@ -12,7 +12,8 @@ import NotInstalled from './NotInstalled.vue'
 import { useFeaturesStore } from '../../stores/features'
 import type { ModelId } from '../../types'
 
-const props = defineProps<{ trackId: number; title: string; lyrics: string; model: ModelId }>()
+/** `bpm`: the track's known tempo (utils/bpmFromText trackBpm), as "Open in the editor" from the library uses it. */
+const props = defineProps<{ trackId: number; title: string; lyrics: string; model: ModelId; bpm?: number | null }>()
 const { t } = useI18n()
 /** Without Demucs a new separation cannot run; stems already made still play, download and open. */
 const features = useFeaturesStore()
@@ -97,6 +98,8 @@ async function openInEditor() {
   openingEditor.value = true
   error.value = null
   try {
+    // the track's tempo when it is known, as views/library/openInEditor.ts does; 120 otherwise
+    const bpm = props.bpm || 120
     const lanes: TimelineLane[] = []
     for (const name of STEM_ORDER) {
       if (stemUrls.value[name]) {
@@ -108,7 +111,7 @@ async function openInEditor() {
           timelineStart: 0,
           trimStart: 0,
           trimEnd: buffer.duration,
-          originalBpm: 120,
+          originalBpm: bpm,
         }
         lanes.push({
           id: crypto.randomUUID(),
@@ -123,7 +126,7 @@ async function openInEditor() {
       lanes,
       master: defaultMasterSettings(),
       pxPerSecond: 40,
-      bpm: 120,
+      bpm,
       snapEnabled: false,
     }
     const created = await projectsApi.createProject(props.title, project)

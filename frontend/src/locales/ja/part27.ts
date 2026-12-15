@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "YuE2インストゥルメンタル用アダプター",
-        "text": "YuE2でインストゥルメンタル、つまりボーカルなしの曲を作れるようにします。MothersuperiorによるLoRAで、YuE2本体と同じCC BY-NC 4.0です。"
+        "text": "YuE2でインストゥルメンタル、つまりボーカルなしの曲を作れるようにします。MothersuperiorによるLoRAで、CC BY-NC 4.0です。モデルカードでは非商用利用のみが許可されています。"
       },
       "ace-music-main": {
         "name": "ACE Musicのコアモデル",

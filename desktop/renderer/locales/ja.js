@@ -62,6 +62,7 @@ window.STRINGS['ja'] = {
   'pick.prec.bf16': '量子化なしで、最も大きいファイルです。q8_0 よりビデオメモリが多く必要です。',
   'pick.demucs': 'ステム分離', 'pick.demucs.text': '任意のトラックをボーカル、ドラム、ベース、その他に分割します。「ステム」ボタンに必要です。',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'インストゥルメンタル、効果音、サンプル、エディターでのリペイントとカバー。ボーカルなし。',
+  'pick.stableAudio.sampler': 'エディターのサンプラーに必要です。自分の楽器、ドラムキット、ループは medium モデルで作ります。',
   'pick.sa3': 'モデル',
   'pick.sa3.medium': '最高品質で、最長 6 分の音楽と音に対応します。アプリはこれを既定で読み込みます。',
   'pick.sa3.small-music': '最長 2 分の音楽：より高速で軽量、CPU でも動作します。',

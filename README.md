@@ -89,7 +89,8 @@ YuE2, ACE-Step, Stable Audio 3 and ACE Music are independent music generation en
 | **LoRA training** | Dataset → auto-labeling → preprocessing → training → export — the whole ACE-Step fine-tuning pipeline for your own voice/style, in the browser. |
 | **Demucs** | Splits any track into 4 stems: vocals, drums, bass, other. |
 | **MuScriptor** | Transcribes audio (the full mix or a single stem) into MIDI notes. |
-| **Built-in DAW** | A multitrack timeline editor for assembling tracks/stems into a final mix: an effects rack on every channel, auto-BPM and time-stretch, WAV/MP3 export, or stems with a Reaper project / DAWproject to finish in your own DAW. |
+| **Built-in DAW** | A multitrack timeline editor for assembling tracks/stems into a final mix: an effects rack on every channel, auto-BPM and time-stretch, WAV/MP3 export, or stems with a Reaper project / DAWproject to finish in your own DAW. A song from disk can be brought in as stems with their notes already written. |
+| **Instruments and drums in the editor** | Tracks that play notes: a piano roll, a drum grid, built-in synth sounds, and your own instruments, drum kits and loops made from a description by Stable Audio 3. |
 | **AI arranger** | Adds a part (drums, bass, strings, keys, vocals and more) on top of the lanes you choose, repaints a section, continues the track or covers it in another style — each variant lands on its own lane. |
 | **Samples** | One-shots, loops at the project tempo and textures from a description (Stable Audio 3), auditioned in the editor and dropped onto a track. |
 | **Downloads** | A track as MP3 (320 kbps) or FLAC with the cover and tags, or as WAV; a take's notes as ABC, MIDI or MusicXML. |
@@ -122,11 +123,12 @@ The assistant is Qwen3.5 (0.8B, 2B by default, or 4B; Apache-2.0), downloaded an
 One page for all four engines. A rail on the left picks **YuE2**, **ACE-Step**, **Stable Audio 3** or **ACE Music**; under YuE2 and under ACE Music sits **Notes**, under ACE-Step **LoRA** training.
 
 - **The form works while the engine is stopped.** Fill it in and press *Start YuE2 and create* (or the same for the other engines): the engine starts, the one that ran stops, and the takes go out.
-- **Simple or Detailed.** The YuE2, ACE-Step and Stable Audio forms have two views, one choice for all three. *Simple* asks only what a song needs: the words or the description, the style, a quality step, YuE2's melody plan and the length (in seconds for ACE-Step and Stable Audio). *Detailed* is the whole form with Settings and the presets. Switching only hides fields: what was typed or picked stays and is still sent.
+- **The song sheet.** Every engine's form is laid out the same way: the lyrics (a description for Stable Audio), the **Style** block, and a bottom bar with the length, the seed and the number of takes. **Settings** in the header of the sheet shows or hides the model's settings: a column on a wide screen, a drawer on a narrower one, a sheet from the bottom on a phone. Hiding them changes nothing: what was picked is still sent, and *Changed: N* in the bar says how many settings differ from the defaults.
 - **A queue on the server.** Takes wait and run on the backend, so a page reload or a closed tab does not lose them.
 - **The session** shows the takes of today, the last 7 days or all time, grouped by song: one card per song with its name, style and words once in the header, and its takes under it as short rows, newest first. The song's header renames it (every take gets the name), compares its takes and deletes them all. While a take is being made, its row shows the stage: the engine starting, then the song.
 - **The take menu** is grouped: *Make more* (*Repeat with these settings*, *Continue the song* for YuE2, *Regenerate from a point* and *Cover with ACE Music*), *Take's notes* (*See the notes*, *Sing to these notes* with YuE2 or ACE Music, *Download notes* as ABC, MIDI or MusicXML), *Take apart* (stems, *Recognise the sound into MIDI*), the style and lyrics, and the file. A failed take says what went wrong in plain words, with the engine's own text one click away. The player bar at the bottom has previous and next.
-- **The idea line** above each form takes one phrase and writes the lyrics and style straight into the form (*Describe* for Stable Audio). *Put back what was there* undoes it, and the same goes for a preset, a help example or a reused take.
+- **Write with the assistant** in the header of the form opens a window: describe the idea in a phrase, tick what to write (lyrics, style, tempo and key, length), and the rest of the form stays as it was. *Put back what was there* undoes it, and the same goes for a preset, a help example or a reused take.
+- **Help for the style and the lyrics.** The **?** beside each field says how this engine reads the text: words by group, section tags, what to do when a take comes out wrong, and examples that a click puts into the form.
 - **Lyrics** in the YuE2, ACE-Step and ACE Music forms show as section blocks or as plain text, and can be unfolded over the whole form for a long text.
 - **Presets** save the form's settings under a name. **The console** shows every parameter group at once, with the values set by hand marked. What is typed into a form stays after a reload.
 - **Titles.** A new song is named by its hook, the chorus line that comes back most often; an instrumental or a sound by your own few words. *Suggest a title* asks the assistant for a name, for one track or for a selection in the library; *Another one* asks again, and *Undo* puts the old titles back.
@@ -200,9 +202,9 @@ The test songs are not part of the repository.
 
 ## ACE-Step: generation
 
-![ACE-Step on the Create page: the engine rail, the Song tab with style tags and lyrics, and the session of takes](docs/screenshots/en/02-ace-step.png)
+![ACE-Step on the Create page: the engine rail, the sheet with the style tags and the lyrics in blocks, and the session of takes](docs/screenshots/en/02-ace-step.png)
 
-The form has two modes. **From a description** — plain words the model turns into style and lyrics on its own (the caption and lyrics it writes are saved with the take, and the take is named by its hook); or **Own lyrics** — lyrics with structure markup (`[Verse]/[Chorus]/[Bridge]`) and performance annotations (`(whisper)`, `(falsetto)`) plus style tags with autocomplete. The **No vocal** box above the lyrics makes an instrumental. A style typed without pressing Enter is kept as tags. Under the form are the **Reference** button, **Length** and, when there are several models, the model; next to the main button, 1, 2 or 4 takes.
+The form has two modes. **From a description** — plain words the model turns into style and lyrics on its own (the caption and lyrics it writes are saved with the take, and the take is named by its hook); or **Own lyrics** — lyrics with structure markup (`[Verse]/[Chorus]/[Bridge]`) plus style tags with autocomplete. The **No vocal** box above the lyrics makes an instrumental. A style typed without pressing Enter is kept as tags. Under the form are the **Reference** button, **Length** and, when there are several models, the model; next to the main button, 1, 2 or 4 takes.
 
 With **Reference**, a reference track unlocks 5 remix scenarios:
 - **Cover** — restyle while keeping the melody (tunable original-preservation strength).
@@ -215,7 +217,7 @@ With **Reference**, a reference track unlocks 5 remix scenarios:
 
 ## YuE2 and SheetSage2: generation
 
-![YuE2 on the Create page: the Song tab with lyrics, style, Length and Quality, and the session of takes](docs/screenshots/en/03-yue2.png)
+![YuE2 on the Create page: the sheet with the style tags, the lyrics in blocks, the melody, the length and the quality, and the session of takes](docs/screenshots/en/03-yue2.png)
 
 YuE2-3B writes a whole song, with vocals or as an instrumental. The form holds the lyrics (section blocks or plain text), the style tags, the **Vocals** choice and two buttons, **Melody** and **Length**:
 
@@ -269,7 +271,7 @@ ACE Music knows only major and minor: notes in a mode such as Dorian are sent as
 
 ## Stable Audio 3: generation
 
-![Stable Audio 3: a description, the length and model, and a feed of instrumentals and sounds](docs/screenshots/en/15-stable-audio.png)
+![Stable Audio 3 on the Create page: music or a sound, the description, example descriptions, the length and the quality, and the session of takes](docs/screenshots/en/15-stable-audio.png)
 
 Instrumentals and sound effects from a description, in seconds; no vocals. Pick **Music** or **Sound**, fill in the **Description** (genre, instruments, mood and tempo; for a sound its source, how it happens and the room), optionally **What to avoid**, set the length (up to 6 minutes on `medium`, 2 on the small checkpoints), the model, and 1, 2 or 4 variants next to the main button. Stable Audio understands English best, so a description in another language goes through the prompt assistant: *Write the description* in the corner of the field rewrites it as a Stable Audio prompt, *Only translate* just translates it. *What to avoid* works only when *Closeness to the description* in Settings is not 1 (the base checkpoints start that way). The **Reference** button takes a **reference track** and turns the same form into a cover (audio-to-audio with a closeness slider), a repaint of one or more ranges, or a continuation. Six checkpoints are downloaded from the Models page; the page says how many are there. More on the page's options under [Samples](#samples).
 
@@ -288,7 +290,7 @@ The full ACE-Step fine-tuning pipeline on your own dataset, no console required.
 
 ## Library
 
-![The Library page: filters on the left, the track list with covers in the middle, and the panel of the selected track with its cover, lyrics and actions on the right](docs/screenshots/en/19-library.png)
+![The Library page: filters on the left, the track list with covers in the middle, and the panel of the selected track with its cover, actions, style and how it was made on the right](docs/screenshots/en/19-library.png)
 
 Every saved track, whatever made it, on one page:
 
@@ -297,11 +299,11 @@ Every saved track, whatever made it, on one page:
 - **Selection**: tick several tracks (or *Select all*) to tag them, add them to a collection or favourites, *Suggest titles*, *Make covers*, *Caption* their covers in one style, or delete them.
 - **Trash**: deleted tracks wait there for 30 days, then go for good; restore or delete forever from there, with an undo. A track that an editor project still plays is named in the warning before it goes.
 
-A YuE2 track is marked with its non-commercial licence in the panel; an ACE Music track carries the line *Made with ACE Music (acemusic.ai)*, which its licence asks for.
+A YuE2 track carries a line about its licence in the panel (people acting on their own may sell and monetize their songs; companies need a licence); an ACE Music track carries the line *Made with ACE Music (acemusic.ai)*, which its licence asks for.
 
 ## Album covers
 
-![The cover studio: a picture of a night city with the song's title and the artist name in one of the caption layouts, and the font, text and colour settings beside it](docs/screenshots/en/20-cover-studio.png)
+![The cover studio: a drummer in neon light with the song's title and the artist name in the Poster layout, and the picture and template choices beside it](docs/screenshots/en/20-cover-studio.png)
 
 A song can get a square cover (1024 × 1024) drawn on this computer by **Z-Image Turbo**, run by stable-diffusion.cpp's `sd-server` on the GPU like the other engines (a CUDA build on Windows, a prebuilt arm64 build on Apple Silicon, a Vulkan build on Linux). The model is about 10 GB and installed separately (see [Installation](#-installation)); once it is installed covers are on, and **Models and settings → Covers** (*Make album covers for tracks*) switches them off.
 
@@ -347,6 +349,20 @@ The editor fills the whole window. The AI arranger and the mixer are panels you 
 
 A clip whose source track is in the library's trash still plays, but is marked, and a banner names those tracks with *Restore from the trash*: the trash deletes them for good after 30 days.
 
+### Starting a project
+
+An empty project asks where to start: a track from the library, an instrument, drums, a file from the computer, or the notes from the Create page. The **Add track** button offers the same later on.
+
+![The question after an audio file is picked: split into stems and write the notes, split into stems, or add as it is](docs/screenshots/en/25-import-file.png)
+
+An **audio file** from disk asks what to do with it:
+
+- **Split into stems and write the notes**: vocals, drums, bass and the rest, each on its own track with its notes on a muted track below. Change the notes or give them another sound. The stems come first and can be worked with while the notes are being written. Stems need Demucs; the notes are written by MuScriptor, which runs on the YuE2 engine, so YuE2 has to be installed, and another running model stops.
+- **Split into stems**: four audio tracks.
+- **Add as it is**: one track, which can be split later.
+
+Stopping keeps what is ready, and a failed step can be tried again. Like any transcription, the notes are a draft: expect to fix some of them.
+
 ### Timeline and clips
 
 - Free clip repositioning and edge trimming (non-destructive — the source file is untouched). Clips always snap to neighboring clips' edges and to timeline zero; the **Magnet** button additionally snaps to a grid derived from the project BPM (the step depends on zoom: 1/16, 1/8, 1/4 note, or a bar).
@@ -355,6 +371,25 @@ A clip whose source track is in the library's trash still plays, but is marked, 
 - **Loop**: a loop region on the time ruler — drag it whole or pull either edge; clicking the ruler seeks.
 - **BPM and Warp**: when a clip is added from the library or dragged in from disk, its tempo is detected automatically (from the first 30 seconds). The **BPM** field sets the project tempo, and the **W** button time-stretches the clip to it (SoundTouch) while preserving pitch. The detector is a simple one and can be off on complex material.
 - **Undo/Redo** (`Ctrl+Z` / `Ctrl+Y`) — up to **30 steps** of history. Zoom with `Ctrl+wheel` or the slider and **Fit** button; pan the timeline with `Shift+drag` or the middle mouse button.
+
+### Instruments, drums and notes
+
+![Editor: instrument, drum and audio tracks, with the piano roll of a melody open at the bottom](docs/screenshots/en/23-editor-instruments.png)
+
+Besides audio, a track can hold notes and play them with a sound.
+
+- **Piano roll and drum grid** at the bottom of the window: draw, select, transpose, copy, set the velocity. There are chords and arpeggios from the song's key, *Keep notes in key*, *Humanize* and *Quantize*.
+- **Play it in** from the computer keyboard or a MIDI keyboard, with a metronome and recording after a one-bar count-in.
+- **Note clips** repeat their bars when stretched; a *linked copy* changes together with the original. *Freeze to audio* turns a heavy track into one audio file and back.
+- **Write a part**: a bass from the chords, a beat or a second voice at once, without a model. The prompt assistant can write one too; that is a trial feature and often misses.
+- **Notes and sounds out of audio**: take the notes from an audio clip (fast in the browser, one voice at a time, or accurately with MuScriptor on the GPU), or turn a clip into an instrument, a drum pad or slices.
+- **Make a song from this melody** sends the notes to Create, where YuE2 or ACE Music sings them.
+
+![The sound menu: the list of sounds on the left, the chosen sound with its range on a small keyboard on the right](docs/screenshots/en/24-sound-menu.png)
+
+**The sound of a track** is picked from the menu under its name. The built-in sounds (piano, soft keys, analog bass, square lead, warm pad and a drum kit) need no model. **Make your own** asks for a short description ("warm electric piano"): Stable Audio 3 makes three variants of one note, you keep one, and it becomes notes for the whole track; for drums it makes a kit of eight hits. The keyboard in the menu shows which notes of the track the sound plays cleanly and which are stretched from a neighbouring one; the missing ones can be added. A finished sound is kept in the library and plays without the engine.
+
+Making sounds needs Stable Audio 3 with its **`medium`** model (an NVIDIA card on Windows or Linux): the small models give no clear pitch. On a Mac the built-in sounds, the notes and sounds made from audio clips work, new ones from a description do not.
 
 ### Channels and effects
 
@@ -372,7 +407,7 @@ The **"?"** button in the toolbar opens a detailed guide: a quick start, a map o
 
 ### Project and export
 
-- Projects are stored on the server and opened from a list. There is no autosave — use the **Save** button; if you close the tab or navigate away with unsaved edits, the editor warns you about losing them.
+- Projects are stored on the server and opened from a list. Use the **Save** button to keep your work: if you close the tab or navigate away with unsaved edits, the editor warns you, and the next time the project is opened it offers to restore them.
 - Export the mixed-down project as **WAV** or **MP3** — rendered offline (the same processing graph as live playback) and saved back into the shared track library.
 - Or export every lane as its own file to finish the track elsewhere: **stems + a Reaper project** (`.zip`) or a **DAWproject** file for Bitwig, Studio One and Cubase.
 
@@ -420,13 +455,13 @@ Remiqora is a UI and orchestrator on top of third-party inference engines. Their
 
 | Project | What's used | License |
 |---|---|---|
-| [ACE-Step-1.5](https://github.com/ace-step/ACE-Step-1.5) | Text/style-driven music generation engine, LoRA training | MIT |
+| [ACE-Step-1.5](https://github.com/ACE-Music/ACE-Step-1.5) | Text/style-driven music generation engine, LoRA training | MIT |
 | [audio.cpp](https://github.com/0xShug0/audio.cpp) (`v0.9.6`) | YuE2 (generation), SheetSage2 (melody extraction), MuScriptor (MIDI transcription) | Apache-2.0 |
-| [YuE2-3B](https://huggingface.co/m-a-p/YuE2-3B) | The YuE2 model weights, run by audio.cpp | Weights CC BY-NC 4.0 |
+| [YuE2-3B](https://huggingface.co/m-a-p/YuE2-3B) | The YuE2 model weights, run by audio.cpp | Weights CC BY-NC 4.0 with an [individual creator permission](https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE) |
 | [YuE2 instrumental adapter](https://huggingface.co/Mothersuperior/YuE2-instrumental-cot-full-loras) | A LoRA merged into YuE2 for instrumentals (`ar_lora_inst_v3abc.bf16.safetensors`), optional | CC BY-NC 4.0 (derived from YuE2-3B, per its model card) |
 | [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) ([acemusic.ai](https://acemusic.ai)) | Songs with notes, covers and retakes: its prebuilt `acemusic` service from release `v0.1.1`, its Python source at that tag with a small patch, and the weights from [ACE-Music/ACE-Music-V1-Flash](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) at a pinned revision | Code Apache-2.0 |
 | ACE Music V1 Flash weights | The language model, DiT and audio decoder | [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) (TimeDomain, Inc.) |
-| [Demucs](https://github.com/adefossez/demucs) | Stem separation (`htdemucs`) | MIT |
+| [Demucs](https://github.com/adefossez/demucs) | Stem separation (`htdemucs`) | Code MIT; the licence of the pretrained weights is not stated by their author (see below) |
 | [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3) | Instrumentals and sound effects; inpainting, continuation and audio-to-audio in the arranger. Run through our own small server, `external/sa3-server` | Code MIT; weights under the [Stability AI Community License](https://stability.ai/community-license-agreement) (free below $1M annual revenue) plus the Gemma Terms of Use for the text encoder |
 | [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-2B) | The prompt assistant of *From an idea* (0.8B, 2B or 4B), also used for song titles, Stable Audio translations and cover descriptions; run through our own small server, `external/prompt-assistant`. Stable Audio's prompt instructions in it come from Stable Audio 3's `reprompt.py` (MIT) | Apache-2.0 (code and weights) |
 | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Runs the cover model: its prebuilt `sd-server` release (CUDA 12 on Windows, arm64 on macOS, Vulkan on Linux), pinned and checked by SHA-256 | MIT |
@@ -446,20 +481,30 @@ Remiqora's own code (this repository) is [MIT-licensed](LICENSE). That covers th
 - **The author of Remiqora takes no responsibility** for what happens to tracks generated through this app afterward — commercial or otherwise, published or private. Whatever you create, and how you use it next, is entirely your own responsibility.
 - **A generated track is covered by the license of whichever model produced it**, not by a license from this repository. The table above lists the *code* license — the *model weights* can be licensed differently:
   - **ACE-Step 1.5** — both the code and the model weights are MIT-licensed. Its authors warn about risks such as unintentional copyright infringement through stylistic similarity, and say they are not responsible for misuse: what you publish is on you.
-  - **YuE2-3B** — the model weights (unlike audio.cpp's own Apache-2.0 *code*) are distributed under **CC BY-NC 4.0**, which means non-commercial use only: no selling, no monetized uploads, no client work, without separate permission from the rights holder. Credit the model when you share a track. The optional instrumental adapter is CC BY-NC 4.0 too, according to its model card.
+  - **YuE2-3B** — the model weights (unlike audio.cpp's own Apache-2.0 *code*) are distributed under **CC BY-NC 4.0 with an individual creator permission**, set out in the [MODEL_LICENSE](https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE) of the YuE repository (the permission is dated 16 September 2026). In short, and the licence text itself is what counts:
+    - Personal users, content creators and musicians acting in an individual capacity may use the weights free of charge and publish, distribute, sell, license or otherwise monetize the songs they make, client work and commercial platforms included. No fees or royalties are owed to the model's authors.
+    - A company that wants to use the weights commercially needs a licence from the YuE2 authors.
+    - The permission is about what you generate, not about the weights: the weights themselves stay CC BY-NC 4.0 and may not be sold or redistributed commercially.
+    - Responsible use is a condition of the permission: no illegal, harmful or deceptive use, such as fraud, harassment or deceptive impersonation.
+    - Crediting YuE2 on a song (the model name or the #YuE2 tag) is encouraged, not required.
+    - The copy of the licence on the model's Hugging Face page is plain CC BY-NC 4.0 without this permission (as of 14 December 2026); the text in the GitHub repository names those same weights as its subject.
+    - The optional instrumental adapter is another author's work under CC BY-NC 4.0, and its model card says non-commercial use only. The YuE2 authors' permission does not speak for it, so treat instrumentals made with the adapter as non-commercial unless its author says otherwise.
   - **ACE Music V1 Flash** — its code is Apache-2.0; its weights are under the [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) of TimeDomain, Inc. In short, and the agreement itself is what counts:
-    - Commercial use is allowed. Once your annual revenue (with affiliates) exceeds US $500,000, you must notify TimeDomain and, after a 90-day transition, get a separate written license.
-    - Offering the model to others as a service whose main purpose is generating music from their prompts, lyrics or audio needs a separate written license, whatever your revenue.
+    - Commercial use is allowed. When your annual revenue (with affiliates) first exceeds US $500,000, you must tell TimeDomain in writing within 30 days (support@acemusic.ai); what already runs may continue for 90 days from that date, and after that you need a separate written license.
+    - Offering the model to others as a service whose main purpose is generating music from their prompts, lyrics or audio needs a separate written license, whatever your revenue. The agreement names three cases that need none: music generated inside a product whose main purpose is something else, a production service that delivers only finished tracks to a client, and a free, non-monetized research or demonstration service.
+    - Before you let anyone else use the model, you must bind them to terms at least as protective as the agreement's restrictions and its Acceptable Use Policy.
     - TimeDomain claims no rights in the outputs; you are responsible for them, including not infringing others' rights in compositions, lyrics, recordings, voices and likeness.
     - The Acceptable Use Policy forbids, among other things, imitating the voice, name or likeness of a real, identifiable singer or artist without their consent.
     - The outputs may not be used to train or improve other AI models.
     - A product or service that uses the model and is available to others must show "ACE Music" linked to acemusic.ai, on its download or project page too. Remiqora shows it in the footer's *Models and licenses*, on ACE Music tracks, and here: **[ACE Music](https://acemusic.ai)**.
     - The language model is derived from Qwen3.5-2B-Base, which is Apache-2.0.
-  - **Stable Audio 3** — the code is MIT, the weights are under the [Stability AI Community License](https://stability.ai/community-license-agreement). It allows commercial use, the generated audio included, for individuals and organizations with under US $1M in annual revenue (counted together with affiliates); commercial use requires a free registration with Stability AI, and above that revenue a separate license from Stability AI is needed. You own the outputs as far as the law allows, but they may not be used to create or improve other foundation generative models. The text encoder also falls under the Gemma Terms of Use.
-  - **SheetSage2 and MuScriptor** — their weights are CC BY-NC 4.0 as well, according to their model cards, so treat the scores and MIDI they extract the same way as YuE2's tracks: non-commercial.
+    - A cover of a track goes through SheetSage2, which writes the melody down; its weights are CC BY-NC 4.0 (see below).
+  - **Stable Audio 3** — the code is MIT, the weights are under the [Stability AI Community License](https://stability.ai/community-license-agreement). Research and personal, non-commercial use is free, with no revenue limit and no registration. Commercial use, the generated audio included, is allowed for individuals and organizations with under US $1M in annual revenue (from all sources, counted together with affiliates) and requires a free registration with Stability AI. Above that revenue the license ends, and a new one is Stability AI's to grant. You own the outputs as far as the law allows, but they may not be used to create or improve other foundation generative models (Stability AI's own models and their fine-tunes excepted). Stability AI's Acceptable Use Policy is part of the license; among other things it forbids misleading people about the nature of an output, such as pretending it was made by a human. The text encoder (T5Gemma) also falls under the Gemma Terms of Use.
+  - **SheetSage2 and MuScriptor** — their weights are CC BY-NC 4.0 as well, according to their model cards, and the YuE2 authors' creator permission does not cover them, so treat the scores and MIDI they extract as non-commercial.
+  - **Demucs** — the code is MIT. Its author writes that the license of the pretrained weights is not clear, because part of the training data (MusDB) was usable for research only; keep that in mind before you sell stems it separated.
   - **The prompt assistant** (Qwen3.5, Apache-2.0) writes only text prompts, titles and cover descriptions, not audio; its license places no terms on what it writes.
   - **Album covers** — Z-Image Turbo and its Qwen3-4B-Instruct text encoder are Apache-2.0 (stable-diffusion.cpp, which runs them, is MIT). Apache-2.0 is a license for the model, and it places no terms on the pictures it draws. The caption fonts are under the SIL Open Font License 1.1. What a cover shows, and whether it resembles someone else's work, is yours to check before you publish it, as with a track.
-- Before publishing, monetizing, or otherwise distributing a generated track, **check the current license terms of that specific model** on its HuggingFace/weights page — those terms belong to the model's own rights holder and can change independently of this repository.
+- Before publishing, monetizing, or otherwise distributing a generated track, **check the current license terms of that specific model** on its HuggingFace/weights page (for YuE2, also the `MODEL_LICENSE` in its GitHub repository) — those terms belong to the model's own rights holder and can change independently of this repository.
 - Remiqora is provided "as is", with no warranty of any kind. By using it, you accept that verifying a generated track's compliance with applicable law and with the license of the model that produced it is solely your responsibility.
 - **Attribution**: if you fork, copy, or build on Remiqora's code, keep the credit — a link back to this repository and to Nikolay Cherkashin ([inikolax](https://github.com/inikolax)) as the original author. The MIT license above already requires keeping the copyright notice in any copy; this is just that requirement spelled out plainly.
 
@@ -486,7 +531,7 @@ For anyone who would rather not use a terminal, Remiqora also comes as a **deskt
 - **First launch.** The app checks the GPU, driver, free disk space and connection, lets you choose one folder for models and projects, and asks what to install. ACE-Step with the editor is always installed (about 18 GB: ACE-Step, its turbo model, FFmpeg and the Python environments). Everything else is a checkbox with its size:
   - **YuE2** (about 8.5 GB): the audio.cpp engine (CUDA on Windows, Metal on macOS), YuE2, SheetSage2 and MuScriptor. Its precision is a choice too — `q8_0` sounds better and needs about 9 GB of video memory, `q4_0` (2.7 GB) is for cards with 8 GB or less and is picked by default on such a card;
   - **Stem separation** (Demucs, about 4.5 GB);
-  - **Stable Audio 3** (about 4.5 GB, off by default): its Python environment and the models ticked under it (`medium` 10.4 GB, `small-music` and `small-sfx` 3.5 GB each; `medium` is not offered on a Mac). The weights are gated on Hugging Face: accept the licence on each model page, then sign in with Hugging Face from the setup screen (a browser opens) or paste a token with the Read role; the setup checks the access before it starts. A pasted token stays in the data folder; the one from the browser sign-in expires after a few hours, so it serves the setup only. Models left out, and the open base checkpoints, can be downloaded later on the Models page;
+  - **Stable Audio 3** (about 4.5 GB, off by default), also needed by the editor's sampler for making your own instruments, drum kits and loops: its Python environment and the models ticked under it (`medium` 10.4 GB, `small-music` and `small-sfx` 3.5 GB each; `medium` is not offered on a Mac). The weights are gated on Hugging Face: accept the licence on each model page, then sign in with Hugging Face from the setup screen (a browser opens) or paste a token with the Read role; the setup checks the access before it starts. A pasted token stays in the data folder; the one from the browser sign-in expires after a few hours, so it serves the setup only. Models left out, and the open base checkpoints, can be downloaded later on the Models page;
   - **Prompt assistant** (about 4 GB, off by default) for *From an idea*: its Python environment, mostly shared with Stable Audio 3's when both are picked. Its model (Qwen3.5-2B, about 4.6 GB) is downloaded afterwards on the Models page;
   - **ACE-Step base model** (about 4.8 GB) for adding parts with the AI arranger;
   - **ACE-Step XL base model** (about 20 GB), off by default, with a warning when the card has less than 16 GB;
@@ -506,7 +551,7 @@ npm run dist    # Windows: dist/Remiqora-Setup-<version>.exe · macOS (run it on
 
 [`desktop/README.md`](desktop/README.md) covers what the first run installs, the test switches and the known gaps.
 
-**What it is built with.** An [Electron](https://www.electronjs.org) shell around the same web UI and FastAPI backend, packaged with [electron-builder](https://www.electron.build) (an NSIS installer on Windows, a DMG on macOS). The first launch uses [uv](https://docs.astral.sh/uv/) for the Python environments, the [audio.cpp](https://github.com/0xShug0/audio.cpp) `v0.9.6` release binaries, the [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) `v0.1.1` release binary when ACE Music is picked, and static FFmpeg builds. Licenses are unchanged; in particular the YuE2-3B weights stay CC BY-NC 4.0, and the ACE Music weights stay under their community license.
+**What it is built with.** An [Electron](https://www.electronjs.org) shell around the same web UI and FastAPI backend, packaged with [electron-builder](https://www.electron.build) (an NSIS installer on Windows, a DMG on macOS). The first launch uses [uv](https://docs.astral.sh/uv/) for the Python environments, the [audio.cpp](https://github.com/0xShug0/audio.cpp) `v0.9.6` release binaries, the [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) `v0.1.1` release binary when ACE Music is picked, and static FFmpeg builds. Licenses are unchanged; in particular the YuE2-3B weights stay CC BY-NC 4.0 with their creator permission, and the ACE Music weights stay under their community license.
 
 ### Install from scripts
 

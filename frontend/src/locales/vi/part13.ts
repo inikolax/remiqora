@@ -361,8 +361,8 @@ export default {
       "purge": "Xóa vĩnh viễn? Đang được dùng trong các dự án trình chỉnh sửa: {names}. Các clip của chúng trong dự án sẽ biến mất.",
       "single": "Bản nhạc đang được dùng trong dự án trình chỉnh sửa «{name}»{more}. Trong thùng rác nó vẫn phát, nhưng nếu bạn dọn thùng rác thì clip trong dự án sẽ biến mất. Xóa?"
     },
-    "yueLicence": "YuE2: giấy phép phi thương mại (CC BY-NC 4.0)",
-    "yueLicenceHint": "Các bài hát của YuE2 không được bán hoặc dùng cho mục đích thương mại. Chi tiết: Mô hình và giấy phép."
+    "yueLicence": "YuE2: miễn phí cho tác giả cá nhân, kể cả thương mại",
+    "yueLicenceHint": "Người hoạt động với tư cách cá nhân được phép đăng tải, bán và kiếm tiền từ bài hát YuE2; công ty cần có giấy phép từ các tác giả YuE2. Nhạc không lời tạo bằng bộ điều hợp chỉ dành cho mục đích phi thương mại. Chi tiết: Mô hình và giấy phép."
   },
   "midiPanel": {
     "recognize": "Nốt nhạc thành MIDI"

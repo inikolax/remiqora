@@ -22,11 +22,12 @@ import { ENGINE_SHORT, useTakes } from '../../composables/useTakes'
 import type { Take } from '../../composables/useTakes'
 import { formatClock, formatDayTime } from '../../composables/formatCreated'
 import { downloadFormat, downloadSavedTrack, setDownloadFormat } from '../../composables/useTrackDownload'
+import { downloadFileName } from '../../utils/downloadName'
 import type { DownloadFormat } from '../../composables/useTrackDownload'
 import { useDismiss } from '../../composables/useDismiss'
 import { confirmTrackDeletion } from '../../composables/useTrackUsage'
 import { songName } from '../../utils/trackTitle'
-import { MODEL_LABELS } from '../../composables/useModelSwitch'
+import { takePercent, takeProgressText, takeStageText } from './takeStage'
 import { trackBpm } from '../../utils/bpmFromText'
 import FavoriteStar from '../../components/shared/FavoriteStar.vue'
 import MiniWave from '../../components/shared/MiniWave.vue'
@@ -50,7 +51,7 @@ import StylePeek from './StylePeek.vue'
  * As the column narrows the waveform goes first, then the time; the length, the star and the menu always stay.
  */
 /** `n`: the take's number inside its song; `otherDay`: made on another day than the heading it sits under. */
-const props = defineProps<{ take: Take; n: number; songTitle: string; tracks: Map<string, PlayerTrack>; queue: PlayerTrack[]; otherDay?: boolean }>()
+const props = defineProps<{ take: Take; n: number; songTitle: string; several?: boolean; tracks: Map<string, PlayerTrack>; queue: PlayerTrack[]; otherDay?: boolean }>()
 const emit = defineEmits<{ reuse: [take: Take] }>()
 const { t } = useI18n()
 const player = usePlayerStore()
@@ -92,16 +93,7 @@ const errorOpen = ref(false)
 /** What the backend is doing with a running take, in words: starting the engine, loading the model or a LoRA,
  *  saving; anything else (making it, or a word of the engine's own) is "Making". */
 const stageLabel = computed(() => {
-  const st = props.take.stage ?? amJob.value?.stage ?? null
-  let said: string
-  switch (st) {
-    case 'starting engine': said = t('create.stage.starting', { name: MODEL_LABELS[props.take.engine] }); break
-    case 'loading model': said = t('create.stage.loadingModel'); break
-    case 'loading LoRA': said = t('create.stage.loadingLora'); break
-    case 'saving': said = t('create.stage.saving'); break
-    // ACE Music names its own stages (writing the plan, the notes, the music; paused)
-    default: said = amJob.value && st && AM_STAGES.includes(st) ? t(`aceMusic.stages.${st.replace(/ /g, '_')}`) : t('create.making')
-  }
+  const said = takeStageText(props.take, t)
   return listening.value ? `${said} · ${t('aceMusic.live.on')}` : said
 })
 /** The quiet line under the bar: while the engine starts or loads, that this is normal; then, when a finished take of
@@ -121,7 +113,6 @@ watch(subLine, (v) => { if (v) hadSubLine.value = true }, { immediate: true })
 const amJob = computed(() => (props.take.engine === 'ace_music' ? props.take.job as AmJob : null))
 const amRunning = computed(() => props.take.status === 'running' && !!amJob.value)
 const amPaused = computed(() => amRunning.value && (props.take.stage ?? amJob.value?.stage) === 'paused')
-const AM_STAGES = ['starting engine', 'loading models', 'transcribing score', 'queued', 'writing plan', 'writing abc', 'writing music', 'rendering', 'paused', 'saving']
 const pausing = ref(false)
 async function togglePause(): Promise<void> {
   if (!amJob.value || pausing.value) return
@@ -151,18 +142,9 @@ watch(() => props.take.status === 'running', (on) => {
 }, { immediate: true })
 onBeforeUnmount(() => { if (ticker) clearInterval(ticker) })
 /** The engine's percent, when it reports one; a 0% from the queue is "no report yet", not progress. */
-const percent = computed(() => {
-  const p = props.take.progress
-  return props.take.status === 'running' && p != null && p > 0 && p < 100 ? p : null
-})
+const percent = computed(() => takePercent(props.take))
 /** How far a running take is: the engine's percent, else the time it has run; nothing while it waits. */
-const progressLabel = computed(() => {
-  const x = props.take
-  if (x.status !== 'running') return ''
-  if (percent.value != null) return `${Math.round(percent.value)}%`
-  // counted from when the backend began it, so a reload or a second tab shows the same time
-  return formatClock(Math.max(0, (now.value - (x.startedAt ?? x.createdAt)) / 1000))
-})
+const progressLabel = computed(() => takeProgressText(props.take, now.value))
 
 function play(): void {
   const tr = props.tracks.get(props.take.key)
@@ -207,15 +189,17 @@ const tool = ref<'stems' | 'midi' | 'retake' | null>(null)
 function download(format?: DownloadFormat): void {
   const x = props.take
   if (!x.audioUrl) return
-  const name = x.filename || `${x.engine}_${x.seed ?? 1}.wav`
+  // the song's name as the header shows it, with the take's number when the song has several takes
+  const song = props.songTitle || songName(x.title, x.style, x.lyrics).name || t('create.untitled')
+  const title = props.several ? t('create.takeTitle', { title: song, n: props.n }) : song
   if (x.dbId != null) {
     if (format) setDownloadFormat(format)
-    void downloadSavedTrack(x.dbId, name)
+    void downloadSavedTrack(x.dbId, title)
     return
   }
   const a = document.createElement('a')
   a.href = x.audioUrl
-  a.download = name
+  a.download = downloadFileName(title, /\.(\w{2,5})$/.exec(x.filename ?? '')?.[1] ?? 'wav')
   a.click()
 }
 const downloadLabel = computed(() => (props.take.dbId != null
@@ -254,16 +238,29 @@ const sungFrom = computed<NotesFrom | null>(() => {
   return p.notes_from ? normalizeNotesFrom(p.notes_from) : { kind: 'own' }
 })
 /** The row's mark for it: "by notes · from take 3", "by notes · “Wind”", "your notes", "YuE2 notes". */
+/** An ACE Music take sung by a score with no notes in either voice (a song without words over notes with no instrument
+ *  part): only the chords, the tempo and the key reached the engine, so the row says that rather than "by your notes". */
+const chordsOnly = computed(() => !!sungFrom.value && props.take.engine === 'ace_music' && (props.take.params as { notes_chords_only?: unknown }).notes_chords_only === true)
 const sungFromText = computed(() => {
   const f = sungFrom.value
   if (!f) return ''
+  if (chordsOnly.value) return t('create.notes.byChords')
   if (f.kind === 'take') return f.n != null ? t('create.notes.byTake', { n: f.n }) : t('create.notes.byTakeAny')
   if (f.kind === 'track') return t('create.notes.byTrack', { title: f.title })
   if (f.kind === 'yue') return t('create.notes.byYue')
   if (f.kind === 'ace') return t('create.notes.byAce')
   return t('create.notes.byOwn')
 })
-const sungFromTip = computed(() => (sungFrom.value?.kind === 'own' ? t('create.notes.byOwnTip') : sungFrom.value ? notesCardTitle(sungFrom.value, t) : ''))
+/** The mark in parts: what never gives way ("by notes · «", "»") and the source track's name, which may be long (a
+ *  file name) and truncates with an ellipsis, so a long one never runs over the stage text or the waveform. */
+const sungFromParts = computed<{ pre: string; name: string; post: string }>(() => {
+  const f = sungFrom.value
+  if (f?.kind !== 'track' || chordsOnly.value) return { pre: sungFromText.value, name: '', post: '' }
+  const MARK = '\u0000'
+  const [pre, post = ''] = t('create.notes.byTrack', { title: MARK }).split(MARK)
+  return { pre, name: f.title, post }
+})
+const sungFromTip = computed(() => (chordsOnly.value ? t('create.notes.byChordsTip') : sungFrom.value?.kind === 'own' ? t('create.notes.byOwnTip') : sungFrom.value ? notesCardTitle(sungFrom.value, t) : ''))
 /** "See the notes": the take's score in Create's notes workspace, view-only (listen, compare); the form's notes stay as
  *  they are until "Sing to these notes". */
 async function openNotes(): Promise<void> {
@@ -430,7 +427,8 @@ function act(what: TakeAction, format?: DownloadFormat | ScoreFormat | SingEngin
 const ICON_BTN = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1'
 const BIN = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-dim hover:bg-status-failed/10 hover:text-status-failed focus-visible:outline-2 focus-visible:outline-accent1'
 const BIN_ARMED = 'flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-status-failed/15 px-2 text-xs font-medium text-status-failed focus-visible:outline-2 focus-visible:outline-accent1'
-const BADGE_OWN = 'shrink-0 whitespace-nowrap rounded-md bg-status-done/10 px-1.5 py-px text-xs text-status-done'
+/** The notes mark: it may carry a track's name, so it shrinks down to its fixed words, the name truncating. */
+const BADGE_OWN_FIT = 'inline-flex min-w-0 max-w-full whitespace-nowrap rounded-md bg-status-done/10 px-1.5 py-px text-xs text-status-done'
 const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text-text-dim'
 </script>
 
@@ -457,19 +455,24 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
         <svg v-else viewBox="0 0 24 24" class="h-3 w-3 text-text-dim" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
       </span>
 
-      <!-- "Take N" and whose notes it was sung to; a fixed width beside the waveform, so the waves line up -->
+      <!-- "Take N" and whose notes it was sung to; at least a fixed width beside the waveform, so the waves line up,
+           at most 40% of the row, so a long source name never runs over the stage text or the waveform. When the row is
+           narrow the waveform gives way first (it shrinks, under 34rem it hides), then the time of day; in the badge
+           only the track's name truncates, its words («по нотам», «по вашим нотам») stay whole -->
       <div
         class="flex min-w-0 items-center gap-2.5"
-        :class="[playable ? 'flex-1 @2xl:w-48 @2xl:flex-none' : 'shrink-0 @2xl:w-48', dead ? 'self-start pt-1.5' : '']"
+        :class="[playable ? 'flex-1 @[34rem]:flex-initial @[34rem]:max-w-[40%] @2xl:min-w-48' : 'max-w-[40%] shrink @2xl:min-w-48', dead ? 'self-start pt-1.5' : '']"
       >
         <span class="shrink-0 whitespace-nowrap text-[13px] font-medium text-text">{{ takeLabel }}</span>
-        <span v-if="sungFrom" :class="[BADGE_OWN, '!shrink min-w-0 max-w-[11rem] truncate', playable ? '' : 'hidden @md:inline']" :title="sungFromTip">{{ sungFromText }}</span>
+        <span v-if="sungFrom" :class="[BADGE_OWN_FIT, playable ? '' : 'hidden @md:inline-flex']" :title="sungFromTip">
+          <span class="shrink-0">{{ sungFromParts.pre }}</span><template v-if="sungFromParts.name"><span dir="auto" class="min-w-0 truncate">{{ sungFromParts.name }}</span><span class="shrink-0">{{ sungFromParts.post }}</span></template>
+        </span>
         <span v-else-if="notesOf === 'yue'" :class="BADGE_YUE" :title="t('create.notes.byYueTip')">{{ t('create.notes.byYue') }}</span>
       </div>
 
       <!-- ===== a playable take ===== -->
       <template v-if="playable">
-        <div class="hidden h-[22px] min-w-0 flex-1 @2xl:block">
+        <div class="hidden h-[22px] min-w-0 flex-1 @[34rem]:block">
           <MiniWave
             :src="take.audioUrl!" class="!h-[22px]" :progress="isCurrent ? player.progress : null" :seekable="isCurrent"
             :duration="take.durationSec" :label="isCurrent ? t('create.position') : takeLabel" @seek="player.seek"
@@ -581,10 +584,10 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
       <div v-if="!active" ref="menuBox" class="relative shrink-0" :class="dead ? 'self-start' : ''">
         <button
           ref="menuBtn" type="button" :class="[ICON_BTN, menuOpen ? 'bg-panel-2 text-text' : '']"
-          :aria-expanded="menuOpen" aria-haspopup="menu" :title="t('create.more')" :aria-label="t('create.more')" @click="menuOpen = !menuOpen"
+          :aria-expanded="menuOpen" aria-haspopup="menu" :title="t('create.takeMenu', { n })" :aria-label="t('create.takeMenu', { n })" @click="menuOpen = !menuOpen"
         ><MoreIcon class="h-4 w-4" /></button>
         <TakeMenu
-          v-if="menuOpen" :take="take" :has-score="hasScore"
+          v-if="menuOpen" :take="take" :n="n" :has-score="hasScore"
           :can-midi="take.engine !== 'stable_audio'" :can-continue="canContinue(take)" :sing-engines="singEngines" :notes-head="notesHead"
           :can-retake="take.engine === 'ace_music' && take.dbId != null" :can-cover="features.has('aceMusic')" @act="act"
         />
@@ -598,7 +601,7 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
 
     <div v-if="tool && take.dbId != null" class="relative mb-2.5 mt-1">
       <button type="button" class="absolute end-2 top-2 z-10 rounded-md px-1.5 text-text-dim hover:text-text" :aria-label="t('create.closeTool')" :title="t('create.closeTool')" @click="tool = null">✕</button>
-      <StemsPanel v-if="tool === 'stems'" :track-id="take.dbId" :title="take.title" :lyrics="take.lyrics" :model="take.engine" />
+      <StemsPanel v-if="tool === 'stems'" :track-id="take.dbId" :title="take.title" :lyrics="take.lyrics" :model="take.engine" :bpm="trackBpm(take.params, take.style, take.title)" />
       <MidiPanel v-else-if="tool === 'midi'" :track-id="take.dbId" :bpm="trackBpm(take.params, take.style, take.title)" />
       <!-- ACE Music: a new take that keeps this one up to a second and writes the rest again -->
       <form v-else-if="tool === 'retake'" class="space-y-2 rounded-lg border border-border bg-panel-2/50 p-3 pe-9 text-xs" @submit.prevent="submitRetake">

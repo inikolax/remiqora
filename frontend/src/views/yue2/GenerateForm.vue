@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, toRaw, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { CONTINUE_LENGTHS, useYue2Store } from '../../stores/yue2'
@@ -14,10 +14,10 @@ import HelpModal from '../../components/shared/HelpModal.vue'
 import MakeCoverOption from '../../components/shared/MakeCoverOption.vue'
 import HelpIconButton from '../../components/shared/HelpIconButton.vue'
 import HelpBody from '../../components/shared/help/HelpBody.vue'
+import PromptHelp from '../../components/shared/help/PromptHelp.vue'
 import HelpSection from '../../components/shared/help/HelpSection.vue'
 import HelpList from '../../components/shared/help/HelpList.vue'
 import HelpTable from '../../components/shared/help/HelpTable.vue'
-import HelpExamples from '../../components/shared/help/HelpExamples.vue'
 import TagInput from '../../components/shared/TagInput.vue'
 import StyleScriptNote, { hasNonLatinTag } from '../../components/shared/StyleScriptNote.vue'
 import PianoKeysIcon from '../../components/shared/icons/PianoKeysIcon.vue'
@@ -29,35 +29,58 @@ import NotesAsideNote from './NotesAsideNote.vue'
 import NotesSungLine from './NotesSungLine.vue'
 import NotesTakenLine from './NotesTakenLine.vue'
 import { lyricsDrifted } from '../../utils/notesDrift'
+import { notesWriteError } from '../../utils/notesWriteError'
 import { useNotesAutoAside } from '../../composables/useNotesAutoAside'
 import MelodyCheck from './MelodyCheck.vue'
 import { abcToScore } from '../../audio/score'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import LyricsSheet from './LyricsSheet.vue'
 import ParamGroups from '../../components/shared/params/ParamGroups.vue'
-import ParamConsole from '../../components/shared/params/ParamConsole.vue'
 import PresetMenu from '../../components/shared/PresetMenu.vue'
-import PopMenu from '../../components/shared/PopMenu.vue'
-import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
-import SlidersIcon from '../../components/shared/icons/SlidersIcon.vue'
+import '../../components/shared/engineForm.css'
+import { vEfFoot, vEfPanel, onCreateShortcut, CREATE_KEYS } from '../../components/shared/engineForm'
+import AssistantButton from '../create/AssistantButton.vue'
+import AssistantNote from '../create/AssistantNote.vue'
+import AssistantDialog from '../create/AssistantDialog.vue'
+import { publishFormFields, writingField } from '../create/assistantRun'
+import { noteInsert } from '../create/insertNotes'
+import SoundRow from '../../components/shared/sheet/SoundRow.vue'
+import SheetStart from '../../components/shared/sheet/SheetStart.vue'
+import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
+import SeedInline from '../../components/shared/sheet/SeedInline.vue'
+import SeedField from '../../components/shared/sheet/SeedField.vue'
+import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
+import QualitySeg from '../../components/shared/sheet/QualitySeg.vue'
+import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
+import { formatNum, stepDecimals } from '../../components/shared/sheet/num'
+import MelodySwitch from '../../components/shared/sheet/MelodySwitch.vue'
+import { useSheetMelody } from '../../components/shared/sheet/useMelodyStrips'
+import InspRow from '../../components/shared/sheet/InspRow.vue'
+import InspToggle from '../../components/shared/sheet/InspToggle.vue'
+import InspectorSection from '../../components/shared/sheet/InspectorSection.vue'
+import { useInspector } from '../../components/shared/sheet/useInspector'
+import type { InspSection } from '../../components/shared/sheet/useInspector'
+import ParamRow from '../../components/shared/params/ParamRow.vue'
+import ParamCell from '../../components/shared/params/ParamCell.vue'
 import { useEngineStart } from '../../composables/useEngineStart'
 import EngineStartNotice from '../../components/shared/EngineStartNotice.vue'
 import LibraryPicker from '../../components/editor/LibraryPicker.vue'
 import { useOrchestratorStore } from '../../stores/orchestrator'
 import { useFormDraft } from '../../composables/useFormDraft'
 import { stripChordSymbols } from '../../utils/abcChords'
-import { resetRow, rowChanged } from '../../components/shared/params/types'
-import type { ParamGroupSpec, ParamQuick, ParamSlider } from '../../components/shared/params/types'
+import { notesFrame } from '../../utils/notesFrame'
+import { resetRow, rowMarked } from '../../components/shared/params/types'
+import type { ParamGroupSpec, ParamQuick, ParamRowSpec, ParamSlider } from '../../components/shared/params/types'
 import { defaultTitle } from '../../utils/songTitle'
 import { useLyricsUnfold } from '../../composables/useLyricsUnfold'
 import LyricsUnfoldButton from '../../components/shared/LyricsUnfoldButton.vue'
 import LyricsUnfoldSummary from '../../components/shared/LyricsUnfoldSummary.vue'
 import FormModeToggle from '../../components/shared/FormModeToggle.vue'
-import QualityRow from '../../components/shared/QualityRow.vue'
 import { useFormMode } from '../../composables/useFormMode'
+import { useTakeMaking } from '../create/takeMaking'
 
 const store = useYue2Store()
-const { t, tm } = useI18n()
+const { t, tm, locale } = useI18n()
 /** The lyrics unfolded over the whole form column (lg up, in memory only). Whatever brings a hidden field into view
  *  folds them first: showArea, a failed check, an insert that touches more than the words, Settings opening. */
 const { unfolded, toggle: toggleUnfold, fold } = useLyricsUnfold('yue2')
@@ -136,6 +159,8 @@ function applyPreset(name: string) {
   if (p.semantic) params.semantic = { ...p.semantic }
   if (p.abcSampling) params.abc_sampling = { ...p.abcSampling }
   store.requestInsertParams(params, { undoable: true })
+  // the line under the header names the preset (the form takes the insert before the next render)
+  void nextTick(() => { if (store.insertUndo) noteInsert('yue2', toRaw(store.insertUndo), { kind: 'preset', name }) })
 }
 
 function deletePreset(name: string) {
@@ -275,9 +300,12 @@ onMounted(() => applyInsert(store.pendingParamsInsert))
 
 const lyrics = ref('')
 const style = ref('')
+// what the form holds, for the Assistant window's "will be replaced"
+watchEffect(() => publishFormFields('yue2', { style: !!style.value.trim(), lyrics: !!lyrics.value.trim(), tempo: false }))
 /** "Think the melody and chords through first" (the Melody panel, under "YuE2 makes it up"): the plan of a song
- *  YuE2 composes itself, full when on, none when off. */
-const think = ref(false)
+ *  YuE2 composes itself, full when on, none when off. On by default (the owner's call): a song made with the default
+ *  settings gets the full plan, as the simple form always sends; a draft, preset or take with its own value keeps it. */
+const think = ref(true)
 /** The plan set by hand in the manual tuning (the row "Plan"), or 'auto': the Melody panel's questions decide. */
 const planManual = ref<'auto' | CotMode>('auto')
 const precision = ref<'q8_0' | 'q4_0' | 'bf16'>('q8_0')
@@ -286,6 +314,7 @@ const precision = ref<'q8_0' | 'q4_0' | 'bf16'>('q8_0')
 const instrumental = ref(false)
 const structure = ref('')
 const { simple: simpleForm, toDetailed } = useFormMode()
+const making = useTakeMaking()
 /** The plan sent. An instrumental is always made with the full plan. The manual row wins otherwise, except that the
  *  form's own notes are sung only with a plan ("no plan" becomes "by the melody" while they are sung). With "Auto",
  *  notes are sung with their chords (full) when they have any and "Sing with the chords" is on, else by the melody;
@@ -475,36 +504,30 @@ const numInferenceSteps = ref<number | null>(null)
 // the plan, the sampling), a panel that drops from the form's header over the words. A field's area says where it
 // lives: 'song' is the form, the other two are in Settings. ----
 type FormArea = 'song' | 'melody' | 'tuning'
-const moreOpen = ref(false)
-const moreBtn = ref<HTMLButtonElement | null>(null)
-const morePanel = ref<HTMLElement | null>(null)
-function toggleMore(): void {
-  moreOpen.value = !moreOpen.value
-  if (moreOpen.value) void nextTick(() => morePanel.value?.focus({ preventScroll: true }))
-}
-function closeMore(): void {
-  moreOpen.value = false
-  moreBtn.value?.focus({ preventScroll: true })
-}
-/** Brings a field's area into view: the lyrics fold back, and Settings open for anything not on the first level
- *  (in the detailed form: the simple one has no Settings). */
+// Settings are the sheet's inspector now ("Detailed": Melody, Length, Parameters, Fine tuning; useInspector)
+const insp = useInspector('yue2')
+/** At most one section open: a header opens its own and closes the other; the open one's header closes it. */
+function toggleSection(sec: InspSection): void { insp.toggle(sec) }
+/** Brings a field's area into view: the lyrics fold back, and the inspector opens for anything not on the sheet
+ *  (the melody's section, or the fine tuning; a check names the very field after this, see fail). */
 function showArea(area: FormArea): void {
   fold()
-  if (area !== 'song') { toDetailed(); moreOpen.value = true }
+  if (area === 'melody') { toDetailed(); insp.section.value = 'melody' }
+  else if (area === 'tuning') { toDetailed(); insp.section.value = 'fine' }
 }
-// Settings opening from anywhere (showArea, a help fix) bring the whole form back first
-watch(moreOpen, (open) => { if (open) fold() })
-/** The header's button: unfolding closes Settings and the row's panels, so nothing hidden stays open. */
+/** The header's button: unfolding closes the row's panels, so nothing hidden stays open ("Advanced" keeps its own
+ *  remembered state: it is out of sight while the words are unfolded). */
 function onUnfold(): void {
-  if (!unfolded.value) { moreOpen.value = false; melodyMenu.value = false; lengthMenu.value = false }
+  if (!unfolded.value) melodyMenu.value = false
   toggleUnfold()
 }
 /** "Choose the length" under a short text: the Length panel, which is the detailed form's. */
 function openLength(): void {
   fold()
   toDetailed()
-  // after the row is shown again
-  void nextTick(() => { lengthMenu.value = true })
+  insp.section.value = 'length'
+  // after the section is shown: the focus goes to the chosen chip
+  void nextTick(() => document.querySelector<HTMLElement>('#yue-length [aria-checked="true"]')?.focus())
 }
 /** The unfolded row's buttons: the form comes back and the focus goes to the field (the style's input, or the
  *  first button of the Melody / Length row). */
@@ -512,14 +535,7 @@ function foldTo(sel: string): void {
   fold()
   void nextTick(() => document.querySelector<HTMLElement>(sel)?.focus())
 }
-/** Something in Settings is not the usual: a dot on the button, so the closed panel hides no surprise. */
-const moreChanged = computed(() => (planManual.value !== 'auto' && !continuing.value) || quality.value !== 'normal' || !randomSeed.value || [
-    // the token limits a Length choice set belong to the first level
 
-    ...Object.entries(semantic).filter(([k]) => songLength.value === null || (k !== 'min_tokens' && k !== 'max_tokens')).map(([, v]) => v),
-    // the score's sampling is not sent without a plan to sample (cot off) or with a given score
-    ...(plan.value !== 'off' && !scoreGiven.value ? Object.values(abcSampling) : []),
-  ].some((v) => v != null && (v as unknown) !== ''))
 
 // ---- Length: minutes as the semantic token limits ----
 // YuE2 makes 25 semantic tokens a second (measured: a 1000-token cap cut a song at 40.0 s). A length sets the cap a
@@ -541,6 +557,17 @@ function setLength(minutes: number) {
   semantic.min_tokens = t.min
   semantic.max_tokens = t.max
 }
+/** Sung to the form's notes (they go with the request: not set aside, not a continuation), the notes set the length,
+ *  as in ACE Music's form: the whole score and a short tail (utils/notesFrame), as token bounds by the chips' rule.
+ *  Token bounds set by hand ("Own") stay the user's; notes whose length cannot be read keep the chosen length.
+ *  null when the length is the form's own. */
+const notesLength = computed<{ scoreSec: number; seconds: number; min: number; max: number } | null>(() => {
+  if (!byNotes.value || songLength.value === null) return null
+  const fr = notesFrame(abc.value)
+  if (!(fr.scoreSec > 0) || fr.seconds == null) return null
+  const tk = lengthTokens(fr.seconds / 60)
+  return { scoreSec: fr.scoreSec, seconds: fr.seconds, min: tk.min, max: Math.round(tk.max) }
+})
 
 // ---- Quality: the precision, the decoding steps and CFG as one choice ----
 // From the field help: 8 steps is a quick sketch and 32 a clean final layer (~4 s more a track on an RTX 4080);
@@ -585,7 +612,7 @@ const qualityHint = computed(() => t(`yueGen.qualityHints.${quality.value}`))
 // itself, and always the full plan (see `plan`); the Melody and Length panels, Settings and the presets are the detailed form's.
 // Their values stay and are still sent. ----
 // the simple form has none of these: nothing of the detailed form stays open over it
-watch(simpleForm, (on) => { if (on) { moreOpen.value = false; melodyMenu.value = false; lengthMenu.value = false } })
+watch(simpleForm, (on) => { if (on) melodyMenu.value = false })
 /** The quality steps: the same as Settings' (a step equal to another is left out); null = "Own", set by hand. */
 const simpleQuality = computed(() => ({
   options: qualityOptions.value.filter((q) => q !== 'own').map((q) => ({ id: q, label: t(`yueGen.qualityNames.${q}`) })),
@@ -686,9 +713,12 @@ const DOT = 'mt-0.5 h-4 w-4 shrink-0 rounded-full border-2'
 const DOT_ON = 'border-accent1 bg-accent1 shadow-[inset_0_0_0_3px_var(--color-panel)]'
 const DOT_OFF = 'border-text-dim/60'
 const QUIET = 'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0'
-const PILL = 'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 text-xs transition-colors hover:border-text-dim/60 focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-40'
-const melodyMenu = ref(false)
-const lengthMenu = ref(false)
+/** The Melody section open in the inspector ("Detailed"): what the old panel's open state was. Closing is the
+ *  accordion's (another section opens), so a "close" here is a no-op beyond its watcher's tidy-up. */
+const melodyMenu = computed<boolean>({
+  get: () => !simpleForm.value && insp.section.value === 'melody',
+  set: (open) => { if (open) { toDetailed(); insp.section.value = 'melody' } else { disarm(); ownSources.value = false } },
+})
 const melodyValue = computed(() => {
   if (planning.value) return t('yueGen.melody.writing')
   if (melodyWay.value === 'write') return `${t('yueGen.melody.yueNotes')}, ${barsText.value}`
@@ -697,7 +727,9 @@ const melodyValue = computed(() => {
 })
 // the panel closed: a pending confirmation and the ways to the user's own notes over YuE2's go
 watch(melodyMenu, (open) => { if (!open) { disarm(); ownSources.value = false } })
-const lengthValue = computed(() => (songLength.value === 0 ? t('yueGen.length.auto') : songLength.value ? t('yueGen.length.minutes', { n: songLength.value }) : t('yueGen.length.own')))
+const lengthValue = computed(() => (notesLength.value
+  ? `${notesLength.value.seconds} ${t('common.secondsUnit')} · ${t('aceMusic.fromNotes')}`
+  : songLength.value === 0 ? t('yueGen.length.auto') : songLength.value ? t('yueGen.length.minutes', { n: songLength.value }) : t('yueGen.length.own')))
 /** The unfolded row's short line of the hidden Melody and Length buttons (their own texts), and what it reads as.
  *  A continuation has neither: its length is the banner's. */
 const choicesSummary = computed(() => {
@@ -712,7 +744,9 @@ const choicesSummary = computed(() => {
   if (instrumental.value) return { text: lengthValue.value, label: length }
   return { text: `${melodyValue.value} · ${lengthValue.value}`, label: `${t('yueGen.melody.label')}: ${melodyValue.value}, ${length}` }
 })
-const lengthHint = computed(() => (songLength.value === 0 ? t('yueGen.length.autoHint') : songLength.value ? t('yueGen.length.hint', { n: songLength.value }) : t('yueGen.length.ownHint')))
+const lengthHint = computed(() => (notesLength.value
+  ? t('aceMusic.lengthFromNotes', { score: Math.round(notesLength.value.scoreSec), n: notesLength.value.seconds })
+  : songLength.value === 0 ? t('yueGen.length.autoHint') : songLength.value ? t('yueGen.length.hint', { n: songLength.value }) : t('yueGen.length.ownHint')))
 /** What is said under "YuE2 makes it up": the song at once, and that unused notes are still in the form. */
 const melodyHint = computed(() => t(hasScore.value ? 'yueGen.melody.byYueKept' : 'yueGen.melody.byYueHint'))
 /** Why the form's notes may belong to another text (the notes of an earlier song are still here), or "". Two of the
@@ -783,15 +817,9 @@ const formError = ref('')
 const justCreated = ref(false)
 const queuedTakes = computed(() => store.jobs.filter((j) => j.status === 'queued' || j.status === 'running').length)
 const helpOpen = ref<null | 'style' | 'lyrics' | 'cot' | 'advanced' | 'melody'>(null)
-const helpStyleExamples = computed(() => (tm('yueGen.help.style.examples') as string[]).map((text) => ({ text })))
-/** An example from the help goes into its field (undoable like the idea line), and the help closes. */
-function useStyleExample(i: number) {
-  const text = (tm('yueGen.help.style.examples') as string[])[i]
-  if (text != null) store.requestInsertParams({ style: text }, { undoable: true })
-  helpOpen.value = null
-}
-function useLyricsExample() {
-  store.requestInsertParams({ lyrics: t('yueGen.help.lyrics.example') }, { undoable: true })
+/** An example from the help goes into its field (undoable, as a preset is), and the help closes. */
+function useHelpExample(field: 'style' | 'lyrics', text: string) {
+  store.requestInsertParams({ [field]: text }, { undoable: true })
   helpOpen.value = null
 }
 /** The plans with what each is for and how the form gets to it, as rows of the help's table. */
@@ -983,8 +1011,6 @@ const FIX_TABS: Record<string, FormArea> = {
 function applyHelpFix(id: string) {
   HELP_FIXES[id]?.()
   if (FIX_TABS[id]) showArea(FIX_TABS[id])
-  // a fix the simple choices cannot show is shown where every value is in view
-  if (FIX_TABS[id] === 'tuning' && PERF_ROWS.some((row) => perfActive(row) === null)) tuningMode.value = 'manual'
   helpOpen.value = null
 }
 // The engine default as a number, for the min/max-tokens cross-check when one side is left empty.
@@ -1086,11 +1112,8 @@ async function extractAbc() {
   }
 }
 
-// ---- Manual tuning: every parameter in groups, the simple choices as each group's quick presets ----
-const TUNING_MODE_KEY = 'remiqora_yue2_tuning_mode'
-const readTuningMode = (): 'simple' | 'manual' => { try { return localStorage.getItem(TUNING_MODE_KEY) === 'manual' ? 'manual' : 'simple' } catch { return 'simple' } }
-const tuningMode = ref<'simple' | 'manual'>(readTuningMode())
-watch(tuningMode, (m) => { try { localStorage.setItem(TUNING_MODE_KEY, m) } catch { /* private window */ } })
+// ---- Manual tuning: every parameter in groups, the simple choices as each group's quick presets. The window shows
+// them all at once (the old Simple | Manual switch only chose what to show, never what is sent) ----
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`
 type SliderShape = Pick<ParamSlider, 'min' | 'max' | 'step' | 'note'>
 // The sliders' ranges cover the values that make sense; the number field takes anything the engine accepts.
@@ -1116,7 +1139,10 @@ function samplingRow(target: PerfTarget, key: string): ParamSlider {
   const store = perfStore(target)
   return {
     kind: 'slider', id: `${target}_${key}`, label: t(`yueGen.manual.params.${key}`), tech: `${target}_${key}`,
-    value: num(store[key]), def: perfDefault(target, key), ...(target === 'abc' ? ABC_SHAPES : SEMANTIC_SHAPES)[key],
+    value: target === 'semantic' && notesLength.value && (key === 'min_tokens' || key === 'max_tokens') ? notesLength.value[key === 'min_tokens' ? 'min' : 'max'] : num(store[key]),
+    def: perfDefault(target, key), ...(target === 'abc' ? ABC_SHAPES : SEMANTIC_SHAPES)[key],
+    // the token bounds while the form's Length chips set them: the form's choice, not a change made here
+    formOwned: target === 'semantic' && (key === 'min_tokens' || key === 'max_tokens') && songLength.value !== null,
     set: (v) => { store[key] = v },
   }
 }
@@ -1140,7 +1166,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => {
       .map((v) => ({ value: v, label: v === 'auto' ? t('yueGen.manual.planAuto') : t(`yueGen.planNames.${v}`) }))
     groups.push({
       ...g('melody'), column: 1,
-      help: { topic: t('yueGen.help.cot.title'), open: () => { consoleOpen.value = false; helpOpen.value = 'cot' } },
+      help: { topic: t('yueGen.help.cot.title'), open: () => { helpOpen.value = 'cot' } },
       rows: [{
         kind: 'select', id: 'plan', label: t('yueGen.manual.params.cot'), tech: 'cot',
         // a manual "no plan" is sung by the melody while there are notes: the row says what is sent
@@ -1162,7 +1188,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => {
       rows: [
         { kind: 'select', id: 'precision', label: t('yueGen.manual.params.precision'), tech: 'precision', value: precision.value, def: qualityPresets.value.normal.precision,
           options: precisions.value.map((x) => ({ value: x, label: x })), set: (v) => { precision.value = v as typeof precision.value } },
-        { kind: 'slider', id: 'steps', label: t('yueGen.manual.params.steps'), tech: 'num_inference_steps', value: num(numInferenceSteps.value), def: Number(YUE2_DEFAULTS.numInferenceSteps),
+        { kind: 'slider', id: 'steps', label: t('yueGen.manual.params.steps'), title: t('formMode.params.stepsTitle'), tech: 'num_inference_steps', value: num(numInferenceSteps.value), def: Number(YUE2_DEFAULTS.numInferenceSteps),
           min: 1, max: 48, step: 1, set: (v) => { numInferenceSteps.value = v } },
         { kind: 'slider', id: 'cfg', label: t('yueGen.manual.params.cfg'), tech: 'cfg_scale', value: num(cfgScale.value), def: Number(YUE2_DEFAULTS.cfgScale[plan.value]),
           min: 0, max: 3, step: 0.01, set: (v) => { cfgScale.value = v } },
@@ -1174,34 +1200,46 @@ const manualGroups = computed<ParamGroupSpec[]>(() => {
   // a continuation's length is the Add choice of its banner
   if (!continuing.value) groups.push({
       ...g('length'), column: 1,
-      quick: {
+      // sung to the notes, the notes set the length: no chips to pick (as the form's own Length row)
+      ...(notesLength.value ? {} : { quick: {
         options: LENGTHS.map((m) => ({ id: String(m), label: m === 0 ? t('yueGen.length.auto') : t('yueGen.length.minutes', { n: m }) })),
         active: songLength.value == null ? null : String(songLength.value),
-        pick: (id) => setLength(Number(id)),
-      },
+        pick: (id: string) => setLength(Number(id)),
+      } }),
       rows: ['min_tokens', 'max_tokens'].map((k) => samplingRow('semantic', k)),
     })
   if (plan.value !== 'off' && !scoreGiven.value && !continuing.value) groups.push({ ...g('score'), column: 1, quick: perfQuick('score'), rows: SAMPLING_FIELDS.map((f) => samplingRow('abc', f.key)) })
   return groups
 })
-const manualRows = computed(() => manualGroups.value.flatMap((x) => x.rows))
-const manualChanged = computed(() => manualRows.value.filter(rowChanged).length)
 // Reset puts back the tuning rows only: the Sound group (precision, steps, CFG) is the Quality choice of the Song tab
 const tuningRows = computed(() => manualGroups.value.filter((g) => g.id !== 'sound').flatMap((x) => x.rows))
-const tuningChanged = computed(() => tuningRows.value.filter(rowChanged).length)
 function resetManual() {
   for (const r of tuningRows.value) resetRow(r)
 }
-/** The console: all the groups at once in a window, with what the request will carry. */
-const consoleOpen = ref(false)
-const requestLine = computed(() => {
-  const o = buildOptions()
-  const parts: { k: string; v: string; set: boolean }[] = [{ k: 'cot', v: plan.value, set: planManual.value !== 'auto' && !instrumental.value }, { k: 'precision', v: precision.value, set: precision.value !== qualityPresets.value.normal.precision }]
-  for (const [k, v] of Object.entries(o)) if (!['style', 'cot', 'abc'].includes(k)) parts.push({ k, v: String(v), set: true })
-  if (o.abc) parts.push({ k: 'abc', v: t('yueGen.manual.abcGiven'), set: false })
-  parts.push({ k: 'seed', v: randomSeed.value ? t('yueGen.manual.seedRandom') : String(seed.value), set: false })
-  return parts
+/** The detailed form's "Parameters": the knobs a musician reaches for, the window's own rows (the same state). The
+ *  quality as a select (the window has its steps), the character's temperature and the repeats' penalty; the seed
+ *  is the form's own cell (with its dice). */
+const mainParams = computed<ParamRowSpec[]>(() => [
+  { kind: 'select', id: 'quality', label: t('yueGen.qualityLabel'), tech: 'quality', value: quality.value, def: 'normal',
+    options: qualityOptions.value.map((q) => ({ value: q, label: t(`yueGen.qualityNames.${q}`) })), set: (v) => setQuality(v as Quality) },
+  // the CFG field as the window's own row ("Style guidance"; empty = the engine default for the plan)
+  ...manualGroups.value.flatMap((g) => g.rows).filter((r) => r.id === 'cfg'),
+])
+/** The window's groups: the sound group's precision, steps and CFG are its "Main" block already (with the quality). */
+const windowGroups = computed(() => manualGroups.value.filter((g) => g.id !== 'sound'))
+/** The precision and the steps: the quality's own rows, shown above the tuning. */
+const soundRows = computed(() => {
+  // a parameter lives in one place: what "Parameters" shows (the style guidance) is not repeated here
+  const inParams = new Set(mainParams.value.map((r) => r.id))
+  return (manualGroups.value.find((g) => g.id === 'sound')?.rows ?? []).filter((r) => !inParams.has(r.id))
 })
+/** The seed cell (in "Parameters" and on the bottom line): empty (or unreadable) is a random seed (the dice on), a
+ *  number is that seed. */
+function setSeed(v: number | null): void {
+  if (v == null || !Number.isFinite(v)) { randomSeed.value = true; return }
+  seed.value = Math.max(0, Math.min(2147483647, Math.round(v)))
+  randomSeed.value = false
+}
 
 function buildOptions(): GenerateOptions {
   const options: GenerateOptions = { style: style.value.trim(), cot: plan.value }
@@ -1214,6 +1252,11 @@ function buildOptions(): GenerateOptions {
     if (continuing.value && (f.key === 'min_tokens' || f.key === 'max_tokens')) continue
     const v = num(semantic[f.key])
     if (v != null) options[`semantic_${f.key}`] = v
+  }
+  // sung to the notes: their length, not the chips' (requests without notes are as before)
+  if (notesLength.value) {
+    options.semantic_min_tokens = notesLength.value.min
+    options.semantic_max_tokens = notesLength.value.max
   }
   // a continuation is sung to the take's own score, which the backend adds (or it falls back to no plan)
   if (plan.value !== 'off' && !continuing.value) {
@@ -1233,7 +1276,10 @@ function buildOptions(): GenerateOptions {
 const { createLabel, ensure: ensureEngine, running: engineRunning, error: engineError } = useEngineStart('yue2')
 /** The main button's label: Create (or "Start the engine and create"), also for a take's notes taken into the form.
  *  The status lines that name the button use it as it is written. */
-const submitLabel = computed(() => createLabel(t('yueGen.submit')))
+// says when the next take sings the form's notes; set aside, the button stays plain and a line says so (footer)
+const submitLabel = computed(() => createLabel(byNotes.value ? t('notesHead.create') : t('yueGen.submit'), byNotes.value))
+/** Create's tooltip: its text, then its shortcut (the template adds the keys). */
+const createTitle = computed(() => submitLabel.value)
 const statusLine = computed(() => planStatus.value || (notesReady.value ? t('yueGen.melody.writtenStatus', { button: submitLabel.value }) : '') || coverStatus.value)
 /** Stopped: Create starts the engine, and the line under the button says what that costs. */
 const engineStopped = computed(() => (useOrchestratorStore().statuses.yue2?.status ?? 'stopped') === 'stopped')
@@ -1244,6 +1290,8 @@ const planStatus = ref('')
 /** "Notes ready, press Create": a flag, not a text, since the button's label it names can change meanwhile. */
 const notesReady = ref(false)
 const planError = ref('')
+/** The engine's own words behind a failed "Write the notes" (the message's hover). */
+const planErrorRaw = ref('')
 watch(planning, (v) => { ws.writing = v }, { immediate: true })
 /** "Notes ready" goes after a while, or when Create is pressed. */
 let planStatusTimer: ReturnType<typeof setTimeout> | null = null
@@ -1300,7 +1348,10 @@ async function writeNotes(opts: { replace?: boolean } = {}) {
     if (onYueCreate.value && !notesView.isOpen.value) void notesView.open()
   } catch (err) {
     planStatus.value = ''
-    planError.value = err instanceof Error ? err.message : String(err)
+    // in the app's words: what failed and what to do (the engine's text stays on the hover)
+    const said = notesWriteError(err, 'YuE2', t, [engineError.value, t('yueGen.noNotesReturned')].filter(Boolean))
+    planError.value = said.text
+    planErrorRaw.value = said.raw
   } finally {
     planning.value = false
   }
@@ -1340,7 +1391,7 @@ const lyricsInfo = computed(() => {
   const n = instrumental.value ? 0 : sungLines(lyrics.value)
   if (!n) return { text: '', hint: '' }
   // the estimate is for the "auto" length: a chosen length decides by itself
-  if (songLength.value !== 0 || secondsPerLine.value == null) return { text: t('yueGen.lines', { n }), hint: '' }
+  if (songLength.value !== 0 || notesLength.value || secondsPerLine.value == null) return { text: t('yueGen.lines', { n }), hint: '' }
   return { text: t('yueGen.linesAbout', { n, time: clock(n * secondsPerLine.value) }), hint: t('yueGen.linesAboutHint', { s: secondsPerLine.value.toFixed(1) }) }
 })
 /** Length "Auto" with a text that is enough only for a short song: a quiet line under the words says so ('' = fine).
@@ -1386,9 +1437,7 @@ function fail(f: FormFail) {
   clearInvalid()
   formError.value = f.msg
   // the words are in view unfolded too; any other field brings the form back
-  if (f.sel !== '#yue-lyrics') showArea(f.tab)
-  // a tuning row is only there in the manual mode
-  if (f.tab === 'tuning' && f.sel.startsWith('[data-group')) tuningMode.value = 'manual'
+  if (f.sel !== '#yue-lyrics') { showArea(f.tab); insp.reveal(f.sel) }
   void nextTick(() => {
     const hit = document.querySelector<HTMLElement>(f.sel)
     // the style field is a component: its input is inside the element the id sits on
@@ -1453,6 +1502,7 @@ async function submit() {
       ...(instrumental.value ? { instrumental: true } : {}),
       // whose notes are sung, kept with the take (its row says it); the store keeps it only when notes go with it
       notesFrom: byNotes.value ? { ...ws.from } : null,
+      ...(notesLength.value ? { lengthFromNotes: true } : {}),
     })
     justCreated.value = true
     // a take's notes sung: the flow is done (the notes stay in the form, sung, saying where they came from)
@@ -1463,45 +1513,75 @@ async function submit() {
     submitting.value = false
   }
 }
+
+// ---- the sheet: its bottom line, its empty state, and the inspector's section values ----
+/** The bottom line: the melody and the length, and in "Detailed" the quality (the quality steps stand at the line's
+ *  end in "Simple"). Each opens its inspector section. */
+const summaryItems = computed<SummaryItem[]>(() => [
+  ...(!instrumental.value && !continuing.value ? [{ label: t('sheet.melody'), value: melodyValue.value, section: 'melody' as const }] : []),
+  ...(!continuing.value ? [{ label: t('sheet.length'), value: lengthValue.value, section: 'length' as const }] : []),
+  ...(!simpleForm.value ? [{ label: t('sheet.quality'), value: t(`yueGen.qualityNames.${quality.value}`), section: 'params' as const }] : []),
+])
+/** The Parameters header, closed: the quality, the style guidance and the seed. */
+const paramsValue = computed(() => [
+  t(`yueGen.qualityNames.${quality.value}`),
+  // as the field shows it: the step's decimals, the language's separator ("1,0")
+  formatNum(Number(cfgScale.value ?? YUE2_DEFAULTS.cfgScale[plan.value]), locale.value, stepDecimals((mainParams.value.find((r) => r.id === 'cfg') as { step?: number } | undefined)?.step ?? 0.1)),
+  randomSeed.value ? t('formMode.params.random') : String(seed.value),
+].join(' · '))
+/** What the fine tuning changed from the defaults (its dots), for its header and its Reset. */
+const fineChangedN = computed(() => tuningRows.value.filter(rowMarked).length)
+/** No words yet and nothing asked of the sheet: "Where to start" stands in the words' place. */
+const ownStart = ref(false)
+const sheetEmpty = computed(() => !instrumental.value && !continuing.value && !ownStart.value && !fieldText.value.trim())
+/** Blocks | Text: on an empty sheet the pick opens the words in that view (empty), as "Paste your text" does. */
+function pickView(v: 'blocks' | 'text'): void {
+  if (sheetEmpty.value) ownStart.value = true
+  lyricsView.value = v
+}
+/** "No vocal": the instrumental's choice, kept where it was (setInstrumental); without the adapter the box stays off. */
+function onNoVocal(e: Event): void {
+  const box = e.target as HTMLInputElement
+  setInstrumental(box.checked)
+  box.checked = instrumental.value
+}
+/** "Paste your text" (the text view) or "Start with a verse" (a first verse block): the sheet opens on the words. */
+function startOwnText(view: 'text' | 'blocks', first: 'verse' | 'chorus' = 'verse'): void {
+  ownStart.value = true
+  lyricsView.value = view
+  if (view === 'blocks') fieldText.value = `[${first}]\n`
+  void nextTick(() => document.querySelector<HTMLElement>('#yue-panel-song textarea')?.focus())
+}
+/** The melody beside the lines: while the song is sung by the form's notes (the Create button's "by the notes"). */
+/** The words are wide enough for the strips (the sheet says): the switch is shown only then. */
+const stripsFit = ref(true)
+const sheetMelody = useSheetMelody(byNotes, fieldText, notesLyrics, 'YuE2')
 </script>
 
 <template>
   <div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-    <div class="flex flex-col rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1">
-      <!-- What is made, a song with vocals or an instrumental (YuE2 with the instrumental adapter, from the Models page);
-           at the right the form's mode, and in the detailed form Settings and the presets, as icons so the row stays one -->
-      <!-- out of sight while the lyrics are unfolded over the whole form -->
-      <div v-show="!unfolded" class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-3 py-2.5">
-        <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.instrumental.label')">
-          <!-- without the adapter the choice still answers: it says where the adapter comes from -->
-          <button
-            v-for="on in [false, true]" :key="String(on)" type="button" role="radio" :aria-checked="instrumental === on"
-            class="px-3 py-1.5 transition-colors" :class="instrumental === on ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-            @click="setInstrumental(on)"
-          >{{ on ? t('yueGen.instrumental.instrumental') : t('yueGen.instrumental.vocals') }}</button>
-        </div>
-        <div class="ms-auto flex items-center gap-1">
-          <template v-if="!simpleForm">
-            <button
-              ref="moreBtn" type="button" class="relative inline-flex h-[1.875rem] w-[1.875rem] items-center justify-center rounded-lg border text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
-              :class="moreOpen ? 'border-accent1/60 bg-accent1/10 text-text' : 'border-border text-text-dim hover:text-text'" :aria-expanded="moreOpen" aria-controls="yue-more" :title="t('yueGen.more')"
-              :aria-label="moreChanged ? `${t('yueGen.more')}, ${t('yueGen.tabs.changed')}` : t('yueGen.more')" @click="toggleMore"
-            >
-              <SlidersIcon class="h-3.5 w-3.5 shrink-0" />
-              <span v-if="moreChanged" class="absolute -end-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent2" aria-hidden="true"></span>
-            </button>
-            <PresetMenu
-              compact :presets="presets" :selected="selectedPresetName"
-              @apply="(name) => { selectedPresetName = name; applyPreset(name) }" @save="(name) => { newPresetName = name; saveCurrentPreset() }" @remove="deletePreset"
-            />
-          </template>
+    <!-- The song sheet: what is made and the mode on top, the idea, the sound, then the words (the sheet's one scroll)
+         and the bottom bar with Create. "Detailed" adds the inspector beside it (teleported below). Spacing:
+         engineForm.css -->
+    <div v-ef-panel class="ef-panel flex flex-col overflow-hidden rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1" @keydown="onCreateShortcut" :class="{ 'ef-unfolded': unfolded }">
+      <!-- The assistant on the left, the page's mode and the presets on the right (a song or an instrumental is the "No
+           vocal" box above the words, as in ACE-Step). Out of sight while the lyrics are unfolded -->
+      <div v-show="!unfolded" class="ef-head flex shrink-0 flex-wrap items-center border-b border-border" data-assist-form="yue2">
+        <!-- the assistant: its window writes the style and the lyrics into the sheet -->
+        <AssistantButton engine="yue2" />
+        <div class="ms-auto flex items-center gap-2">
           <FormModeToggle />
+          <PresetMenu
+            compact :presets="presets" :selected="selectedPresetName"
+            @apply="(name) => { selectedPresetName = name; applyPreset(name) }" @save="(name) => { newPresetName = name; saveCurrentPreset() }" @remove="deletePreset"
+          />
         </div>
-        <p v-if="modeNote === 'missing'" class="basis-full text-xs text-text-dim" role="status">{{ t('yueGen.instrumental.notInstalled') }} <router-link to="/models" class="text-accent1-text underline-offset-2 hover:underline">{{ t('yueGen.instrumental.link') }}</router-link></p>
-        <p v-else-if="modeNote === 'reload'" class="basis-full text-xs text-text-dim" role="status">{{ t('yueGen.instrumental.reloadNote') }}</p>
       </div>
+      <!-- what the last insert was (the assistant, a preset), with Put back; the assistant's progress line -->
+      <AssistantNote v-show="!unfolded" engine="yue2" />
+      <AssistantDialog engine="yue2" />
       <!-- "Continue the song": which take Create continues, how much it adds, and the way back to a normal take -->
-      <div v-if="continuing" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-2 text-xs">
+      <div v-if="continuing" class="ef-banner flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border py-2 text-[13px]">
         <ContinueIcon class="h-4 w-4 shrink-0 text-text-dim" />
         <p class="min-w-0 flex-1 text-text-dim" role="status">{{ continueBanner }}</p>
         <div class="flex items-center gap-2">
@@ -1519,35 +1599,71 @@ async function submit() {
           ><span aria-hidden="true">✕</span></button>
         </div>
       </div>
-      <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- The song itself. The words take the height that is left; the style and one row of choices sit under them.
-           It scrolls only when the window is too low for all three -->
-      <div id="yue-panel-song" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-        <div class="flex flex-col gap-1.5 lg:min-h-48 lg:flex-1">
-          <div class="flex items-center gap-2">
-            <label for="yue-lyrics" class="shrink-0 text-[13px] font-medium text-text">{{ instrumental ? t('yueGen.instrumental.structure') : t('aceGen.lyricsLabel') }}</label>
-            <!-- how the estimate was made: on hover, and read with the field (the hidden text below) -->
-            <span class="ms-auto min-w-0 truncate text-xs tabular-nums text-text-dim" :title="lyricsInfo.hint || lyricsInfo.text || undefined">{{ lyricsInfo.text }}</span>
-            <div v-roving class="inline-flex shrink-0 overflow-hidden rounded-md border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.sheet.view')">
+      <!-- Sound: the style's tags in one line, unfolding into their editor in place -->
+      <SoundRow
+        v-show="!unfolded" :model-value="style" :label="t('sheet.style')" :placeholder="t('yueGen.stylePlaceholder')"
+        :class="{ 'idea-writing': writingField('yue2') === 'style' }" editor-id="yue-style" :hint="t('sheet.styleHint.yue2')"
+      >
+        <template #actions><HelpIconButton :topic="t('aceGen.styleLabel')" @click="helpOpen = 'style'" /></template>
+        <p id="yue-style-hint" class="sr-only">{{ t('yueGen.styleHintFull') }}</p>
+        <TagInput
+          id="yue-style" v-model="style" :class="{ 'idea-flash': flash.style }" :placeholder="t('yueGen.stylePlaceholder')"
+          :describedby="styleScript ? 'yue-style-hint yue-style-script' : 'yue-style-hint'"
+        />
+        <StyleScriptNote id="yue-style-script" :style-text="style" :text="t('yueGen.styleNonLatin', { engine: 'YuE2' })" />
+        <!-- "Sing to these notes": a take's notes, words and style are here; one dim line, no box -->
+        <NotesTakenLine
+          v-if="store.resing" :n="store.resing.n" :title="store.resing.title" :open="notesView.isOpen.value && ws.mode === 'form'"
+          @open="notesView.open({ engine: 'yue2' })" @undo="store.cancelResing()"
+        />
+      </SoundRow>
+      <div class="ef-stage relative flex min-h-0 flex-1 flex-col">
+      <!-- the words: the sheet's one scroll -->
+      <div id="yue-panel-song" class="ef-body flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div class="ef-main ef-group gap-2">
+          <!-- the words' row, the same in every engine's sheet (an empty sheet too: the vocal box and the view are its way in) -->
+          <div class="ef-gtitle !mb-0.5">
+            <label for="yue-lyrics" class="ef-gtitle-text">{{ instrumental ? t('yueGen.instrumental.structure') : t('aceGen.lyricsLabel') }}</label>
+            <!-- how the estimate was made: on hover, and read with the field (the hidden text below). Whole or not at
+                 all («Строк: 20, приме…» says nothing): an empty first item holds the one visible line, so a text wider
+                 than the room left wraps to the clipped second line; the hover title still has it -->
+            <span class="ms-auto flex h-5 min-w-0 flex-1 flex-wrap justify-end overflow-hidden text-[13px] leading-5 tabular-nums text-text-dim" :title="lyricsInfo.hint || lyricsInfo.text || undefined">
+              <span class="h-5 w-0" aria-hidden="true"></span><span class="whitespace-nowrap">{{ lyricsInfo.text }}</span>
+            </span>
+            <MelodySwitch v-if="byNotes && lyricsView === 'blocks' && stripsFit" />
+            <div v-roving class="ef-seg inline-flex shrink-0 overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('yueGen.sheet.view')">
               <button
                 v-for="v in (['blocks', 'text'] as const)" :key="v" type="button" role="radio" :aria-checked="lyricsView === v"
-                class="px-2 py-0.5 transition-colors" :class="lyricsView === v ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:text-text'"
-                @click="lyricsView = v"
+                class="transition-colors" :class="lyricsView === v ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:text-text'"
+                @click="pickView(v)"
               >{{ t(`yueGen.sheet.${v}`) }}</button>
             </div>
+            <!-- a song or an instrumental (YuE2 with the instrumental adapter, from the Models page); without the adapter
+                 the box still answers: the line under the row says where the adapter comes from -->
+            <label class="flex min-h-8 shrink-0 cursor-pointer items-center gap-2 text-[13px] text-text-dim">
+              <input type="checkbox" class="rounded border-border" :checked="instrumental" data-no-vocal @change="onNoVocal" />
+              {{ t('aceGen.noVocal') }}
+            </label>
             <!-- the words over the whole form column, and back (lg up) -->
-            <LyricsUnfoldButton :unfolded="unfolded" controls="yue-panel-song" @toggle="onUnfold" />
+            <LyricsUnfoldButton v-if="!sheetEmpty" :unfolded="unfolded" controls="yue-panel-song" @toggle="onUnfold" />
             <HelpIconButton v-if="!instrumental" :topic="t('aceGen.lyricsLabel')" @click="helpOpen = 'lyrics'" />
           </div>
+          <p v-if="modeNote === 'missing'" class="ef-hint text-text-dim" role="status">{{ t('yueGen.instrumental.notInstalled') }} <router-link to="/models" class="text-accent1-text underline-offset-2 hover:underline">{{ t('yueGen.instrumental.link') }}</router-link></p>
+          <p v-else-if="modeNote === 'reload'" class="ef-hint text-text-dim" role="status">{{ t('yueGen.instrumental.reloadNote') }}</p>
+          <!-- nothing yet: where to begin, in the words' place (the user's own text opens the sheet itself) -->
+          <SheetStart v-if="sheetEmpty" engine="yue2" :writing="writingField('yue2') === 'lyrics'" @paste="startOwnText('text')" @verse="startOwnText('blocks')" @chorus="startOwnText('blocks', 'chorus')" />
           <LyricsSheet
-            v-model="fieldText" :view="lyricsView" input-id="yue-lyrics" :instrumental="instrumental" :flash="flash.lyrics" :line="lyricWant"
+            v-else v-model="fieldText" :view="lyricsView" input-id="yue-lyrics" :instrumental="instrumental" :flash="flash.lyrics" :line="lyricWant"
+            :class="{ 'idea-writing': writingField('yue2') === 'lyrics' }"
             :placeholder="instrumental ? STRUCTURE_PLACEHOLDER : t('aceGen.lyricsPlaceholder')"
             :describedby="instrumental ? 'yue-structure-hint' : lyricsInfo.hint ? 'yue-lyrics-hint' : undefined"
+            :seconds-per-line="!instrumental && songLength === 0 && !notesLength ? secondsPerLine : null" :melody="sheetMelody" @strips-fit="(fit: boolean) => (stripsFit = fit)"
+            @notes="(focus) => notesView.open({ focus, engine: 'yue2' })"
           />
-          <p v-if="instrumental" id="yue-structure-hint" class="text-xs text-text-dim">{{ t('yueGen.instrumental.structureHint') }}</p>
+          <p v-if="instrumental" id="yue-structure-hint" class="ef-hint text-text-dim">{{ t('yueGen.instrumental.structureHint') }}</p>
           <p v-else-if="lyricsInfo.hint" id="yue-lyrics-hint" class="sr-only">{{ lyricsInfo.hint }}</p>
           <!-- Length "Auto" and a text for a short song: one quiet line, and the way to the length -->
-          <p v-if="shortSongNote" class="flex flex-wrap items-center gap-x-1.5 text-xs text-status-queued">
+          <p v-if="shortSongNote" class="ef-hint flex flex-wrap items-center gap-x-1.5 text-status-queued">
             <span>{{ shortSongNote }}</span>
             <button
               type="button" class="-my-1 inline-flex min-h-6 items-center rounded-md px-1 text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
@@ -1556,34 +1672,13 @@ async function submit() {
           </p>
         </div>
 
-        <div v-show="!unfolded" class="shrink-0 space-y-1.5">
-          <div class="flex items-center gap-2">
-            <label id="yue-style-label" for="yue-style" class="shrink-0 text-[13px] font-medium text-text">{{ t('aceGen.styleLabel') }}</label>
-            <!-- a short word of advice, the whole of it on hover and read with the field -->
-            <span class="ms-auto min-w-0 truncate text-xs text-text-dim" :title="t('yueGen.styleHintFull')" aria-hidden="true">{{ t('yueGen.styleHint') }}</span>
-            <HelpIconButton :topic="t('aceGen.styleLabel')" @click="helpOpen = 'style'" />
-          </div>
-          <p id="yue-style-hint" class="sr-only">{{ t('yueGen.styleHintFull') }}</p>
-          <TagInput
-            id="yue-style" v-model="style" :class="{ 'idea-flash': flash.style }" :placeholder="t('yueGen.stylePlaceholder')"
-            :describedby="styleScript ? 'yue-style-hint yue-style-script' : 'yue-style-hint'"
-          />
-          <StyleScriptNote id="yue-style-script" :style-text="style" :text="t('yueGen.styleNonLatin', { engine: 'YuE2' })" />
-          <!-- "Sing to these notes": a take's notes, words and style are here; one dim line, no box -->
-          <NotesTakenLine
-            v-if="store.resing" :n="store.resing.n" :title="store.resing.title" :open="notesView.isOpen.value && ws.mode === 'form'"
-            @open="notesView.open({ engine: 'yue2' })" @undo="store.cancelResing()"
-          />
-        </div>
-
-        <!-- the simple form: the notes, when it holds some, and the quality step; the plan is always the full one, so
-             there is no row for it -->
-        <div v-if="simpleForm" v-show="!unfolded" class="shrink-0 space-y-3">
-          <NotesDriftNote v-if="lyricsDrift" @aside="setNotesAside" @keep="keepNotesForLyrics" />
+        <!-- the notes' state and what YuE2 is doing with them, under the words -->
+        <template v-if="!unfolded">
+          <NotesDriftNote v-if="lyricsDrift && simpleForm" @aside="setNotesAside" @keep="keepNotesForLyrics" />
           <!-- the form's notes, sung or set aside, as ONE row (the same words as ACE Music's form): the quick way between
                the two (never a delete: that is the detailed form's and Notes', undoable). One button for both, so the
                focus stays on it -->
-          <div v-if="notesRow" class="flex items-center gap-2 rounded-lg border border-border bg-panel-2/50 px-3 py-2 text-xs" role="group" :aria-label="t('yueGen.melody.label')">
+          <div v-if="notesRow && simpleForm" class="flex items-center gap-2 rounded-lg border border-border bg-panel-2/50 px-3 py-2 text-xs" role="group" :aria-label="t('yueGen.melody.label')">
             <PianoKeysIcon class="h-4 w-4 shrink-0" :class="notesRow === 'sung' ? 'text-status-done' : 'text-text-dim/60'" />
             <span class="min-w-0" role="status" :title="notesRow === 'sung' ? sungText : asideWhyText || undefined">
               <span class="block truncate tabular-nums" :class="notesRow === 'sung' ? 'text-text' : 'text-text-dim'">{{ notesRowText }}</span>
@@ -1600,28 +1695,86 @@ async function submit() {
               @click="notesRow === 'sung' ? setNotesAside() : singTheNotes()"
             >{{ notesRow === 'sung' ? t('notesAside.setAside') : t('notesAside.sing') }}</button>
           </div>
-          <QualityRow
-            id="yue-quality" :options="simpleQuality.options" :value="simpleQuality.value" :hint="qualityHint"
-            @pick="(q) => setQuality(q as Quality)" @normal="setQuality('normal')"
-          />
-        </div>
+          <!-- the words changed a lot while the song is sung to the notes: said here, not only inside the Melody panel -->
+          <NotesDriftNote v-if="lyricsDrift && !simpleForm" @aside="setNotesAside" @keep="keepNotesForLyrics" />
+          <!-- the words and the style both changed: the notes were set aside by themselves, and the way back -->
+          <NotesAsideNote v-if="asideChanged && !simpleForm" @sing="singTheNotes" />
+          <!-- "From a song" and "YuE2 writes, I fix" at work, then "Notes ready"; they are asked for in the workspace too -->
+          <p v-if="statusLine" class="text-xs text-text-dim" role="status">{{ statusLine }}</p>
+          <p v-if="coverError || planError" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed" role="alert" :title="planError && planErrorRaw || undefined">{{ planError || coverError }}</p>
+        </template>
+        <!-- "From a song...": the workspace asks for it too -->
+        <input ref="songFile" type="file" accept="audio/*" class="hidden" @change="onSongPicked" />
+      </div>
 
-        <!-- whose melody the song gets and how long it is: two buttons that say the choice, each opens a panel above -->
-        <!-- unfolded lyrics and the simple form hide the two buttons; the status and error lines under them stay -->
-        <div v-if="!continuing" v-show="(!unfolded && !simpleForm) || statusLine || coverError || planError" class="shrink-0 space-y-2">
-          <div v-show="!unfolded && !simpleForm" id="yue-choices" class="relative flex flex-wrap gap-2">
-            <PopMenu
-              v-if="!instrumental" v-model:open="melodyMenu" :label="t('yueGen.melody.label')" :button-label="`${t('yueGen.melody.label')}: ${melodyValue}`"
-              :button-class="[PILL, 'flex-1', byNotes && 'border-status-done/50']"
-            >
-              <template #button>
-                <span v-if="planning" class="mx-0.5 h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-accent1/30 border-t-accent1 motion-reduce:animate-none" aria-hidden="true"></span>
-                <PianoKeysIcon v-else class="h-4 w-4 shrink-0" :class="byNotes ? 'text-status-done' : 'text-text-dim'" />
-                <span id="yue-melody-label" class="text-text-dim">{{ t('yueGen.melody.label') }}</span>
-                <span class="min-w-0 truncate font-semibold text-text">{{ melodyValue }}</span>
-                <span v-if="staleNotes" class="h-1.5 w-1.5 shrink-0 rounded-full bg-status-queued" aria-hidden="true"></span>
-                <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
-              </template>
+      <!-- Always in view: how many takes, and Create, in one row -->
+      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
+      <div v-ef-foot class="ef-foot sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 lg:static lg:bg-panel-2/60">
+        <p v-if="formError" :id="ERROR_ID" role="alert" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ formError }}</p>
+        <!-- what the inspector holds, as one line: each value opens its section ("Detailed"); in "Simple" the quality
+             steps at its end -->
+        <SummaryLine v-if="!unfolded" :items="summaryItems" :changed="fineChangedN" :current="insp.shown.value" @open="insp.linkToggle">
+          <template #after><SeedInline id="yue-seed-bar" :value="randomSeed ? null : seed" :kept="seed" @update="setSeed" /></template>
+          <QualitySeg
+            v-if="simpleForm" id="yue-quality" :label="t('yueGen.qualityLabel')" :hint="qualityHint"
+            :options="simpleQuality.options" :value="simpleQuality.value" @pick="(q) => setQuality(q as Quality)"
+          />
+        </SummaryLine>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <!-- lyrics unfolded: the style and the hidden choices as one thin line left of Create (the takes' count shows
+               on the button as "× n"); each folds the form back onto its field -->
+          <LyricsUnfoldSummary
+            v-if="unfolded" :style-text="style" :summary="choicesSummary.text" :summary-label="choicesSummary.label"
+            @style="foldTo('#yue-style')" @summary="fold(); insp.open(instrumental ? 'length' : 'melody')"
+          >
+            <template #icon>
+              <ClockIcon v-if="instrumental" class="h-3.5 w-3.5 shrink-0 text-text-dim" />
+              <PianoKeysIcon v-else class="h-3.5 w-3.5 shrink-0" :class="byNotes ? 'text-status-done' : 'text-text-dim'" />
+            </template>
+          </LyricsUnfoldSummary>
+          <div v-else class="flex items-center gap-2.5 text-[13.5px]">
+            <span class="ef-takes-label text-text-dim">{{ t('yueGen.takes') }}</span>
+            <div v-roving class="ef-seg ef-seg-big inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('yueGen.takes')">
+              <button
+                v-for="n in [1, 2, 3, 4] as const" :key="n" type="button" role="radio" :aria-checked="batchSize === n"
+                class="tabular-nums" :class="batchSize === n ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2'"
+                @click="batchSize = n"
+              >{{ n }}</button>
+            </div>
+          </div>
+          <!-- beside the takes while it fits; a longer name ("Start YuE2-3B and create") takes the next row whole -->
+          <!-- the one Create; beside the unfolded row it keeps to its own width -->
+          <button type="button" class="ef-go accent-gradient min-w-0 rounded-[10px] py-2.5 font-semibold text-white disabled:opacity-50" :title="`${createTitle} (${CREATE_KEYS})`" aria-keyshortcuts="Control+Enter Meta+Enter" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting" @click="submit">
+            {{ submitting ? t('yueGen.submitting') : submitLabel }}<span v-if="!submitting && batchSize > 1" class="ms-1.5 font-normal">× {{ batchSize }}</span>
+          </button>
+          <!-- after Create: how many takes wait, as a link to the session list (visible on a phone, where the list is below) -->
+          <p v-if="justCreated && queuedTakes" role="status" class="shrink-0 text-xs lg:sr-only">
+            <a href="#create-session" class="inline-flex min-h-6 items-center text-accent1 underline" @click.prevent="toSession">{{ t('yueGen.queued', { n: queuedTakes }) }}</a>
+          </p>
+        </div>
+        <!-- the one notice line, kept in its place when empty so the bar has one height in every engine (engineForm.css) -->
+        <div class="ef-notice">
+        <!-- the notes in the session's place: the take being made, in the one notice line (useTakeMaking) -->
+        <p v-if="making.shown.value" role="status" class="ef-hint truncate tabular-nums text-text-dim" :title="making.text.value">{{ making.text.value }}</p>
+        <!-- sung to the form's notes: whose and how long, in one dim line (nothing when they are not sung) -->
+        <NotesSungLine v-else-if="byNotes" />
+        <!-- notes in the form but set aside: this take's melody is the engine's own, said by the button -->
+        <p v-else-if="notesRow === 'aside'" class="ef-hint text-text-dim">{{ t('notesAside.byCreate', { engine: 'YuE2' }) }}</p>
+        <!-- stopped: Create starts the engine; what that costs, in one dim line (one notice at most) -->
+        <EngineStartNotice v-else-if="engineStopped" model-id="yue2" line />
+        </div>
+      </div>
+      </div>
+    </div>
+
+    <!-- The inspector ("Settings YuE2", "Detailed"): an accordion, one section open, in the page's inspector column or
+         drawer (CreatePage). Mounted in "Simple" too (its box is hidden then), so a check can open a field in it -->
+    <Teleport defer to="#sheet-insp-yue2">
+      <InspectorPanel model-id="yue2">
+        <InspectorSection
+          v-if="!instrumental && !continuing" engine="yue2" name="melody" :title="t('sheet.melody')" :value="melodyValue"
+          :open="insp.section.value === 'melody'" @toggle="toggleSection('melody')"
+        >
               <!-- three ways; no v-roving here: its arrow keys choose (click), and the second way starts writing notes -->
               <div class="space-y-0.5" role="radiogroup" aria-labelledby="yue-melody-label">
                 <button type="button" role="radio" :aria-checked="melodyWay === 'yue'" :disabled="planning" :class="[RADIO, melodyWay === 'yue' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickYueMelody">
@@ -1640,7 +1793,7 @@ async function submit() {
                      of an old song's (undoable) -->
                 <div v-if="melodyWay === 'yue' && hasScore" class="pb-1 ps-7">
                   <p class="flex flex-wrap items-center gap-x-1.5 px-2 py-1 text-xs text-text-dim">
-                    <i18n-t keypath="notesAside.panelKept" tag="span"><template #bars><b class="font-medium tabular-nums text-text">{{ barsText }}</b></template></i18n-t>
+                    <i18n-t keypath="notesAside.panelKept" tag="span" scope="global"><template #bars><b class="font-medium tabular-nums text-text">{{ barsText }}</b></template></i18n-t>
                     <span aria-hidden="true">·</span>
                     <button
                       type="button" class="-my-1 inline-flex min-h-6 items-center rounded-md px-1 text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
@@ -1696,220 +1849,90 @@ async function submit() {
               <div class="flex justify-end pt-1">
                 <HelpIconButton :topic="t('yueGen.melody.label')" @click="melodyMenu = false; helpOpen = 'melody'" />
               </div>
-            </PopMenu>
-            <PopMenu v-model:open="lengthMenu" :label="t('yueGen.length.label')" :button-label="`${t('yueGen.length.label')}: ${lengthValue}`" :button-class="[PILL, instrumental && 'flex-1']">
-              <template #button>
-                <ClockIcon class="h-4 w-4 shrink-0 text-text-dim" />
-                <span class="text-text-dim">{{ t('yueGen.length.label') }}</span>
-                <span class="min-w-0 truncate font-semibold tabular-nums text-text">{{ lengthValue }}</span>
-                <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
-              </template>
-              <div v-roving class="grid grid-cols-7 overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.length.label')">
-                <button
-                  v-for="m in LENGTHS" :key="m" type="button" role="radio" :aria-checked="songLength === m"
-                  class="px-1 py-2 tabular-nums transition-colors" :class="songLength === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                  @click="setLength(m)"
-                >{{ m === 0 ? t('yueGen.length.auto') : t('yueGen.length.minutes', { n: m }) }}</button>
-              </div>
-              <p class="px-1 pt-2 text-xs text-text-dim">{{ lengthHint }}</p>
-            </PopMenu>
+        </InspectorSection>
+        <InspectorSection
+          v-if="!continuing" engine="yue2" name="length" :title="t('sheet.length')" :value="lengthValue"
+          :open="insp.section.value === 'length'" @toggle="toggleSection('length')"
+        >
+          <!-- sung to the notes: the notes' length, read-only (as in ACE Music's form); the chips come back with the
+               notes set aside -->
+          <div v-if="notesLength" id="yue-length">
+            <p class="ef-label">{{ t('yueGen.length.label') }}</p>
+            <p class="text-[14.5px] font-semibold tabular-nums text-text">{{ lengthValue }}</p>
+            <p class="ef-hint mt-1 text-text-dim">{{ lengthHint }}</p>
           </div>
-          <!-- the words changed a lot while the song is sung to the notes: said here, not only inside the Melody panel -->
-          <NotesDriftNote v-if="lyricsDrift && !simpleForm" v-show="!unfolded" @aside="setNotesAside" @keep="keepNotesForLyrics" />
-          <!-- the words and the style both changed: the notes were set aside by themselves, and the way back -->
-          <NotesAsideNote v-if="asideChanged && !simpleForm" v-show="!unfolded" @sing="singTheNotes" />
-          <!-- "From a song" and "YuE2 writes, I fix" at work, then "Notes ready"; they are asked for in the workspace too -->
-          <p v-if="statusLine" class="text-xs text-text-dim" role="status">{{ statusLine }}</p>
-          <p v-if="coverError || planError" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ planError || coverError }}</p>
-        </div>
-        <!-- "From a song...": the workspace asks for it too -->
-        <input ref="songFile" type="file" accept="audio/*" class="hidden" @change="onSongPicked" />
-      </div>
-
-      <!-- Settings: what a song does not need to be made. The panel drops from the header over the words and scrolls
-           inside itself; the form keeps its height, Create stays in reach -->
-      <div v-show="moreOpen" class="absolute inset-0 z-30 bg-bg/60" aria-hidden="true" @click="moreOpen = false"></div>
-      <div
-        v-show="moreOpen" id="yue-more" ref="morePanel" role="dialog" :aria-label="t('yueGen.more')" tabindex="-1"
-        class="absolute inset-x-0 top-0 z-30 flex max-h-full flex-col rounded-b-xl border-b border-text-dim/25 bg-panel shadow-2xl outline-none" @keydown.esc.stop="closeMore"
-      >
-        <div class="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
-          <p class="text-sm font-semibold text-text">{{ t('yueGen.more') }}</p>
-          <button
-            type="button" class="ms-auto flex h-7 w-7 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
-            :title="t('common.close')" :aria-label="t('common.close')" @click="closeMore"
-          ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
-        </div>
-        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
-          <div class="space-y-1.5">
-            <label class="text-[13px] font-medium text-text">{{ t('yueGen.qualityLabel') }}</label>
-            <div class="grid overflow-hidden rounded-lg border border-border text-xs" :class="qualityOptions.length === 4 ? 'grid-cols-4' : 'grid-cols-3'" v-roving role="radiogroup" :aria-label="t('yueGen.qualityLabel')">
+          <div v-else id="yue-length">
+            <!-- the label, and the choice's word of advice beside it (the whole of it on hover, read with the choices) -->
+            <div class="ef-label">
+              <span id="yue-length-label" class="shrink-0">{{ t('yueGen.length.label') }}</span>
+              <span id="yue-length-hint" class="ms-auto min-w-0 truncate text-[12.5px]" :title="lengthHint">{{ lengthHint }}</span>
+            </div>
+            <div v-roving class="ef-lenchips" role="radiogroup" aria-labelledby="yue-length-label" aria-describedby="yue-length-hint">
               <button
-                v-for="q in qualityOptions" :key="q" type="button" role="radio" :aria-checked="quality === q"
-                class="px-2 py-2 transition-colors" :class="quality === q ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                @click="setQuality(q)"
-              >{{ t(`yueGen.qualityNames.${q}`) }}</button>
-            </div>
-            <p class="text-xs text-text-dim">{{ qualityHint }}</p>
-            <div v-if="quality === 'own'" class="grid grid-cols-3 gap-2 rounded-lg border border-border bg-panel-2/40 p-2.5">
-              <div>
-                <label for="yue-precision" class="text-xs font-medium text-text">{{ t('yueGen.precisionLabel') }}</label>
-                <select id="yue-precision" v-model="precision" class="w-full rounded-lg border border-border bg-panel-2 p-2 text-sm text-text">
-                  <option v-for="p in precisions" :key="p" :value="p">{{ p }}</option>
-                </select>
-              </div>
-              <div>
-                <label for="yue-steps" class="text-xs font-medium text-text">{{ t('aceGen.inferenceSteps') }}</label>
-                <input id="yue-steps" v-model.number="numInferenceSteps" type="number" :step="STEPS_FIELD.step" :min="STEPS_FIELD.min" :title="rangeLabel(STEPS_FIELD)" class="w-full rounded-lg border border-border bg-panel-2 p-2 text-sm text-text" :placeholder="YUE2_DEFAULTS.numInferenceSteps" />
-              </div>
-              <div>
-                <label for="yue-cfg" class="text-xs font-medium text-text">{{ t('yueGen.cfgScale') }}</label>
-                <input id="yue-cfg" v-model.number="cfgScale" type="number" :step="CFG_FIELD.step" :min="CFG_FIELD.min" :max="CFG_FIELD.max" :title="rangeLabel(CFG_FIELD)" class="w-full rounded-lg border border-border bg-panel-2 p-2 text-sm text-text" :placeholder="YUE2_DEFAULTS.cfgScale[plan]" />
-              </div>
+                v-for="m in LENGTHS" :key="m" type="button" role="radio" :aria-checked="songLength === m"
+                class="transition-colors" :class="songLength === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+                @click="setLength(m)"
+              >{{ m === 0 ? t('yueGen.length.auto') : t('yueGen.length.minutes', { n: m }) }}</button>
             </div>
           </div>
-
-          <MakeCoverOption />
-
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
-            <div class="flex items-center gap-1.5">
-              <label for="yue-seed" class="text-text-dim">{{ t('aceGen.seed') }}</label>
-              <input id="yue-seed" v-model.number="seed" type="number" min="0" max="2147483647" step="1" :disabled="randomSeed" class="w-28 rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-xs tabular-nums text-text disabled:opacity-40" />
-              <button
-                type="button" class="min-h-6 min-w-6 rounded-lg border px-2 py-1.5" :class="randomSeed ? 'border-accent1/60 bg-accent1/15 text-text' : 'border-border text-text-dim hover:text-text'"
-                :aria-pressed="randomSeed" :title="t('yueGen.randomSeed')" :aria-label="t('yueGen.randomSeed')" @click="randomSeed = !randomSeed"
-              >🎲</button>
-            </div>
+        </InspectorSection>
+        <InspectorSection
+          engine="yue2" name="params" :title="t('sheet.params')" :value="paramsValue"
+          :open="insp.section.value === 'params'" @toggle="toggleSection('params')"
+        >
+          <div class="ef-params">
+            <!-- the quality as its steps (as in "Simple"); none checked while values set by hand make it "Own" -->
+            <InspRow :label="t('yueGen.qualityLabel')" :title="qualityHint">
+              <QualitySeg :label="t('yueGen.qualityLabel')" :hint="qualityHint" :options="simpleQuality.options" :value="simpleQuality.value" @pick="(q) => setQuality(q as Quality)" />
+            </InspRow>
+            <ParamCell v-for="row in mainParams.filter((r) => r.id !== 'quality')" :key="row.id" :row="row" :field-id="row.id === 'cfg' ? 'yue-cfg' : undefined" />
+            <ParamCell field-id="yue-seed" :row="{ kind: 'slot', id: 'seed', label: t('aceGen.seed'), tech: 'seed', changed: !randomSeed, reset: () => { randomSeed = true } }">
+              <template #default="{ id }"><SeedField :id="id" :value="randomSeed ? null : seed" :kept="seed" :label="t('aceGen.seed')" @update="setSeed" /></template>
+            </ParamCell>
           </div>
+        </InspectorSection>
+        <InspectorSection
+          engine="yue2" name="fine" fill :title="t('sheet.fine')" :value="t('sheet.byDefault')" :changed="fineChangedN"
+          :open="insp.section.value === 'fine'" @toggle="toggleSection('fine')" @reset="resetManual"
+        >
+          <div class="insp-fine">
+          <!-- the checkpoint's precision and its steps: the quality's own (Draft, Normal, Final set them), not marked -->
+          <section class="insp-grp">
+            <h4 class="insp-gh">{{ t('sheet.model') }}<span>{{ t('sheet.modelSub') }}</span></h4>
+            <ParamRow
+              v-for="r in soundRows" :key="r.id" dense :row="{ ...r, formOwned: true }"
+              :field-id="r.id === 'precision' ? 'yue-precision' : r.id === 'steps' ? 'yue-steps' : undefined"
+            />
+          </section>
+          <section class="insp-grp">
+            <h4 class="insp-gh">{{ t('sheet.after') }}</h4>
+            <MakeCoverOption row />
+            <InspRow v-if="unloadShown" :label="t('yueGen.unloadSheetSage')">
+              <InspToggle :value="unloadSheetSage" :label="t('yueGen.unloadSheetSage')" @update="(v) => { unloadSheetSage = v }" />
+            </InspRow>
+          </section>
 
-          <label v-if="unloadShown" class="flex items-center gap-2 text-xs text-text-dim">
-            <input v-model="unloadSheetSage" type="checkbox" class="rounded border-border" />
-            {{ t('yueGen.unloadSheetSage') }}
-          </label>
-
-          <div id="yue-panel-tuning" class="space-y-3">
-            <p class="text-[13px] font-medium text-text">{{ t('yueGen.tuningTitle') }}</p>
-            <div class="flex flex-wrap items-center gap-2">
-              <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.tuningTitle')">
-                <button
-                  v-for="m in (['simple', 'manual'] as const)" :key="m" type="button" role="radio" :aria-checked="tuningMode === m"
-                  class="px-3 py-1.5 transition-colors" :class="tuningMode === m ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                  @click="tuningMode = m"
-                >{{ t(`yueGen.manual.${m}`) }}</button>
-              </div>
-              <HelpIconButton :topic="t('yueGen.tuningTitle')" @click="helpOpen = 'advanced'" />
-              <!-- Reset in Simple too: a help fix (a cut-off song's max tokens) changes rows Simple does not show -->
-              <span class="ms-auto text-xs text-text-dim">{{ t('yueGen.manual.changed', { n: tuningChanged, total: tuningRows.length }) }}</span>
-              <button type="button" class="min-h-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text disabled:opacity-40" :disabled="!tuningChanged" @click="resetManual">{{ t('yueGen.manual.reset') }}</button>
-              <button type="button" class="min-h-6 min-w-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text" :title="t('yueGen.manual.console')" :aria-label="t('yueGen.manual.console')" @click="consoleOpen = true"><span aria-hidden="true">⤢</span></button>
-            </div>
-            <div v-if="tuningMode === 'simple'" class="space-y-3">
-              <div v-for="row in PERF_ROWS" v-show="row.target !== 'abc' || (plan !== 'off' && !scoreGiven && !continuing)" :key="row.id" class="space-y-1">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-[13px] font-medium text-text">{{ t(`yueGen.perf.${row.id}.label`) }}</span>
-                  <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-label="t(`yueGen.perf.${row.id}.label`)">
-                    <button
-                      v-for="o in row.options" :key="o.id" type="button" role="radio" :aria-checked="perfActive(row) === o.id"
-                      class="px-2.5 py-1.5 transition-colors" :class="perfActive(row) === o.id ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
-                      @click="perfSet(row, o)"
-                    >{{ t(`yueGen.perf.${row.id}.options.${o.id}`) }}</button>
-                  </div>
-                </div>
-                <p class="text-xs text-text-dim">{{ t(`yueGen.perf.${row.id}.hint`) }}<template v-if="perfActive(row) === null">{{ ' ' + t('yueGen.perf.manualNow') }}</template></p>
-              </div>
-            </div>
-            <ParamGroups v-else :groups="manualGroups" />
-            <p v-if="scoreGiven && plan !== 'off'" class="text-xs text-text-dim">{{ t('yueGen.scoreGivenNote') }}</p>
+          <section id="yue-panel-tuning" class="insp-grp">
+            <h4 class="insp-gh">{{ t('yueGen.tuningTitle') }}<HelpIconButton class="self-center" :topic="t('yueGen.tuningTitle')" @click="helpOpen = 'advanced'" /></h4>
+            <!-- every group at once (the simple choices are each group's quick presets): nothing behind a switch -->
+            <ParamGroups dense :groups="windowGroups" />
+            <p v-if="scoreGiven && plan !== 'off'" class="mt-2 text-xs text-text-dim">{{ t('yueGen.scoreGivenNote') }}</p>
+          </section>
           </div>
-        </div>
-      </div>
-      </div>
-
-      <!-- Always in view: how many takes, and Create, in one row -->
-      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
-      <div class="sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:bg-panel-2/60">
-        <p v-if="formError" :id="ERROR_ID" role="alert" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ formError }}</p>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <!-- lyrics unfolded: the style and the hidden choices as one thin line left of Create (the takes' count shows
-               on the button as "× n"); each folds the form back onto its field -->
-          <LyricsUnfoldSummary
-            v-if="unfolded" :style-text="style" :summary="choicesSummary.text" :summary-label="choicesSummary.label"
-            @style="foldTo('#yue-style')" @summary="foldTo(simpleForm ? '#yue-quality [aria-checked=true]' : '#yue-choices button[aria-expanded]')"
-          >
-            <template #icon>
-              <ClockIcon v-if="instrumental" class="h-3.5 w-3.5 shrink-0 text-text-dim" />
-              <PianoKeysIcon v-else class="h-3.5 w-3.5 shrink-0" :class="byNotes ? 'text-status-done' : 'text-text-dim'" />
-            </template>
-          </LyricsUnfoldSummary>
-          <div v-else class="flex items-center gap-2 text-xs">
-            <span class="text-text-dim">{{ t('yueGen.takes') }}</span>
-            <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('yueGen.takes')">
-              <button
-                v-for="n in [1, 2, 3, 4] as const" :key="n" type="button" role="radio" :aria-checked="batchSize === n"
-                class="min-w-8 px-2 py-1.5 tabular-nums" :class="batchSize === n ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2'"
-                @click="batchSize = n"
-              >{{ n }}</button>
-            </div>
-          </div>
-          <!-- beside the takes while it fits; a longer name ("Start YuE2-3B and create") takes the next row whole -->
-          <!-- the one Create; beside the unfolded row it keeps to its own width -->
-          <button type="button" class="accent-gradient min-w-0 rounded-lg py-2.5 text-sm font-semibold text-white disabled:opacity-50" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting" @click="submit">
-            {{ submitting ? t('yueGen.submitting') : submitLabel }}<span v-if="!submitting && batchSize > 1" class="ms-1.5 font-normal">× {{ batchSize }}</span>
-          </button>
-          <!-- after Create: how many takes wait, as a link to the session list (visible on a phone, where the list is below) -->
-          <p v-if="justCreated && queuedTakes" role="status" class="shrink-0 text-xs lg:sr-only">
-            <a href="#create-session" class="inline-flex min-h-6 items-center text-accent1 underline" @click.prevent="toSession">{{ t('yueGen.queued', { n: queuedTakes }) }}</a>
-          </p>
-        </div>
-        <!-- sung to the form's notes: whose and how long, in one dim line (nothing when they are not sung) -->
-        <NotesSungLine v-if="byNotes" />
-        <!-- stopped: Create starts the engine; what that costs, in one dim line -->
-        <EngineStartNotice v-if="engineStopped" model-id="yue2" line />
-      </div>
-    </div>
+        </InspectorSection>
+      </InspectorPanel>
+    </Teleport>
 
     <!-- "From a song": a library track as the melody's source (opened from the Melody panel or the Notes workspace) -->
     <LibraryPicker v-if="libraryOpen" mode="pick" @pick="onLibraryPick" @close="libraryOpen = false" />
 
-    <ParamConsole
-      :open="consoleOpen" :title="t('yueGen.manual.consoleTitle')" :groups="manualGroups" :changed="manualChanged" :total="manualRows.length"
-      :request="requestLine" :note="t('yueGen.manual.sendsRest')" @close="consoleOpen = false" @reset="resetManual"
-    />
 
     <!-- The help windows, in the editor guide's look (HelpBody, HelpSection, HelpTable) -->
-    <HelpModal :open="helpOpen === 'style'" :title="t('yueGen.help.style.title')" wide @close="helpOpen = null">
-      <HelpBody :lead="t('yueGen.help.style.intro')">
-        <HelpTable
-          :columns="[{ key: 'dim', label: t('yueGen.help.style.dimHeader'), nowrap: true }, { key: 'examples', label: t('yueGen.help.style.examplesHeader') }]"
-          :rows="tm('yueGen.help.style.rows') as { dim: string; examples: string }[]"
-        />
-        <HelpSection :title="t('yueGen.help.style.tipsTitle')" tone="tips">
-          <HelpList :items="tm('yueGen.help.style.tips') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('yueGen.help.style.examplesTitle')">
-          <HelpExamples :items="helpStyleExamples" mono pickable @pick="useStyleExample" />
-        </HelpSection>
-      </HelpBody>
+    <HelpModal :open="helpOpen === 'style'" :title="t('promptHelp.yue2.style.title')" wide @close="helpOpen = null">
+      <PromptHelp topic="yue2.style" pickable @pick="(text) => useHelpExample('style', text)" />
     </HelpModal>
-    <HelpModal :open="helpOpen === 'lyrics'" :title="t('yueGen.help.lyrics.title')" wide @close="helpOpen = null">
-      <!-- what the person sees first: the words and the section buttons; the tags of the "Text" view after them -->
-      <HelpBody :lead="t('yueGen.help.lyrics.intro')">
-        <HelpSection :title="t('yueGen.help.lyrics.sectionsTitle')">
-          <HelpList :items="tm('yueGen.help.lyrics.sections') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('yueGen.help.lyrics.textTitle')" :intro="t('yueGen.help.lyrics.textIntro')">
-          <HelpTable
-            :columns="[{ key: 'tag', label: t('yueGen.help.lyrics.tagHeader'), mono: true, nowrap: true }, { key: 'purpose', label: t('yueGen.help.lyrics.purposeHeader') }]"
-            :rows="tm('yueGen.help.lyrics.rows') as { tag: string; purpose: string }[]"
-          />
-        </HelpSection>
-        <HelpSection :title="t('yueGen.help.lyrics.tipsTitle')" tone="tips">
-          <HelpList :items="tm('yueGen.help.lyrics.tips') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('yueGen.help.lyrics.exampleTitle')">
-          <HelpExamples :items="[{ text: t('yueGen.help.lyrics.example') }]" mono pickable @pick="useLyricsExample" />
-        </HelpSection>
-      </HelpBody>
+    <HelpModal :open="helpOpen === 'lyrics'" :title="t('promptHelp.yue2.lyrics.title')" wide @close="helpOpen = null">
+      <PromptHelp topic="yue2.lyrics" pickable @pick="(text) => useHelpExample('lyrics', text)" />
     </HelpModal>
     <HelpModal :open="helpOpen === 'cot'" :title="t('yueGen.help.cot.title')" wide @close="helpOpen = null">
       <HelpBody :lead="t('yueGen.help.cot.lead')">

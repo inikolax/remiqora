@@ -23,7 +23,8 @@ const error = ref<string | null>(null)
 interface Overview {
   duration: number
   bpm: number
-  lanes: { name: string; color: string; clips: number }[]
+  /** `kind`: an instrument or drum lane (note clips), shown as such; missing for audio lanes. */
+  lanes: { name: string; color: string; clips: number; kind?: 'instrument' | 'drums' }[]
   /** The library track most clips come from (its stems included), by name; null when none does. */
   source: string | null
 }
@@ -53,6 +54,7 @@ function toOverview(data: TimelineProject): Overview {
       // the editor draws a lane with no colour saved in the first one, so does the card
       color: (TRACK_COLORS.find((c) => c.id === lane.colorId) ?? TRACK_COLORS[0]).baseHex,
       clips: lane.clips.length,
+      ...(lane.kind === 'instrument' || lane.kind === 'drums' ? { kind: lane.kind } : {}),
     })),
     source,
   }
@@ -157,7 +159,7 @@ onMounted(load)
     <p v-if="error" class="mb-4 rounded-lg border border-status-failed/40 bg-status-failed/10 px-3 py-2 text-sm text-status-failed">{{ error }}</p>
 
     <!-- loading: the cards' outlines -->
-    <div v-if="loading" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-hidden="true">
+    <div v-if="loading" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[150rem]:grid-cols-5 min-[200rem]:grid-cols-6" aria-hidden="true">
       <div v-for="i in 3" :key="i" class="h-[17rem] animate-pulse rounded-2xl border border-border bg-panel/60"></div>
     </div>
 
@@ -175,7 +177,7 @@ onMounted(load)
       </router-link>
     </div>
 
-    <ul v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+    <ul v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[150rem]:grid-cols-5 min-[200rem]:grid-cols-6">
       <li v-for="p in projects" :key="p.id" class="relative flex min-w-0 flex-col rounded-2xl border border-border bg-panel p-4 transition-colors hover:border-accent1/40">
         <div class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
@@ -208,6 +210,7 @@ onMounted(load)
           >
             <span class="h-3.5 w-[3px] shrink-0 rounded-full" :style="{ background: lane.color }" aria-hidden="true"></span>
             <span class="min-w-0 flex-1 truncate text-text">{{ lane.name }}</span>
+            <span v-if="lane.kind" class="shrink-0 text-xs text-text-dim">{{ t(`sampler.track.${lane.kind}`) }}</span>
             <span class="shrink-0 text-xs text-text-dim tabular-nums">{{ plural(lane.clips, 'projectsPage.clips') }}</span>
           </li>
           <li v-if="overviewOf(p.id)!.lanes.length > SHOWN_LANES" class="px-0.5 pt-2 text-xs text-text-dim">

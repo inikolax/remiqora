@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "Adaptor instrumental YuE2",
-        "text": "Memungkinkan YuE2 membuat instrumental, lagu tanpa vokal. LoRA oleh Mothersuperior, CC BY-NC 4.0 seperti YuE2 sendiri."
+        "text": "Memungkinkan YuE2 membuat instrumental, lagu tanpa vokal. LoRA oleh Mothersuperior berlisensi CC BY-NC 4.0; kartu modelnya hanya mengizinkan penggunaan nonkomersial."
       },
       "ace-music-main": {
         "name": "Model inti ACE Music",

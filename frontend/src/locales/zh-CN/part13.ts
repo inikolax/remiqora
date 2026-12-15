@@ -361,8 +361,8 @@ export default {
       "purge": "要永久删除吗？它被编辑器工程使用：{names}。工程中的对应片段会消失。",
       "single": "这首曲目被编辑器工程“{name}”使用{more}。在回收站里它仍能播放，但如果清空回收站，工程中的片段就会消失。要删除吗？"
     },
-    "yueLicence": "YuE2：非商业许可（CC BY-NC 4.0）",
-    "yueLicenceHint": "YuE2 的歌曲不得出售或用于商业用途。详情：模型与许可。"
+    "yueLicence": "YuE2：个人创作者免费，商用也可",
+    "yueLicenceHint": "以个人名义行事的人可以发布、出售并变现 YuE2 歌曲；公司需要向 YuE2 作者取得许可。使用适配器制作的纯音乐仅限非商业用途。详情：模型与许可。"
   },
   "midiPanel": {
     "recognize": "音符转 MIDI"

@@ -62,6 +62,7 @@ window.STRINGS['id'] = {
   'pick.prec.bf16': 'Tanpa kuantisasi, file terbesar. Membutuhkan memori video lebih banyak daripada q8_0.',
   'pick.demucs': 'Pemisahan stem', 'pick.demucs.text': 'Memisahkan lagu apa pun menjadi vokal, drum, bass, dan lainnya; tombol stem memerlukannya.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Instrumental, efek suara, dan sampel, repaint dan cover di editor. Tanpa vokal.',
+  'pick.stableAudio.sampler': 'Sampler di editor membutuhkannya: instrumen, drum kit, dan loop buatan Anda dibuat dengan model medium.',
   'pick.sa3': 'Model',
   'pick.sa3.medium': 'Kualitas terbaik, musik dan suara hingga 6 menit. Aplikasi memuatnya secara bawaan.',
   'pick.sa3.small-music': 'Musik hingga 2 menit: lebih cepat dan ringan, juga berjalan di CPU.',

@@ -17,6 +17,7 @@
  *   for those nodes, drastically saving CPU (Silent Stream Optimization).
  */
 import { getSharedAudioCtx } from '../composables/audioPlayback'
+import { hardKneeMakeup, stripKnee } from './dynamicsCurve'
 
 export interface EqSettings {
   low: number
@@ -159,20 +160,46 @@ export interface BuiltChannel {
   reverbSend: GainNode
   dryGain: GainNode
   wetGain: GainNode
-  convolver: ConvolverNode
+  /**
+   * The reverb, made the first time the mix is above 0 (ensureReverb). A new ConvolverNode computes its whole 2 s
+   * tail even on silence, so one per lane made the first two seconds of playback cost about four times the rest,
+   * enough to break up the sound in a project with many lanes.
+   */
+  convolver: ConvolverNode | null
+  reverbImpulse: AudioBuffer
   analyser: AnalyserNode | null
   analyserL?: AnalyserNode | null
   analyserR?: AnalyserNode | null
   splitter?: ChannelSplitterNode | null
   limiterComp: DynamicsCompressorNode | null
+  /** After the limiter: takes its automatic makeup gain off, so the master is unity gain below its threshold. */
+  limiterTrim: GainNode | null
   limiterShaper: WaveShaperNode | null
 }
+
+/** The master limiter's setting (hard knee: its makeup gain is exactly known, see dynamicsCurve). */
+const LIMITER = { threshold: -2.0, knee: 0, ratio: 20, attack: 0.001, release: 0.1 }
 
 /**
  * Generates an asymmetrical soft clipping curve using tanh.
  * Used for the Distortion effect and the Master Limiter.
  */
+const curveCache = new Map<string, Float32Array>()
+/** A curve built once per shape: applyChannelSettings runs on every edit and slider step. */
+function cachedCurve(key: string, make: () => Float32Array): Float32Array {
+  let c = curveCache.get(key)
+  if (!c) {
+    c = make()
+    curveCache.set(key, c)
+  }
+  return c
+}
+
 function makeSoftClipCurve(threshold = 0.9): Float32Array {
+  return cachedCurve(`soft:${threshold}`, () => buildSoftClipCurve(threshold))
+}
+
+function buildSoftClipCurve(threshold: number): Float32Array {
   const size = 8192
   const curve = new Float32Array(size)
   for (let i = 0; i < size; i++) {
@@ -192,6 +219,10 @@ function makeSoftClipCurve(threshold = 0.9): Float32Array {
  * Used for the Bitcrusher effect.
  */
 function makeBitcrusherCurve(bits: number): Float32Array {
+  return cachedCurve(`bits:${bits}`, () => buildBitcrusherCurve(bits))
+}
+
+function buildBitcrusherCurve(bits: number): Float32Array {
   const steps = Math.pow(2, bits)
   const size = 8192
   const curve = new Float32Array(size)
@@ -263,15 +294,17 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
   eqHigh.type = 'highshelf'
   eqHigh.frequency.value = 3200
   const comp = ctx.createDynamicsCompressor()
+  // neutral until its settings come (applyChannelSettings): a hard knee at ratio 1 passes the signal unchanged
+  comp.ratio.value = 1
+  comp.knee.value = stripKnee(1)
   const panner = isMaster ? null : ctx.createStereoPanner()
   const reverbSend = ctx.createGain()
   const dryGain = ctx.createGain()
   const wetGain = ctx.createGain()
-  const convolver = ctx.createConvolver()
-  convolver.buffer = impulse
   const reverbOut = ctx.createGain()
 
   let limiterComp: DynamicsCompressorNode | null = null
+  let limiterTrim: GainNode | null = null
   let limiterShaper: WaveShaperNode | null = null
 
   let input: AudioNode
@@ -335,11 +368,13 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
 
     // Initialize Mastering Limiter nodes
     limiterComp = ctx.createDynamicsCompressor()
-    limiterComp.threshold.value = -2.0
-    limiterComp.knee.value = 0.0
-    limiterComp.ratio.value = 20.0
-    limiterComp.attack.value = 0.001
-    limiterComp.release.value = 0.1
+    limiterComp.threshold.value = LIMITER.threshold
+    limiterComp.knee.value = LIMITER.knee
+    limiterComp.ratio.value = LIMITER.ratio
+    limiterComp.attack.value = LIMITER.attack
+    limiterComp.release.value = LIMITER.release
+    limiterTrim = ctx.createGain()
+    limiterTrim.gain.value = 1 / hardKneeMakeup(LIMITER.threshold, LIMITER.ratio)
 
     limiterShaper = ctx.createWaveShaper()
     limiterShaper.curve = makeSoftClipCurve(0.9) as any
@@ -356,8 +391,6 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
 
   preReverb.connect(dryGain)
   preReverb.connect(reverbSend)
-  reverbSend.connect(convolver)
-  convolver.connect(wetGain)
   dryGain.connect(reverbOut)
   wetGain.connect(reverbOut)
 
@@ -367,7 +400,8 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
   if (isMaster) {
     reverbOut.connect(volumeGain)
     volumeGain.connect(limiterComp!)
-    limiterComp!.connect(limiterShaper!)
+    limiterComp!.connect(limiterTrim!)
+    limiterTrim!.connect(limiterShaper!)
   }
 
   let analyser: AnalyserNode | null = null
@@ -430,7 +464,7 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
     reverbSend,
     dryGain,
     wetGain,
-    convolver, analyser, analyserL, analyserR, splitter, limiterComp, limiterShaper 
+    convolver: null, reverbImpulse: impulse, analyser, analyserL, analyserR, splitter, limiterComp, limiterTrim, limiterShaper
   }
 }
 
@@ -442,50 +476,94 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
  * node's gain to 0. This is a CPU optimization that leverages the browser's 
  * "silent stream" detection to stop heavy nodes from processing.
  */
+/** Time constant of a smoothed parameter change: settled in about 15 ms, so a slider moved during playback does not crackle. */
+const SMOOTH_TC = 0.005
+/** The value last aimed at per parameter, so an unchanged one schedules nothing. */
+const paramTargets = new WeakMap<AudioParam, number>()
+
+/** Sets a parameter: glided on a live AudioContext (`live`), exact (at once) on an offline one (null). */
+function setParam(p: AudioParam, v: number, live: BaseAudioContext | null): void {
+  if (!Number.isFinite(v)) return
+  if (!live) {
+    p.value = v
+    return
+  }
+  if (paramTargets.get(p) === v) return
+  paramTargets.set(p, v)
+  const now = live.currentTime
+  p.cancelScheduledValues(now)
+  p.setTargetAtTime(v, now, SMOOTH_TC)
+}
+
+/** Sets a wave shaper's curve only when it changes (assigning one copies 8192 points). */
+function setCurve(node: WaveShaperNode, curve: Float32Array | null): void {
+  if (node.curve === curve || curveOf.get(node) === curve) return
+  curveOf.set(node, curve)
+  node.curve = curve as never
+}
+const curveOf = new WeakMap<WaveShaperNode, Float32Array | null>()
+
+/** Puts the reverb between its send and its wet gain, once per channel. */
+function ensureReverb(ch: BuiltChannel): void {
+  if (ch.convolver) return
+  const convolver = ch.reverbSend.context.createConvolver()
+  convolver.buffer = ch.reverbImpulse
+  ch.reverbSend.connect(convolver)
+  convolver.connect(ch.wetGain)
+  ch.convolver = convolver
+}
+
 export function applyChannelSettings(ch: BuiltChannel, s: ChannelSettings | MasterSettings, effectiveVolume: number): void {
-  ch.volumeGain.gain.value = effectiveVolume
-  ch.eqLow.gain.value = s.eq.low
-  ch.eqMid.gain.value = s.eq.mid
-  ch.eqHigh.gain.value = s.eq.high
+  const ctx = ch.volumeGain.context
+  // An offline render must start exactly at its values; only the live context glides.
+  const live = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext ? ctx : null
+  const set = (p: AudioParam, v: number) => setParam(p, v, live)
+  set(ch.volumeGain.gain, effectiveVolume)
+  set(ch.eqLow.gain, s.eq.low)
+  set(ch.eqMid.gain, s.eq.mid)
+  set(ch.eqHigh.gain, s.eq.high)
   ch.comp.threshold.value = s.comp.threshold
   ch.comp.ratio.value = s.comp.ratio
-  if (ch.panner && 'pan' in s) ch.panner.pan.value = (s as ChannelSettings).pan
-  
+  // a neutral compressor (ratio 1) gets a hard knee: then it is exactly unity gain (no knee bend, no makeup)
+  ch.comp.knee.value = stripKnee(s.comp.ratio)
+  if (ch.panner && 'pan' in s) set(ch.panner.pan, (s as ChannelSettings).pan)
+
   const rMix = Math.max(0, Math.min(1, s.reverb.mix))
+  if (rMix > 0) ensureReverb(ch)
   ch.reverbSend.gain.value = rMix > 0 ? 1 : 0
-  ch.dryGain.gain.value = 1 - rMix
-  ch.wetGain.gain.value = rMix
+  set(ch.dryGain.gain, 1 - rMix)
+  set(ch.wetGain.gain, rMix)
 
   // FX settings
   const fullS = s as ChannelSettings
-  
+
   const fType = fullS.filter?.type ?? 'lowpass'
   const fFreq = fullS.filter?.enabled ? (fullS.filter.frequency ?? 22000) : (fType === 'lowpass' ? 22000 : 0)
   const fRes = fullS.filter?.enabled ? (fullS.filter.resonance ?? 1) : 1
-  ch.filterNode.type = fType
-  ch.filterNode.frequency.value = fFreq
-  ch.filterNode.Q.value = fRes
+  if (ch.filterNode.type !== fType) ch.filterNode.type = fType
+  set(ch.filterNode.frequency, fFreq)
+  set(ch.filterNode.Q, fRes)
 
   const dEnabled = fullS.distortion?.enabled ?? false
   const dAmt = fullS.distortion?.amount ?? 0
   const dMix = fullS.distortion?.mix ?? 0
   const curveAmount = dEnabled ? Math.max(0, Math.min(0.99, dAmt)) : 0
-  ch.distNode.curve = (curveAmount > 0 ? makeSoftClipCurve(1.0 - curveAmount) : null) as any
+  setCurve(ch.distNode, curveAmount > 0 ? makeSoftClipCurve(1.0 - curveAmount) : null)
   const distMix = dEnabled ? dMix : 0
   ch.distSend.gain.value = distMix > 0 ? 1 : 0
-  ch.distDry.gain.value = 1 - distMix
-  ch.distWet.gain.value = distMix
+  set(ch.distDry.gain, 1 - distMix)
+  set(ch.distWet.gain, distMix)
 
   const delEnabled = fullS.delay?.enabled ?? false
   const delTime = fullS.delay?.time ?? 0.3
   const delFbk = fullS.delay?.feedback ?? 0.4
   const delMix = fullS.delay?.mix ?? 0
   ch.delayNode.delayTime.value = delTime // NEVER SET TO 0 in a feedback loop
-  ch.delayFeedback.gain.value = delEnabled ? delFbk : 0
+  set(ch.delayFeedback.gain, delEnabled ? delFbk : 0)
   const delayMixAmt = delEnabled ? delMix : 0
   ch.delaySend.gain.value = delayMixAmt > 0 ? 1 : 0
-  ch.delayDry.gain.value = 1 - delayMixAmt
-  ch.delayWet.gain.value = delayMixAmt
+  set(ch.delayDry.gain, 1 - delayMixAmt)
+  set(ch.delayWet.gain, delayMixAmt)
 
   const choEnabled = fullS.chorus?.enabled ?? false
   const choRate = fullS.chorus?.rate ?? 1.5
@@ -495,17 +573,17 @@ export function applyChannelSettings(ch: BuiltChannel, s: ChannelSettings | Mast
   ch.chorusLfoGain.gain.value = choDepth
   const chorusMixAmt = choEnabled ? choMix : 0
   ch.chorusSend.gain.value = chorusMixAmt > 0 ? 1 : 0
-  ch.chorusDry.gain.value = 1 - chorusMixAmt
-  ch.chorusWet.gain.value = chorusMixAmt
+  set(ch.chorusDry.gain, 1 - chorusMixAmt)
+  set(ch.chorusWet.gain, chorusMixAmt)
 
   const bcEnabled = fullS.bitcrusher?.enabled ?? false
   const bcBits = fullS.bitcrusher?.bits ?? 8
   const bcMix = fullS.bitcrusher?.mix ?? 0
-  ch.bitcrushNode.curve = bcEnabled ? (makeBitcrusherCurve(bcBits) as any) : null
+  setCurve(ch.bitcrushNode, bcEnabled ? makeBitcrusherCurve(bcBits) : null)
   const bcMixAmt = bcEnabled ? bcMix : 0
   ch.bitcrushSend.gain.value = bcMixAmt > 0 ? 1 : 0
-  ch.bitcrushDry.gain.value = 1 - bcMixAmt
-  ch.bitcrushWet.gain.value = bcMixAmt
+  set(ch.bitcrushDry.gain, 1 - bcMixAmt)
+  set(ch.bitcrushWet.gain, bcMixAmt)
 }
 
 function effectiveStemGain(s: ChannelSettings, anySolo: boolean): number {
@@ -571,20 +649,32 @@ export function disconnectChannel(ch: BuiltChannel): void {
   ch.panner?.disconnect()
   ch.dryGain.disconnect()
   ch.wetGain.disconnect()
-  ch.convolver.disconnect()
+  ch.convolver?.disconnect()
   ch.analyser?.disconnect()
   ch.analyserL?.disconnect()
   ch.analyserR?.disconnect()
   ch.splitter?.disconnect()
   ch.limiterComp?.disconnect()
+  ch.limiterTrim?.disconnect()
   ch.limiterShaper?.disconnect()
+}
+
+/** One sample array per analyser, reused: the meters read every frame. */
+const levelArrays = new WeakMap<AnalyserNode, Float32Array<ArrayBuffer>>()
+function levelArray(a: AnalyserNode): Float32Array<ArrayBuffer> {
+  let d = levelArrays.get(a)
+  if (!d || d.length !== a.fftSize) {
+    d = new Float32Array(a.fftSize)
+    levelArrays.set(a, d)
+  }
+  return d
 }
 
 export function getChannelLevel(ch: BuiltChannel): { peak: number; clipping: boolean; peakL: number; peakR: number } {
   if (!ch.analyser) return { peak: 0, clipping: false, peakL: 0, peakR: 0 }
 
   if (ch.analyserL && ch.analyserR) {
-    const dataL = new Float32Array(ch.analyserL.fftSize)
+    const dataL = levelArray(ch.analyserL)
     ch.analyserL.getFloatTimeDomainData(dataL)
     let maxL = 0
     for (let i = 0; i < dataL.length; i++) {
@@ -592,7 +682,7 @@ export function getChannelLevel(ch: BuiltChannel): { peak: number; clipping: boo
       if (val > maxL) maxL = val
     }
     
-    const dataR = new Float32Array(ch.analyserR.fftSize)
+    const dataR = levelArray(ch.analyserR)
     ch.analyserR.getFloatTimeDomainData(dataR)
     let maxR = 0
     for (let i = 0; i < dataR.length; i++) {
@@ -609,7 +699,7 @@ export function getChannelLevel(ch: BuiltChannel): { peak: number; clipping: boo
     }
   }
 
-  const data = new Float32Array(ch.analyser.fftSize)
+  const data = levelArray(ch.analyser)
   ch.analyser.getFloatTimeDomainData(data)
   let max = 0
   for (let i = 0; i < data.length; i++) {

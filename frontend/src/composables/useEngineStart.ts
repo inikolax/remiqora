@@ -43,8 +43,11 @@ export function useEngineStart(id: ModelId) {
     }
   }
 
-  /** The Create button's text: the form's own while the engine runs, else "Start X and create". */
-  const createLabel = (whenRunning: string): string => (running.value ? whenRunning : busy.value ? t('create.startingEngine', { name }) : t('create.startAndCreate', { name }))
+  /** The Create button's text: the form's own while the engine runs, else "Start X and create" (or its "by the notes"
+   *  form, when the next take sings the form's notes). */
+  const createLabel = (whenRunning: string, byNotes = false): string => (running.value
+    ? whenRunning
+    : busy.value ? t('create.startingEngine', { name }) : t(byNotes ? 'create.startAndCreateByNotes' : 'create.startAndCreate', { name }))
 
   return { status, running, busy, error, ensure, createLabel }
 }

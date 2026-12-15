@@ -5,6 +5,8 @@
 .se-btn.icon{width:28px;padding:0;justify-content:center;color:var(--color-text-dim)}
 .se-btn.icon:hover:not(:disabled){color:var(--color-text)}
 .se-btn.grad{background:linear-gradient(135deg,var(--color-accent1-strong),var(--color-accent2-strong));border-color:transparent;color:#fff;font-weight:600}
+.se-btn.soft{background:rgba(168,85,247,.12);border-color:rgba(168,85,247,.45);color:var(--color-text);font-weight:600}
+.se-btn.soft:hover:not(:disabled){background:rgba(168,85,247,.2)}
 .se-btn.on{background:rgba(168,85,247,.18);border-color:rgba(168,85,247,.45);color:var(--color-text)}
 .se-btn.plain{border-color:transparent;color:var(--color-text-dim)}
 .se-btn.plain:hover{color:var(--color-text)}
@@ -47,6 +49,9 @@
 .se-menu .it{display:flex;gap:10px;padding:8px 9px;border-radius:8px;align-items:flex-start;width:100%;text-align:start}
 .se-menu .it:hover,.se-menu .it:focus-visible{background:#2a2a37;outline:none}
 .se-menu .it:disabled{opacity:.45}
+/* not available now, and the line under it says why: that line stays readable */
+.se-menu .it.why:disabled{opacity:1}
+.se-menu .it.why:disabled b,.se-menu .it.why:disabled .ic{opacity:.5}
 .se-menu .it .ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--color-panel-2);border:1px solid var(--color-border);flex:none;color:var(--color-accent)}
 .se-menu .it .ic svg{width:14px;height:14px}
 .se-menu .it b{font-size:12.5px;font-weight:600;display:block}

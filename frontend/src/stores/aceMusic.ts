@@ -9,8 +9,9 @@ import { useGenQueueStore } from './genQueue'
 import { fileTitle, useScoreWorkspace } from './scoreWorkspace'
 import type { NotesFrom } from './scoreWorkspace'
 import { transcribeSong } from '../api/aceMusic'
-import { instrumentalAbc, noSungLines } from '../utils/abcInstrumental'
+import { abcChordsOnly, instrumentalAbc, noSungLines } from '../utils/abcInstrumental'
 import { i18n } from '../i18n'
+import { defaultTitle } from '../utils/songTitle'
 
 /** One take of ACE Music V1 Flash: a row of the session. A batch of N takes is N rows sharing one queue job. */
 export interface AmJob {
@@ -81,6 +82,8 @@ export interface AmGenerateParams {
   from?: NotesFrom
   notesLyrics?: string
   notesStyle?: string
+  /** The cover's track, in a "Put back" snapshot only. */
+  cover?: AmCoverSource
   sampling?: Partial<Record<AmStage, AmSampling>>
   sampler?: string
   steps?: number | null
@@ -140,8 +143,6 @@ function fromServerJob(j: ServerJob, i: number): AmJob {
   }
 }
 
-/** The take's name: the caption's first phrase. */
-const titleOf = (caption: string): string => caption.split(/[,.\n]/)[0].trim().slice(0, 60) || caption.slice(0, 60)
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 /** How long "the melody is in the form" stays, and an error of "From a song" (it goes with the next try too). */
@@ -384,12 +385,15 @@ export const useAceMusicStore = defineStore('aceMusic', {
       }
       if (request.score) {
         params.by_notes = true
+        // the score sent has no notes in either voice (a song without words over notes with no instrument part): only
+        // its chords, tempo and key reach the engine, and the take's row says so instead of "by your notes"
+        if (abcChordsOnly(String(request.score))) params.notes_chords_only = true
         if (p.from) params.notes_from = { ...p.from }
       }
       await useGenQueueStore().submit('ace_music', [{
         request,
         takes: p.count,
-        save: { title: titleOf(p.caption), lyrics: p.lyrics, style: p.caption, params: plain(params) },
+        save: { title: defaultTitle({ lyrics: p.lyrics, style: p.caption }), lyrics: p.lyrics, style: p.caption, params: plain(params) },
       }])
     },
     /** A new take that keeps the start of this one (seconds of audio, or the opening bars of its score) and writes the

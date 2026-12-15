@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 /**
  * The length of a take in seconds, in the form itself: a strip of common lengths, a seconds field at the end of the
- * same row, and the range in words under it (ACE-Step and Stable Audio, in both form modes).
+ * same row, and the range in words under it while the seconds are typed (ACE-Step, Stable Audio and ACE Music).
  *
  * The field mirrors a chosen preset; typing a preset's value chooses it, any other number takes the presets' choice
  * off. A number out of range is kept while it is typed: the field turns red and the line under it says what the take
@@ -78,18 +78,20 @@ function onBlur(): void {
 </script>
 
 <template>
-  <div class="space-y-1">
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-      <span :id="labelId" class="w-12 shrink-0 text-[13px] font-medium text-text">{{ t('yueGen.length.label') }}</span>
-      <div v-roving class="inline-flex min-w-0 overflow-hidden rounded-lg border border-border text-xs" role="radiogroup" :aria-labelledby="labelId">
+  <!-- the label above the row (a field's label in its group); the range under it only while the seconds are typed
+       (or are out of range): read with the field either way -->
+  <div>
+    <span :id="labelId" class="ef-label">{{ t('yueGen.length.label') }}</span>
+    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+      <div v-roving class="ef-seg ef-seg-tight inline-flex min-w-0 overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-labelledby="labelId">
         <button
           v-if="auto" type="button" role="radio" :aria-checked="isAuto"
-          class="whitespace-nowrap px-2 py-1.5 transition-colors" :class="isAuto ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+          class="whitespace-nowrap px-2.5 transition-colors" :class="isAuto ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
           @click="emit('auto')"
         >{{ t('yueGen.length.auto') }}</button>
         <button
           v-for="s in presets" :key="s" type="button" role="radio" :aria-checked="!isAuto && modelValue === s"
-          class="whitespace-nowrap px-2 py-1.5 tabular-nums transition-colors" :class="!isAuto && modelValue === s ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+          class="whitespace-nowrap px-2.5 tabular-nums transition-colors" :class="!isAuto && modelValue === s ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
           @click="emit('update:modelValue', s)"
         >{{ presetLabel(s) }}</button>
       </div>
@@ -97,7 +99,7 @@ function onBlur(): void {
       <span class="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[13px] text-text-dim">
         <input
           :id="inputId" type="text" inputmode="decimal" autocomplete="off" :value="shown" placeholder="—"
-          class="h-8 w-16 rounded-lg border px-2 text-end text-[13px] font-semibold tabular-nums text-text placeholder:font-normal placeholder:text-text-dim focus:outline-none"
+          class="h-8 w-16 rounded-lg border px-2.5 text-end text-[14.5px] font-semibold tabular-nums text-text placeholder:font-normal placeholder:text-text-dim focus:outline-none"
           :class="outOfRange ? 'border-status-failed/70 bg-status-failed/10' : 'border-border bg-panel-2 focus:border-accent1'"
           :aria-label="t('formMode.length.field')" :aria-invalid="outOfRange || undefined" :aria-describedby="hintId"
           @focus="onFocus" @input="onInput" @blur="onBlur" @keydown.enter="($event.target as HTMLInputElement).blur()"
@@ -105,6 +107,6 @@ function onBlur(): void {
         <span aria-hidden="true">{{ t('common.secondsUnit') }}</span>
       </span>
     </div>
-    <p :id="hintId" class="ps-14 text-xs leading-relaxed" :class="outOfRange ? 'text-status-failed' : 'text-text-dim'" aria-live="polite">{{ line }}</p>
+    <p :id="hintId" class="ef-hint" :class="[editing ? 'mt-1.5' : 'sr-only', outOfRange ? 'text-status-failed' : 'text-text-dim']" aria-live="polite">{{ line }}</p>
   </div>
 </template>

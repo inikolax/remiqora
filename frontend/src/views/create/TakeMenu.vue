@@ -32,6 +32,8 @@ export type TakeAction = 'reuse' | 'continue' | 'notes' | 'sing' | 'download' | 
 const props = defineProps<{
   take: Take; hasScore: boolean; canMidi: boolean; canContinue?: boolean; canRetake?: boolean; canCover?: boolean
   singEngines?: SingEngine[]; notesHead?: string
+  /** The take's number in its song: the menu's name says whose actions these are ("Take 2 actions", not the song's). */
+  n?: number
 }>()
 const emit = defineEmits<{ act: [what: TakeAction, format?: DownloadFormat | ScoreFormat | SingEngine] }>()
 const ENGINE_NAME: Record<SingEngine, string> = { yue2: 'YuE2', ace_music: 'ACE' }
@@ -104,7 +106,7 @@ const ICON = 'h-4 w-4 shrink-0 text-text-dim'
 
 <template>
   <div
-    ref="el" role="menu" :aria-label="t('create.more')" class="absolute end-0 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-panel-2 p-1 shadow-2xl"
+    ref="el" role="menu" :aria-label="props.n != null ? t('create.takeMenu', { n: props.n }) : t('create.more')" class="absolute end-0 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-panel-2 p-1 shadow-2xl"
     :class="[up ? 'bottom-full mb-1' : 'top-full mt-1', maxH != null ? 'overflow-y-auto' : '']"
     :style="{ transform: shift ? `translateY(-${shift}px)` : undefined, maxHeight: maxH != null ? `${maxH}px` : undefined }" @keydown="onKey"
   >

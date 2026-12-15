@@ -23,6 +23,7 @@ import { confirmTrackDeletion } from '../../composables/useTrackUsage'
 import SelectBox from './SelectBox.vue'
 import TrashIcon from '../../components/shared/icons/TrashIcon.vue'
 import FavoriteStar from '../../components/shared/FavoriteStar.vue'
+import MiniWave from '../../components/shared/MiniWave.vue'
 import StarIcon from '../../components/shared/icons/StarIcon.vue'
 import LibraryIcon from '../../components/shared/icons/LibraryIcon.vue'
 import ClockIcon from '../../components/shared/icons/ClockIcon.vue'
@@ -33,6 +34,7 @@ import SearchIcon from '../../components/shared/icons/SearchIcon.vue'
 import PlayIcon from '../../components/shared/icons/PlayIcon.vue'
 import PauseIcon from '../../components/shared/icons/PauseIcon.vue'
 import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
+import LibraryRowActions from './LibraryRowActions.vue'
 import TakeCompare from '../../components/shared/TakeCompare.vue'
 import CoverThumb from '../../components/shared/CoverThumb.vue'
 import ImageIcon from '../../components/shared/icons/ImageIcon.vue'
@@ -637,14 +639,15 @@ async function onEmptyTrash(): Promise<void> {
         <router-link v-else-if="!tracks.length" to="/create" class="mt-4 inline-block rounded-lg border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2">{{ t('libraryPage.toCreate') }}</router-link>
       </div>
 
-      <div v-else class="p-2">
+      <div v-else class="@container/list p-2">
         <template v-for="day in days" :key="day.key">
           <h2 class="px-2.5 pb-1 pt-3 text-xs font-semibold text-text-dim">{{ day.label }}</h2>
           <template v-for="song in day.songs" :key="song.key">
-            <!-- the song's row shows its newest take; unfolded, a row a take follows. Capped at ~900px on a wide
-                 screen, like the session's rows: past that the title and the time drift too far apart -->
+            <!-- the song's row shows its newest take; unfolded, a row a take follows. In a wide
+                 list the text keeps 36rem and the take's waveform fills the rest, as on Home: the title and the time do not
+                 drift apart over an empty row -->
             <div
-              class="group flex min-h-12 max-w-[56rem] cursor-pointer items-center gap-3 rounded-lg py-1.5 pe-2.5 ps-1"
+              class="group flex min-h-12 cursor-pointer items-center gap-3 rounded-lg py-1.5 pe-2.5 ps-1"
               :class="selectedId === song.lead.id && !(song.takes.length > 1 && unfolded.has(song.key)) ? 'bg-accent1/15' : sel.stateOf(songIds(song)) ? 'bg-accent1/[0.07]' : 'hover:bg-panel-2/70'"
               @click="select(song.lead)"
             >
@@ -675,7 +678,7 @@ async function onEmptyTrash(): Promise<void> {
                 <PauseIcon v-if="isPlaying(song.lead)" class="h-3.5 w-3.5" />
                 <PlayIcon v-else class="h-3.5 w-3.5" />
               </button>
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 flex-1 @5xl/list:max-w-[36rem]">
                 <p class="flex items-center gap-2">
                   <span class="min-w-0 truncate text-sm font-semibold text-text" :title="song.lead.shortTitle || undefined"><bdi>{{ song.lead.shortTitle || t('create.untitled') }}</bdi></span>
                   <!-- the takes and Compare: beside the title, under it on a phone where they would push the title out -->
@@ -702,6 +705,10 @@ async function onEmptyTrash(): Promise<void> {
                   >{{ t('takeCompare.open') }}</button>
                 </p>
               </div>
+              <!-- a picture: seeking stays with the player bar (hidden, it reads no audio) -->
+              <div class="hidden h-7 min-w-0 flex-1 @5xl/list:block" aria-hidden="true">
+                <MiniWave class="!h-7" :src="song.lead.audioUrl" :progress="player.isCurrent(playerKey(song.lead.id)) ? player.progress : null" />
+              </div>
               <span v-if="songTags(song).length" class="hidden max-w-[11rem] shrink-0 gap-1 md:flex">
                 <span v-for="tag in songTags(song)" :key="tag" class="min-w-0 truncate rounded-full bg-accent1/15 px-1.5 py-px text-[11px] text-text-dim">#{{ tag }}</span>
               </span>
@@ -712,6 +719,10 @@ async function onEmptyTrash(): Promise<void> {
               <span class="hidden w-24 shrink-0 sm:block"><span class="rounded-md border border-border px-1.5 py-px text-xs font-medium leading-4 text-text-dim">{{ originLabel(song.lead.origin) }}</span></span>
               <span class="w-10 shrink-0 text-end text-xs tabular-nums text-text-dim">{{ song.lead.durationSec ? formatClock(song.lead.durationSec) : '' }}</span>
               <FavoriteStar :track-id="song.lead.id" />
+              <LibraryRowActions
+                class="-ms-2 !hidden @5xl/list:!flex" :track="song.lead" :name="takeLabel(song.lead) || t('create.untitled')" :can-reuse="!!takeOf(song.lead)" :can-remove="song.takes.length === 1"
+                @reuse="onReuse(song.lead)" @remove="onRemove(song.lead)" @error="(text) => actionError = text"
+              />
             </div>
             <LibraryDetails
               v-if="!wide && selected && selected.id === song.lead.id && !(song.takes.length > 1 && unfolded.has(song.key))" class="my-1.5"
@@ -722,7 +733,7 @@ async function onEmptyTrash(): Promise<void> {
             <template v-if="song.takes.length > 1 && unfolded.has(song.key)">
               <template v-for="(take, n) in song.takes" :key="take.id">
                 <div
-                  class="group ms-8 flex min-h-10 max-w-[54rem] cursor-pointer items-center gap-3 rounded-lg py-1 pe-2.5 ps-1"
+                  class="group ms-8 flex min-h-10 cursor-pointer items-center gap-3 rounded-lg py-1 pe-2.5 ps-1"
                   :class="selectedId === take.id ? 'bg-accent1/15' : sel.has(take.id) ? 'bg-accent1/[0.07]' : 'hover:bg-panel-2/70'" @click="select(take)"
                 >
                   <SelectBox
@@ -750,12 +761,19 @@ async function onEmptyTrash(): Promise<void> {
                     <PauseIcon v-if="isPlaying(take)" class="h-3 w-3" />
                     <PlayIcon v-else class="h-3 w-3" />
                   </button>
-                  <p class="min-w-0 flex-1 truncate text-sm text-text">
+                  <p class="min-w-0 flex-1 truncate text-sm text-text @5xl/list:max-w-[34.75rem]">
                     {{ t('libraryPage.take', { n: n + 1 }) }}<span v-if="take.seed != null" class="text-text-dim">, Seed {{ take.seed }}</span>
                     <span class="ms-2 text-xs text-text-dim">{{ formatCreated(take.createdAt).label }}</span>
                   </p>
+                  <div class="hidden h-7 min-w-0 flex-1 @5xl/list:block" aria-hidden="true">
+                    <MiniWave class="!h-7" :src="take.audioUrl" :progress="player.isCurrent(playerKey(take.id)) ? player.progress : null" />
+                  </div>
                   <span class="w-10 shrink-0 text-end text-xs tabular-nums text-text-dim">{{ take.durationSec ? formatClock(take.durationSec) : '' }}</span>
                   <FavoriteStar :track-id="take.id" />
+                  <LibraryRowActions
+                    class="-ms-2 !hidden @5xl/list:!flex" :track="take" :name="takeLabel(take) || t('create.untitled')" :can-reuse="!!takeOf(take)" can-remove
+                    @reuse="onReuse(take)" @remove="onRemove(take)" @error="(text) => actionError = text"
+                  />
                 </div>
                 <LibraryDetails
                   v-if="!wide && selected && selected.id === take.id" class="my-1.5 ms-8"
@@ -786,7 +804,7 @@ async function onEmptyTrash(): Promise<void> {
           :class="pane.dragging.value ? 'bg-accent1' : 'bg-transparent group-hover:bg-border group-focus-visible:bg-accent1'" aria-hidden="true"
         ></span>
       </div>
-      <div class="max-h-[calc(100svh-var(--header-h,4rem)-7rem)] overflow-y-auto">
+      <div class="max-h-[calc(100svh-var(--header-h,4rem)-var(--footer-h)-7rem)] overflow-y-auto">
       <LibraryDetails
         v-if="selected" :track="selected" :origin-label="originLabel(selected.origin)" :take-label="takeLabel(selected)" :can-reuse="!!takeOf(selected)" :can-continue="canContinueTrack(selected)"
         @play="play(selected)" @reuse="onReuse(selected)" @continue="onContinue(selected)" @rename="(title) => onRename(selected!, title)" @remove="onRemove(selected)"

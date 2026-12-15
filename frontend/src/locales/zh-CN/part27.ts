@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "YuE2 纯音乐适配器",
-        "text": "让 YuE2 制作纯音乐，即没有人声的歌曲。Mothersuperior 制作的 LoRA，与 YuE2 本身一样采用 CC BY-NC 4.0。"
+        "text": "让 YuE2 制作纯音乐，即没有人声的歌曲。Mothersuperior 制作的 LoRA，采用 CC BY-NC 4.0；其模型卡仅允许非商业用途。"
       },
       "ace-music-main": {
         "name": "ACE Music 核心模型",

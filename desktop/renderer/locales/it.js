@@ -62,6 +62,7 @@ window.STRINGS['it'] = {
   'pick.prec.bf16': 'Non quantizzato, il file più grande. Richiede più memoria video di q8_0.',
   'pick.demucs': 'Separazione degli stem', 'pick.demucs.text': 'Divide qualsiasi brano in voce, batteria, basso e altro; il pulsante degli stem ne ha bisogno.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Strumentali, effetti sonori e campioni, repaint e cover nell\'editor. Senza voce.',
+  'pick.stableAudio.sampler': 'Serve al sampler dell\'editor: i tuoi strumenti, kit di batteria e loop si creano con il modello medium.',
   'pick.sa3': 'Modelli',
   'pick.sa3.medium': 'La migliore qualità, musica e suoni fino a 6 minuti. L\'app lo carica per impostazione predefinita.',
   'pick.sa3.small-music': 'Musica fino a 2 minuti: più veloce e leggero, funziona anche sulla CPU.',

@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "YuE2 enstrümantal adaptörü",
-        "text": "YuE2'nin enstrümantaller, yani vokalsiz şarkılar yapmasını sağlar. Mothersuperior'ın bir LoRA'sı, YuE2'nin kendisi gibi CC BY-NC 4.0."
+        "text": "YuE2'nin enstrümantaller, yani vokalsiz şarkılar yapmasını sağlar. Mothersuperior'ın CC BY-NC 4.0 lisanslı bir LoRA'sı; model kartı yalnızca ticari olmayan kullanıma izin veriyor."
       },
       "ace-music-main": {
         "name": "ACE Music çekirdek modelleri",

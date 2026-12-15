@@ -24,7 +24,7 @@ defineProps<{
     <table class="w-full border-collapse text-start text-xs" :style="minWidth ? { minWidth } : undefined">
       <thead v-if="columns.some((c) => c.label)" class="bg-panel-2/60 text-text">
         <tr>
-          <th v-for="c in columns" :key="c.key" scope="col" class="px-3 py-2 font-semibold">{{ c.label }}</th>
+          <th v-for="c in columns" :key="c.key" scope="col" class="px-3 py-2 text-start font-semibold">{{ c.label }}</th>
         </tr>
       </thead>
       <tbody class="align-top">
@@ -39,7 +39,7 @@ defineProps<{
             v-for="(c, j) in columns"
             :key="c.key"
             :scope="j === 0 ? 'row' : undefined"
-            class="px-3 py-2 leading-relaxed"
+            class="px-3 py-2 text-start leading-relaxed"
             :class="[j === 0 ? 'font-medium text-text' : 'font-normal', c.mono && 'font-mono', c.nowrap && 'whitespace-nowrap']"
           >{{ row[c.key] }}</component>
         </tr>

@@ -4,6 +4,8 @@ import type { Ref } from 'vue'
 import { stretchFactor } from '../../audio/timelineTypes'
 import type { Clip, EditorTool } from '../../audio/timelineTypes'
 import { bufferPeaks, PEAK_BLOCK } from '../../audio/waveformPeaks'
+import { maxFade, snapMove, snapNoteMove, snapTime } from '../../audio/timelineMath'
+import { clipLoopSec, unrollNotes } from '../../audio/noteClips'
 
 const MIN_CLIP_SEC = 0.05
 const SNAP_PX = 8
@@ -24,6 +26,8 @@ const props = defineProps<{
   /** Track height in px: the waveform is redrawn when it changes. */
   heightPx: number
   laneName: string
+  /** A note clip of an instrument or drum lane: no warp switch and no fades (its tempo follows the project). */
+  noteClip?: boolean
   theme: {
     baseHex: string
     rmsLight: string
@@ -48,6 +52,10 @@ const emit = defineEmits<{
   toggleWarp: [enabled: boolean]
   toggleMute: [enabled: boolean]
   toggleSolo: [enabled: boolean]
+  /** Double-click: open the clip (a note clip's piano roll). */
+  open: []
+  /** The clip's menu: at the pointer (right-click) or under the "⋯" button. */
+  menu: [where: { x: number; y: number } | HTMLElement]
 }>()
 
 import { useI18n } from 'vue-i18n'
@@ -60,6 +68,10 @@ const effectiveStretchFactor = computed(() => {
 })
 
 const maxTrimEnd = computed(() => props.sourceDuration ?? Infinity)
+/** W's tooltip, with the clip's own tempo when it is known. */
+const warpTitle = computed(() => (props.clip.originalBpm
+  ? t('timeline.warpClipBpm', { bpm: Math.round(props.clip.originalBpm * 10) / 10 })
+  : t('timeline.warpClip')))
 
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 
@@ -70,6 +82,23 @@ const inTrash = computed(() => !!trashedClipIds?.value.has(props.clip.id))
 const idleButton = computed(() => (props.selected ? 'opacity-100' : 'opacity-0 group-hover/clip:opacity-100 group-focus-within/clip:opacity-100'))
 
 const duration = computed(() => (props.clip.trimEnd - props.clip.trimStart) * effectiveStretchFactor.value)
+/** Seconds from a note clip's content origin (its bar 1) to its left edge. */
+const contentOffset = computed(() => props.clip.trimStart * effectiveStretchFactor.value)
+/** A repeating note clip's period on the timeline (0: it does not repeat). */
+const loopPeriodSec = computed(() => clipLoopSec(props.clip) * effectiveStretchFactor.value)
+const linked = computed(() => !!props.clip.linkId)
+function onContextMenu(e: MouseEvent): void {
+  emit('select')
+  emit('menu', { x: e.clientX, y: e.clientY })
+}
+/** Shift+F10 or the context-menu key on the focused clip: its menu under it. */
+function onMenuKey(e: KeyboardEvent): void {
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault()
+    e.stopPropagation()
+    emit('menu', rootEl.value ?? { x: 0, y: 0 })
+  }
+}
 const left = computed(() => props.clip.timelineStart * props.pxPerSecond)
 const width = computed(() => Math.max(4, duration.value * props.pxPerSecond))
 
@@ -97,35 +126,55 @@ const fadeOutPolygon = computed(() => {
   return `100,0 ${100 - pct},0 100,100`
 })
 
-function snap(value: number): number {
-  const thresholdSec = SNAP_PX / props.pxPerSecond
-  let best = value
-  let bestDist = thresholdSec
-  
-  for (const c of dragCandidates) {
-    const d = Math.abs(c - value)
-    if (d < bestDist) {
-      bestDist = d
-      best = c
-    }
-  }
-  
-  if (props.snapEnabled && props.gridStepSec > 0) {
-    const gridSnapped = Math.round(value / props.gridStepSec) * props.gridStepSec
-    const d = Math.abs(gridSnapped - value)
-    if (d < bestDist) {
-      bestDist = d
-      best = gridSnapped
-    }
-  }
-  
-  return best
+/** The magnet as this gesture has it: the toolbar's switch, inverted while Alt is held. */
+function magnetOn(evt?: { altKey: boolean }): boolean {
+  return props.snapEnabled !== !!evt?.altKey
+}
+function snapOpts(evt?: { altKey: boolean }) {
+  return { magnet: magnetOn(evt), step: props.gridStepSec, candidates: dragCandidates, thresholdSec: SNAP_PX / props.pxPerSecond }
+}
+/** A dragged edge or a tool's time: magnet on, a close clip edge or else the grid; magnet off, where it is. */
+function snap(value: number, evt?: { altKey: boolean }): number {
+  return snapTime(value, snapOpts(evt))
 }
 
 /** Arrow keys on the focused clip: move it (grid step with Magnet on, else
  * 0.1 s; Alt for 0.01 s), or with Shift move its end. Each press is one undo step. */
+/**
+ * One Tab stop per clip: its buttons and handles are reached from it. Enter goes in (to the first of them), Up and
+ * Down move between them (Left and Right stay the handles' own), Escape comes back out to the clip.
+ */
+function innerControls(): HTMLElement[] {
+  return [...(rootEl.value?.querySelectorAll<HTMLElement>('[data-inner]') ?? [])].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null)
+}
+function onInnerKey(e: KeyboardEvent): void {
+  const all = innerControls()
+  const at = all.indexOf(e.target as HTMLElement)
+  if (at < 0) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    rootEl.value?.focus({ preventScroll: true })
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    e.stopPropagation()
+    all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus({ preventScroll: true })
+  }
+}
 function onKeydown(e: KeyboardEvent): void {
-  if (e.target !== e.currentTarget) return
+  if (e.target !== e.currentTarget) {
+    onInnerKey(e)
+    return
+  }
+  if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const first = innerControls()[0]
+    if (first) {
+      e.preventDefault()
+      e.stopPropagation()
+      first.focus({ preventScroll: true })
+    }
+    return
+  }
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
   if (e.ctrlKey || e.metaKey) return
   e.preventDefault()
@@ -140,7 +189,9 @@ function onKeydown(e: KeyboardEvent): void {
     emit('trim', { trimStart: props.clip.trimStart, trimEnd, timelineStart: props.clip.timelineStart })
   } else {
     let start = props.clip.timelineStart + dir * step
-    if (grid) start = Math.round(start / props.gridStepSec) * props.gridStepSec
+    // a note clip's bar grid (its content origin) goes on the grid, not its cut edge
+    const off = props.noteClip ? contentOffset.value : 0
+    if (grid) start = Math.round((start - off) / props.gridStepSec) * props.gridStepSec + off
     emit('move', Math.max(0, start))
   }
   emit('dragEnd')
@@ -157,10 +208,11 @@ function onHandleKeydown(handle: Exclude<DragMode, 'move'>, e: KeyboardEvent): v
   const step = base * (e.shiftKey ? 4 : 1)
   const sf = effectiveStretchFactor.value
   if (handle === 'fade-left') {
-    emit('fade', { fadeInDuration: Math.max(0, Math.min((props.clip.fadeInDuration || 0) + dir * step, duration.value)), fadeOutDuration: props.clip.fadeOutDuration || 0 })
+    // the two fades together fit in the clip, as the engine plays them (timelineMath.clipFades)
+    emit('fade', { fadeInDuration: Math.max(0, Math.min((props.clip.fadeInDuration || 0) + dir * step, maxFade(duration.value, props.clip.fadeOutDuration))), fadeOutDuration: props.clip.fadeOutDuration || 0 })
   } else if (handle === 'fade-right') {
     // The right handle sits at the fade's inner edge, so moving it left lengthens the fade.
-    emit('fade', { fadeInDuration: props.clip.fadeInDuration || 0, fadeOutDuration: Math.max(0, Math.min((props.clip.fadeOutDuration || 0) - dir * step, duration.value)) })
+    emit('fade', { fadeInDuration: props.clip.fadeInDuration || 0, fadeOutDuration: Math.max(0, Math.min((props.clip.fadeOutDuration || 0) - dir * step, maxFade(duration.value, props.clip.fadeInDuration))) })
   } else if (handle === 'trim-left') {
     const trimStart = Math.max(0, Math.min(props.clip.trimStart + (dir * step) / sf, props.clip.trimEnd - MIN_CLIP_SEC))
     emit('trim', { trimStart, trimEnd: props.clip.trimEnd, timelineStart: props.clip.timelineStart + (trimStart - props.clip.trimStart) * sf })
@@ -188,7 +240,7 @@ function toolTime(evt: PointerEvent): number {
   const rect = rootEl.value?.getBoundingClientRect()
   const raw = props.clip.timelineStart + (evt.clientX - (rect?.left ?? 0)) / props.pxPerSecond
   dragCandidates = props.snapCandidates
-  return Math.max(props.clip.timelineStart, Math.min(snap(raw), props.clip.timelineStart + duration.value))
+  return Math.max(props.clip.timelineStart, Math.min(snap(raw, evt), props.clip.timelineStart + duration.value))
 }
 
 function onToolHover(evt: PointerEvent): void {
@@ -251,7 +303,7 @@ function onPointerMove(evt: PointerEvent): void {
 
   if (dragMode === 'move') {
     const raw = Math.max(0, dragStartTimelineStart + deltaSec)
-    emit('move', snap(raw))
+    emit('move', props.noteClip ? snapNoteMove(raw, duration.value, contentOffset.value, snapOpts(evt)) : snapMove(raw, duration.value, snapOpts(evt)))
   } else if (dragMode === 'trim-left') {
     const maxStart = dragStartTrimEnd - MIN_CLIP_SEC
     // delta is in stretched time, we must scale it back to original time for trimStart
@@ -261,7 +313,7 @@ function onPointerMove(evt: PointerEvent): void {
     // timelineStart moves by the stretched amount
     const stretchedDelta = (rawTrimStart - dragStartTrimStart) * effectiveStretchFactor.value
     const rawTimelineStart = dragStartTimelineStart + stretchedDelta
-    const snappedTimelineStart = snap(rawTimelineStart)
+    const snappedTimelineStart = snap(rawTimelineStart, evt)
     const appliedStretchedDelta = snappedTimelineStart - dragStartTimelineStart
     const appliedOriginalDelta = appliedStretchedDelta / effectiveStretchFactor.value
 
@@ -282,7 +334,7 @@ function onPointerMove(evt: PointerEvent): void {
     
     const stretchedDelta = (rawTrimEnd - dragStartTrimStart) * effectiveStretchFactor.value
     const rawEndOnTimeline = dragStartTimelineStart + stretchedDelta
-    const snappedEndOnTimeline = snap(rawEndOnTimeline)
+    const snappedEndOnTimeline = snap(rawEndOnTimeline, evt)
     
     const appliedStretchedDelta = snappedEndOnTimeline - dragStartTimelineStart
     const appliedOriginalDelta = appliedStretchedDelta / effectiveStretchFactor.value
@@ -297,14 +349,14 @@ function onPointerMove(evt: PointerEvent): void {
   } else if (dragMode === 'fade-left') {
     const rawFadeIn = Math.max(0, dragStartFadeIn + deltaSec)
     emit('fade', {
-      fadeInDuration: Math.min(rawFadeIn, duration.value),
+      fadeInDuration: Math.min(rawFadeIn, maxFade(duration.value, props.clip.fadeOutDuration)),
       fadeOutDuration: props.clip.fadeOutDuration || 0,
     })
   } else if (dragMode === 'fade-right') {
     const rawFadeOut = Math.max(0, dragStartFadeOut - deltaSec)
     emit('fade', {
       fadeInDuration: props.clip.fadeInDuration || 0,
-      fadeOutDuration: Math.min(rawFadeOut, duration.value),
+      fadeOutDuration: Math.min(rawFadeOut, maxFade(duration.value, props.clip.fadeInDuration)),
     })
   }
 }
@@ -346,7 +398,19 @@ function drawPeaks(): void {
   const sf = effectiveStretchFactor.value
 
   if (isMidi && props.clip.notes) {
-    const notes = props.clip.notes
+    const period = clipLoopSec(props.clip)
+    const notes = period ? unrollNotes(props.clip.notes, period, props.clip.trimStart, props.clip.trimEnd) : props.clip.notes
+    if (period) {
+      // where the pattern starts again: thin dashed lines
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+      ctx.setLineDash([3, 3])
+      const pxPerSrc = w / Math.max(1e-6, props.clip.trimEnd - props.clip.trimStart)
+      for (let k = Math.ceil(props.clip.trimStart / period + 1e-6); k * period < props.clip.trimEnd - 1e-6; k++) {
+        const x = Math.round((k * period - props.clip.trimStart) * pxPerSrc) + 0.5
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke()
+      }
+      ctx.setLineDash([])
+    }
     if (notes.length === 0) return
     
     // Find min and max note to scale vertically
@@ -361,7 +425,8 @@ function drawPeaks(): void {
     const clipDuration = (props.clip.trimEnd - props.clip.trimStart) * sf
     if (clipDuration <= 0) return
     
-    ctx.fillStyle = '#6366f1' // accent color
+    // the lane's colour, so a note clip reads as its track like a waveform does
+    ctx.fillStyle = props.theme.rmsLight || props.theme.baseHex || '#6366f1'
     
     for (const n of notes) {
       const startSec = n.startSec * sf
@@ -436,7 +501,7 @@ function scheduleDraw(): void {
 
 let resizeObserver: ResizeObserver | null = null
 
-watch(() => [props.buffer, props.bufferStretch, props.clip.trimStart, props.clip.trimEnd, props.clip.notes], scheduleDraw)
+watch(() => [props.buffer, props.bufferStretch, props.clip.trimStart, props.clip.trimEnd, props.clip.notes, props.clip.loop, props.clip.bars], scheduleDraw)
 watch(() => props.theme, scheduleDraw, { deep: true })
 // The size is watched as data too, not only through the ResizeObserver: a page that is not being
 // painted delivers no resize observations, and the clip would keep the bitmap of its first size.
@@ -462,11 +527,15 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="rootEl"
+    :data-clip-id="clip.id"
     class="group/clip absolute top-1.5 bottom-1.5 overflow-hidden rounded-lg border select-none transition-[border-color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
     tabindex="0"
     :aria-label="t('timeline.clipLabel', { name: laneName, start: clip.timelineStart.toFixed(2), length: duration.toFixed(2) })"
+    :aria-description="t('timeline.clipKeys')"
     @focus="emit('select')"
     @keydown="onKeydown"
+    @keydown.capture="onMenuKey"
+    @contextmenu.prevent="onContextMenu"
     :class="selected ? 'shadow-md' : 'shadow-sm'"
     :style="{
       left: left + 'px',
@@ -477,17 +546,24 @@ onBeforeUnmount(() => {
       boxShadow: selected ? `0 0 10px ${theme.baseHex}33` : ''
     }"
   >
-    <div class="relative h-full cursor-grab" @pointerdown="onPointerDown('move', $event)">
+    <div class="relative h-full cursor-grab" @pointerdown="onPointerDown('move', $event)" @dblclick.stop="emit('open')">
       <canvas ref="canvasEl" class="absolute inset-0 h-full w-full" :class="clip.muted ? 'opacity-40' : ''"></canvas>
       <!-- Name and buttons lie over the waveform, which keeps the whole clip height. -->
       <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-1 pl-3 pr-3.5 pt-0.5 text-[11px] font-medium">
-        <span class="truncate text-text/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]">{{ laneName }}</span>
+        <span class="flex min-w-0 items-center gap-1 truncate text-text/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]">
+          <!-- linked copies and repeating content say so on the clip -->
+          <svg v-if="linked" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" :aria-label="t('editor.clipMenu.linkedTip')"><title>{{ t('editor.clipMenu.linkedTip') }}</title><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
+          <svg v-if="loopPeriodSec > 0" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" :aria-label="t('editor.clipMenu.repeatTip')"><title>{{ t('editor.clipMenu.repeatTip') }}</title><path d="M17 2l4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></svg>
+          <span class="truncate">{{ laneName }}</span>
+        </span>
         <div class="pointer-events-auto z-10 flex items-center gap-0.5 text-white/85">
           <!-- Each button carries its own dark backing: readable on any waveform, and nothing is drawn while they are hidden. -->
           <button
             type="button"
-            class="shrink-0 rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
-            :class="clip.muted ? '!bg-accent1 font-bold text-white' : idleButton"
+            tabindex="-1"
+            data-inner
+            class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
+            :class="clip.muted ? '!bg-[#7e22ce] font-bold text-white' : idleButton"
             :aria-pressed="!!clip.muted"
             :aria-label="t('timeline.muteClip')"
             :title="t('timeline.muteClip')"
@@ -496,8 +572,10 @@ onBeforeUnmount(() => {
           >M</button>
           <button
             type="button"
-            class="shrink-0 rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
-            :class="clip.solo ? '!bg-accent1 font-bold text-white' : idleButton"
+            tabindex="-1"
+            data-inner
+            class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
+            :class="clip.solo ? '!bg-[#7e22ce] font-bold text-white' : idleButton"
             :aria-pressed="!!clip.solo"
             :aria-label="t('timeline.soloClip')"
             :title="t('timeline.soloClip')"
@@ -505,18 +583,35 @@ onBeforeUnmount(() => {
             @click="emit('toggleSolo', !clip.solo)"
           >S</button>
           <button
+            v-if="!noteClip"
             type="button"
-            class="shrink-0 rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
-            :class="clip.warpEnabled ? '!bg-accent1 font-bold text-white' : idleButton"
+            tabindex="-1"
+            data-inner
+            class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
+            :class="clip.warpEnabled ? '!bg-[#7e22ce] font-bold text-white' : idleButton"
             :aria-pressed="!!clip.warpEnabled"
-            :aria-label="t('timeline.warpClip')"
-            :title="t('timeline.warpClip')"
+            :aria-label="warpTitle"
+            :title="warpTitle"
             @pointerdown.stop
             @click="emit('toggleWarp', !clip.warpEnabled)"
           >W</button>
           <button
+            v-if="selected"
             type="button"
-            class="shrink-0 rounded bg-black/55 px-1 transition-opacity hover:text-status-failed focus-visible:opacity-100"
+            tabindex="-1"
+            data-inner
+            class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 leading-none transition-opacity hover:text-white focus-visible:opacity-100"
+            aria-haspopup="menu"
+            :aria-label="t('editor.clipMenu.open')"
+            :title="t('editor.clipMenu.open')"
+            @pointerdown.stop
+            @click="emit('menu', $event.currentTarget as HTMLElement)"
+          >⋯</button>
+          <button
+            type="button"
+            tabindex="-1"
+            data-inner
+            class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-status-failed focus-visible:opacity-100"
             :class="idleButton"
             :aria-label="t('timeline.removeClip')"
             :title="t('timeline.removeClip')"
@@ -542,7 +637,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <svg class="pointer-events-none absolute inset-0 h-full w-full opacity-40 mix-blend-overlay" preserveAspectRatio="none" viewBox="0 0 100 100">
+    <svg v-if="!noteClip" class="pointer-events-none absolute inset-0 h-full w-full opacity-40 mix-blend-overlay" preserveAspectRatio="none" viewBox="0 0 100 100">
       <polygon :points="fadeInPolygon" fill="black" />
       <polygon :points="fadeOutPolygon" fill="black" />
     </svg>
@@ -550,7 +645,8 @@ onBeforeUnmount(() => {
     <div
       class="absolute top-0 left-0 h-full w-2 cursor-ew-resize hover:bg-accent1/30 focus-visible:bg-accent1/30 focus-visible:outline-2 focus-visible:outline-accent1 transition-colors"
       role="slider"
-      tabindex="0"
+      tabindex="-1"
+      data-inner
       :aria-label="t('timeline.trimStart')"
       :aria-valuemin="0"
       :aria-valuemax="Number((clip.timelineStart + duration).toFixed(2))"
@@ -564,7 +660,8 @@ onBeforeUnmount(() => {
     <div
       class="absolute top-0 right-0 h-full w-2 cursor-ew-resize hover:bg-accent1/30 focus-visible:bg-accent1/30 focus-visible:outline-2 focus-visible:outline-accent1 transition-colors"
       role="slider"
-      tabindex="0"
+      tabindex="-1"
+      data-inner
       :aria-label="t('timeline.trimEnd')"
       :aria-valuemin="Number(clip.timelineStart.toFixed(2))"
       :aria-valuemax="Number((clip.timelineStart + duration).toFixed(2))"
@@ -577,10 +674,12 @@ onBeforeUnmount(() => {
     </div>
     
     <div
+      v-if="!noteClip"
       class="group absolute top-0 z-20 flex h-6 w-6 -translate-x-1/2 cursor-ew-resize items-start justify-center rounded focus-visible:outline-2 focus-visible:outline-accent1"
       :style="{ left: (props.clip.fadeInDuration || 0) * props.pxPerSecond + 'px' }"
       role="slider"
-      tabindex="0"
+      tabindex="-1"
+      data-inner
       :aria-label="t('timeline.fadeIn')"
       :aria-valuemin="0"
       :aria-valuemax="Number(duration.toFixed(2))"
@@ -592,10 +691,12 @@ onBeforeUnmount(() => {
       <div class="mt-1 h-2.5 w-2.5 rounded-full bg-accent1 shadow-[0_0_8px_var(--color-accent1)] transition-all group-hover:scale-125 group-hover:bg-white"></div>
     </div>
     <div
+      v-if="!noteClip"
       class="group absolute top-0 z-20 flex h-6 w-6 translate-x-1/2 cursor-ew-resize items-start justify-center rounded focus-visible:outline-2 focus-visible:outline-accent1"
       :style="{ right: (props.clip.fadeOutDuration || 0) * props.pxPerSecond + 'px' }"
       role="slider"
-      tabindex="0"
+      tabindex="-1"
+      data-inner
       :aria-label="t('timeline.fadeOut')"
       :aria-valuemin="0"
       :aria-valuemax="Number(duration.toFixed(2))"

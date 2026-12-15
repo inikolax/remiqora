@@ -18,7 +18,9 @@ const props = withDefaults(defineProps<{
   label?: string
   /** The option "Put back …" brings back from "Own" ('' = no link: a row without an "Own" state). */
   normalId?: string
-}>(), { label: '', normalId: 'normal' })
+  /** The group around the row is titled with the row's name: the label is kept for assistive tech only. */
+  titled?: boolean
+}>(), { label: '', normalId: 'normal', titled: false })
 const emit = defineEmits<{ pick: [id: string]; normal: [] }>()
 const { t } = useI18n()
 const labelId = useId()
@@ -30,9 +32,10 @@ const columns = computed(() => props.options.length + (own.value ? 1 : 0))
 </script>
 
 <template>
-  <div class="space-y-1.5">
-    <div class="flex min-h-5 items-center gap-2">
-      <span :id="labelId" class="text-[13px] font-medium text-text">{{ label || t('yueGen.qualityLabel') }}</span>
+  <div>
+    <!-- a field's label in its group; `titled`: the group's title says it already, the label is read only -->
+    <div class="flex items-center gap-2" :class="titled ? '' : 'ef-label'">
+      <span :id="labelId" :class="titled && 'sr-only'">{{ label || t('yueGen.qualityLabel') }}</span>
       <button
         v-if="own && normalLabel" type="button"
         class="-my-1 ms-auto inline-flex min-h-6 items-center rounded-md px-1 text-xs text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
@@ -40,17 +43,17 @@ const columns = computed(() => props.options.length + (own.value ? 1 : 0))
       >{{ t('formMode.backTo', { name: normalLabel }) }}</button>
     </div>
     <div
-      v-roving class="grid overflow-hidden rounded-lg border border-border text-xs" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
+      v-roving class="ef-seg grid overflow-hidden rounded-lg border border-border" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
       role="radiogroup" :aria-labelledby="labelId" :aria-describedby="hintId"
     >
       <button
         v-for="o in options" :key="o.id" type="button" role="radio" :aria-checked="value === o.id"
-        class="min-w-0 truncate px-2 py-2 transition-colors" :class="value === o.id ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
+        class="min-w-0 truncate transition-colors" :class="value === o.id ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2 hover:text-text'"
         :title="o.label" @click="emit('pick', o.id)"
       >{{ o.label }}</button>
       <!-- the values set by hand: chosen, and nothing to pick (the link above brings a step back) -->
-      <button v-if="own" type="button" role="radio" aria-checked="true" class="min-w-0 truncate bg-accent1/20 px-2 py-2 font-medium text-text">{{ t('yueGen.qualityNames.own') }}</button>
+      <button v-if="own" type="button" role="radio" aria-checked="true" class="min-w-0 truncate bg-accent1/20 font-medium text-text">{{ t('yueGen.qualityNames.own') }}</button>
     </div>
-    <p :id="hintId" class="text-xs leading-relaxed text-text-dim">{{ own ? t('formMode.ownHint') : hint }}</p>
+    <p :id="hintId" class="ef-hint ef-qhint mt-1.5 text-text-dim">{{ own ? t('formMode.ownHint') : hint }}</p>
   </div>
 </template>

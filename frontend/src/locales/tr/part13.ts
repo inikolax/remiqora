@@ -361,8 +361,8 @@ export default {
       "purge": "Kalıcı olarak silinsin mi? Editör projelerinde kullanılıyor: {names}. Projelerdeki klipleri kaybolacak.",
       "single": "Parça “{name}” editör projesinde kullanılıyor{more}. Çöp kutusunda hâlâ çalar, ama çöp kutusunu boşaltırsan projedeki klip kaybolur. Silinsin mi?"
     },
-    "yueLicence": "YuE2: ticari olmayan lisans (CC BY-NC 4.0)",
-    "yueLicenceHint": "YuE2 şarkıları satılamaz veya ticari amaçla kullanılamaz. Ayrıntılar: Modeller ve lisanslar."
+    "yueLicence": "YuE2: bireysel yaratıcılar için ücretsiz, ticari kullanım dahil",
+    "yueLicenceHint": "Kendi adına hareket edenler YuE2 şarkılarını yayınlayabilir, satabilir ve gelire dönüştürebilir; bir şirketin YuE2 yazarlarından lisans alması gerekir. Adaptörle yapılan enstrümantaller yalnızca ticari olmayan kullanım içindir. Ayrıntılar: Modeller ve lisanslar."
   },
   "midiPanel": {
     "recognize": "Notalardan MIDI’ye"

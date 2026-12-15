@@ -361,8 +361,8 @@ export default {
       "purge": "Usunąć na zawsze? Używany w projektach edytora: {names}. Jego klipy w projektach znikną.",
       "single": "Utwór jest użyty w projekcie edytora «{name}»{more}. W koszu nadal będzie grał, ale jeśli opróżnisz kosz, klip w projekcie zniknie. Usunąć?"
     },
-    "yueLicence": "YuE2: licencja niekomercyjna (CC BY-NC 4.0)",
-    "yueLicenceHint": "Piosenek YuE2 nie wolno sprzedawać ani używać komercyjnie. Szczegóły: Modele i licencje."
+    "yueLicence": "YuE2: bezpłatnie dla indywidualnych twórców, także komercyjnie",
+    "yueLicenceHint": "Osoby działające we własnym imieniu mogą publikować, sprzedawać i monetyzować piosenki YuE2; firma potrzebuje licencji od autorów YuE2. Utwory instrumentalne wykonane z adapterem są tylko do użytku niekomercyjnego. Szczegóły: Modele i licencje."
   },
   "midiPanel": {
     "recognize": "Nuty do MIDI"

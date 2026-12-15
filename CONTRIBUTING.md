@@ -21,7 +21,7 @@ Follow the installation steps in the [README](README.md) (`setup_prereqs` and `s
 
 ## Third-party models
 
-Remiqora is a UI and orchestrator over third-party engines; their code isn't vendored here, only small patches in `external/patches/`. Please note the model licenses listed in the README: for example, the YuE2-3B weights are CC BY-NC 4.0 (non-commercial).
+Remiqora is a UI and orchestrator over third-party engines; their code isn't vendored here, only small patches in `external/patches/`. Please note the model licenses listed in the README: for example, the YuE2-3B weights are CC BY-NC 4.0 with a permission for individual creators to monetize their songs; the weights themselves stay non-commercial.
 
 ## License
 

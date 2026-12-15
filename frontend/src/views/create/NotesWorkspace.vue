@@ -29,7 +29,9 @@ import '../../components/score/score.css'
  * forms' Melody), and "Create from the notes" for either engine. A take's notes open VIEW-ONLY with a banner: listen
  * and compare, "Sing to these notes" takes them into a form, "Close" goes back to the form's.
  */
-const props = defineProps<{ narrow: boolean; formShown: boolean; engine: ModelId }>()
+/** `beside`: a window wide enough (2400 px) shows the session next to the notes, so the header's way back to the
+ *  session makes no sense there: a plain close takes its place. */
+const props = defineProps<{ narrow: boolean; formShown: boolean; engine: ModelId; beside?: boolean }>()
 const emit = defineEmits<{ toggleForm: [] }>()
 const { t } = useI18n()
 const ws = useScoreWorkspace()
@@ -82,6 +84,8 @@ function onLibraryPick(payload: { sourceUrl: string; sourceLabel: string }): voi
 
 // ---- the form's notes: whose, sung or set aside (both engines), and Create from them ----
 const hasFormNotes = computed(() => !!ws.formAbc.trim())
+/** The header's song name (the take's in a take's view); its tooltip carries it whole when it is cut. */
+const songTitle = computed(() => (ws.mode === 'copy' ? ws.copy?.title : ws.title) || t('create.untitled'))
 /** "Sung in the next take": the same state as the forms' Melody and the rail's dot. */
 function setSung(on: boolean): void {
   if (on) ws.sing()
@@ -201,23 +205,44 @@ watch(() => ws.pendingPasteAbc, (asked) => {
   void nextTick(() => editorView.value?.pasteAbc())
 }, { immediate: true })
 
-watch(() => ws.focus, (f) => {
-  if (!f) return
+// Bars asked for (a strip's line, a section): kept until the editor is there (opening the workspace mounts it a
+// moment after the address changes), then shown in the view on screen. "By words" scrolls its list to the line;
+// the staff cannot scroll to a bar, so it hands over to the piano roll.
+watch(() => [ws.focus, ws.editor] as const, ([f, ed]) => {
+  if (!f || !ed) return
   ws.focus = null
-  const ed = ws.editor
-  if (!ed) return
   const { ui } = ed
   if (ui.view === 'simple') {
     const sec = sectionAt(ed.score.value, f.from)
     if (sec) ui.simpleSection = sec.id
+    // the line's card (by its words), else the section's first line, once the list has drawn
+    void nextTick(() => requestAnimationFrame(() => {
+      const box = document.querySelector<HTMLElement>('.se-simple')
+      const cards = [...(box?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
+      const inSec = sec ? cards.filter((c) => c.dataset.key?.startsWith(`${sec.id}:`)) : cards
+      const el = (f.line != null ? inSec.find((c) => c.dataset.line === f.line) ?? cards.find((c) => c.dataset.line === f.line) : null) ?? inSec[0]
+      // the list's own scroll, not the page's
+      if (el && box) box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 40, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }))
     return
   }
   if (ui.view === 'sheet') ui.view = 'roll'
-  ui.cursorTick = ed.barStart(f.from)
-  // now (a grid mounting keeps the left bar it finds) and once it has measured its real width
+  const at = ed.barStart(f.from)
+  ui.cursorTick = at
+  // a grid mounting now takes these bars as its first view; one already up shows them now, and again once it has
+  // measured its real width (the cursor too: the editor's own first view puts it at the start of the music)
+  ui.pendingBars = [f.from, f.to]
   ed.showBars(f.from, f.to)
-  setTimeout(() => requestAnimationFrame(() => ed.showBars(f.from, f.to)), 150)
+  setTimeout(() => requestAnimationFrame(() => { ed.showBars(f.from, f.to); if (!ui.playing) ui.cursorTick = at }), 150)
 }, { immediate: true })
+
+/** The close beside the session: the workspace goes away with its button, so the focus goes to the rail's "Notes",
+ *  which opens it again, rather than being dropped on the page. */
+async function closeBeside(): Promise<void> {
+  await notes.close()
+  await nextTick()
+  document.getElementById('create-notes-toggle')?.focus()
+}
 
 onBeforeUnmount(() => ws.halt())
 </script>
@@ -235,14 +260,17 @@ onBeforeUnmount(() => ws.halt())
       @update:sing-chords="ws.singChords = $event" @plan-auto="ws.planAutoRequest++"
     >
       <template #lead="{ fullscreen, compact, tight }">
-        <button v-if="!fullscreen" type="button" class="se-q" :title="t('score.workspace.backTip')" :aria-label="compact ? t('create.session') : undefined" @click="notes.close()">
+        <button v-if="!fullscreen && !props.beside" type="button" class="se-q" :title="t('score.workspace.backTip')" :aria-label="compact ? t('create.session') : undefined" @click="notes.close()">
           <ScoreIcon name="right" class="chev rotate-180 rtl:rotate-0" /><span v-if="!compact">{{ t('create.session') }}</span>
         </button>
-        <h2 class="m-0 flex min-w-0 items-baseline gap-1.5 overflow-hidden text-[15px] font-semibold">
-          <span class="shrink-0">{{ t('score.workspace.title') }}</span>
-          <span dir="auto" class="min-w-0 truncate text-[13px] font-medium text-text-dim">{{ (ws.mode === 'copy' ? ws.copy?.title : ws.title) || t('create.untitled') }}</span>
+        <!-- a grid, not a flex row: its least width is the word "Notes" (and whose notes), not the song's whole name,
+             so the name truncates with an ellipsis before the view switch, and a lead that still does not fit makes
+             the editor fold its view labels (it measures the lead's overflow) -->
+        <h2 class="m-0 grid min-w-min grid-cols-[auto_minmax(0,max-content)_auto] items-baseline overflow-hidden text-[15px] font-semibold">
+          <span>{{ t('score.workspace.title') }}</span>
+          <span dir="auto" class="ms-1.5 min-w-0 truncate text-[13px] font-medium text-text-dim" :title="songTitle">{{ songTitle }}</span>
           <!-- whose the form's notes are -->
-          <span v-if="ws.mode === 'form' && hasFormNotes && !tight" class="shrink-0 text-[12px] font-normal text-text-dim">{{ notesWhere(ws.from, t) }}</span>
+          <span v-if="ws.mode === 'form' && hasFormNotes && !tight" class="ms-1.5 whitespace-nowrap text-[12px] font-normal text-text-dim">{{ notesWhere(ws.from, t) }}</span>
         </h2>
         <!-- the form's notes: sung in the next take or set aside (both engines; the forms' Melody and the rail's dot) -->
         <button
@@ -261,11 +289,20 @@ onBeforeUnmount(() => ws.halt())
       </template>
       <template #tools>
         <NotesHelpButton :editor="ws.editor" :plan="ace ? 'full' : ws.plan" label-from="never" />
+        <!-- secondary beside the form, whose Create is the one primary button (it says "from the notes" itself when the
+             next take sings them); primary in full screen, where the form is out of sight -->
         <button
-          v-if="ws.mode === 'form'" type="button" class="se-btn grad" :disabled="!hasFormNotes || (ace && am.formBusy) || (!ace && ws.writing)"
+          v-if="ws.mode === 'form'" type="button" class="se-btn" :class="ws.editor?.ui.fullscreen ? 'grad' : 'soft'" :disabled="!hasFormNotes || (ace && am.formBusy) || (!ace && ws.writing)"
           :title="t('notesHead.createTip', { engine: ace ? 'ACE Music' : 'YuE2' })" @click="createFromNotes"
         >{{ t('notesHead.create') }}</button>
         <button v-if="props.narrow" type="button" class="se-q" :aria-pressed="props.formShown" @click="emit('toggleForm')">{{ t('score.workspace.form') }}</button>
+      </template>
+      <template #end="{ fullscreen }">
+        <!-- the session is in sight beside the notes: the end of the header closes them (the rail's "Notes" too) -->
+        <button
+          v-if="props.beside && !fullscreen" type="button" class="se-q icon" :title="t('score.workspace.closeTip')" :aria-label="t('score.workspace.close')"
+          @click="closeBeside"
+        ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </template>
       <template #banner>
         <!-- a take's notes, view-only: what they are, what the form holds, and what can be done with them -->

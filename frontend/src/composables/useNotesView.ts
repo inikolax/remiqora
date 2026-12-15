@@ -57,7 +57,7 @@ export function useNotesView() {
 
   /** Opens the workspace on the form's score (a take's copy closes); `focus` shows those bars once it is up. `engine`:
    *  whose form sits beside it (by default the engine on show, YuE2 when that one has no notes). */
-  function open(opts: { focus?: { from: number; to: number } | null; keepCopy?: boolean; engine?: ModelId } = {}): Promise<unknown> {
+  function open(opts: { focus?: { from: number; to: number; line?: string } | null; keepCopy?: boolean; engine?: ModelId } = {}): Promise<unknown> {
     if (!opts.keepCopy) ws.closeCopy()
     if (opts.focus) ws.focus = opts.focus
     const target = opts.engine && hasNotes(opts.engine) ? opts.engine : hasNotes(engine.value) && route.name === 'create' ? engine.value : 'yue2'

@@ -164,7 +164,7 @@ export default {
     "parts": {
       "yue2-instrumental": {
         "name": "Bộ điều hợp nhạc không lời YuE2",
-        "text": "Cho phép YuE2 tạo nhạc không lời, bài hát không có giọng hát. Một LoRA của Mothersuperior, CC BY-NC 4.0 giống như chính YuE2."
+        "text": "Cho phép YuE2 tạo nhạc không lời, bài hát không có giọng hát. Một LoRA của Mothersuperior theo CC BY-NC 4.0; thẻ mô hình của nó chỉ cho phép dùng phi thương mại."
       },
       "ace-music-main": {
         "name": "Mô hình lõi ACE Music",

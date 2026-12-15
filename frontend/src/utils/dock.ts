@@ -2,11 +2,11 @@
 export type DockSide = 'top' | 'right' | 'bottom'
 export const DOCK_SIDES: DockSide[] = ['top', 'right', 'bottom']
 
-/** The editor's movable panels: the AI arranger, the samples panel and the mixer with its effects. */
-export type DockPanel = 'ai' | 'sfx' | 'mixer'
+/** The editor's movable panels: the AI arranger, the samples panel, the mixer with its effects, the piano roll. */
+export type DockPanel = 'ai' | 'sfx' | 'mixer' | 'roll'
 
 const STORAGE_KEY = 'remiqora_editor_docks'
-const DEFAULTS: Record<DockPanel, DockSide> = { ai: 'right', sfx: 'bottom', mixer: 'bottom' }
+const DEFAULTS: Record<DockPanel, DockSide> = { ai: 'right', sfx: 'bottom', mixer: 'bottom', roll: 'bottom' }
 
 /** Share of the work area's width left of the "right" drop zone (dockAt and the zones drawn while dragging). */
 export const RIGHT_ZONE_START = 0.72
@@ -23,6 +23,7 @@ export function loadDocks(): Record<DockPanel, DockSide> {
       ai: isSide(saved.ai) ? saved.ai : DEFAULTS.ai,
       sfx: isSide(saved.sfx) ? saved.sfx : DEFAULTS.sfx,
       mixer: isSide(saved.mixer) ? saved.mixer : DEFAULTS.mixer,
+      roll: isSide(saved.roll) ? saved.roll : DEFAULTS.roll,
     }
   } catch {
     return { ...DEFAULTS }

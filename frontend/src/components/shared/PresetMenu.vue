@@ -116,11 +116,11 @@ onBeforeUnmount(() => {
     <button
       ref="trigger"
       type="button" class="inline-flex max-w-36 items-center gap-1 rounded-lg border border-border text-xs transition-colors"
-      :class="[selected ? 'text-text' : 'text-text-dim hover:text-text', compact ? 'h-[1.875rem] w-[1.875rem] justify-center' : 'px-2.5 py-1.5']"
+      :class="[selected ? 'text-text' : 'text-text-dim hover:text-text', compact ? 'h-8 w-8 justify-center' : 'px-2.5 py-1.5']"
       :aria-expanded="open" :aria-controls="open ? panelId : undefined" :title="compact && selected ? `${t('presets.title')}: ${selected}` : t('presets.title')" @click="toggle"
     >
       <template v-if="compact">
-        <StarIcon class="h-3.5 w-3.5 shrink-0" :class="selected ? 'text-accent1-text' : ''" />
+        <StarIcon class="h-4 w-4 shrink-0" :class="selected ? 'text-accent1-text' : ''" />
         <span class="sr-only">{{ selected ? `${t('presets.button')}: ${selected}` : t('presets.button') }}</span>
       </template>
       <template v-else>

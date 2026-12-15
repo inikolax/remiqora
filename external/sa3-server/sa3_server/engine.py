@@ -3,6 +3,7 @@ cache, which are resident, and one `run()` that turns a job into WAV files."""
 from __future__ import annotations
 
 import logging
+import math
 import random
 import threading
 import time
@@ -12,7 +13,7 @@ from typing import Any
 
 import torch
 
-from .audio import trim_leading_silence, trim_to_seconds, write_wav
+from .audio import fade_out, trim_leading_silence, trim_to_seconds, write_wav
 from .jobs import Job, JobCancelled
 from .specs import MODEL_SPECS, installed_models
 
@@ -157,10 +158,14 @@ class Engine:
             negative = negative[0] if len(negative) == 1 else negative
             if isinstance(negative, list) and not any(negative):
                 negative = None
+        # The models learned whole seconds only (the package's training data rounds seconds_total up). Asked for 2.5 s,
+        # small-sfx returns noise instead of the sound, so ask for the next whole second and cut the result below.
+        wanted = float(req["duration"])
+        planned = float(math.ceil(wanted - 1e-6))
         kwargs: dict[str, Any] = {
             "prompt": prompt,
             "negative_prompt": negative,
-            "duration": float(req["duration"]),
+            "duration": planned,
             # generate() clamps the audio length to sample_size, whose default is 120 s; the checkpoint's
             # own limit (380 s for medium) lives in its config, the same value the upstream CLI passes.
             "sample_size": int(model.model_config["sample_size"]),
@@ -194,7 +199,8 @@ class Engine:
         elif task == "inpaint":
             kwargs["inpaint_audio"] = job.audio
             kwargs["inpaint_mask_start_seconds"] = [float(x) for x in req["mask_start"]]
-            kwargs["inpaint_mask_end_seconds"] = [float(x) for x in req["mask_end"]]
+            # a region that runs to the end covers the rounded-up part too, or it would be kept as silence
+            kwargs["inpaint_mask_end_seconds"] = [planned if float(x) >= wanted - 0.01 else float(x) for x in req["mask_end"]]
 
         job.stage = "encoding"
         if job.cancel_event.is_set():
@@ -206,9 +212,6 @@ class Engine:
         if job.cancel_event.is_set():
             raise JobCancelled()
 
-        if task == "a2a":
-            audio = trim_to_seconds(audio, float(req["duration"]), sr)
-
         files: list[str] = []
         durations: list[float] = []
         for i in range(audio.shape[0]):
@@ -216,6 +219,10 @@ class Engine:
             clip = audio[i]
             if task == "text" and req.get("trim_silence"):
                 clip = trim_leading_silence(clip, sr)
+            whole = clip.shape[-1]
+            clip = trim_to_seconds(clip, wanted, sr)
+            if task == "text" and clip.shape[-1] < whole:
+                clip = fade_out(clip, sr)
             durations.append(write_wav(self.out_dir / fname, clip, sr))
             files.append(f"/v1/files/{fname}")
         job.files = files

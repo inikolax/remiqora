@@ -50,6 +50,16 @@ def trim_to_seconds(audio: torch.Tensor, seconds: float, sample_rate: int) -> to
     return audio[..., :n] if n > 0 else audio
 
 
+def fade_out(audio: torch.Tensor, sample_rate: int, ms: float = 15.0) -> torch.Tensor:
+    """A short fade at the end, so a sound cut off mid-way does not click."""
+    n = min(int(sample_rate * ms / 1000), audio.shape[-1])
+    if n <= 0:
+        return audio
+    audio = audio.clone()
+    audio[..., -n:] *= torch.linspace(1.0, 0.0, n, device=audio.device, dtype=audio.dtype)
+    return audio
+
+
 def trim_leading_silence(audio: torch.Tensor, sample_rate: int, threshold_db: float = -60.0, keep_ms: float = 5.0) -> torch.Tensor:
     """Drops the quiet run before a one-shot's attack, keeping a few ms of lead-in so the attack is not clipped."""
     if audio.numel() == 0:

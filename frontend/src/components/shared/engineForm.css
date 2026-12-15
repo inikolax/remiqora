@@ -1,0 +1,262 @@
+/*
+ * The engine forms' song sheet (ACE Music, YuE2, ACE-Step, Stable Audio): one spacing system for the four, one
+ * column at every width. The sheet is the song itself (the idea, the sound, the words); the settings live in the
+ * page's inspector ("Detailed", components/shared/sheet), never inside the sheet. Exactly one scroll in the sheet: the
+ * body (the words). The style row and the bottom bar (the summary, takes and Create) stay outside it.
+ *
+ * The markup of a form:
+ *   .ef-panel                      the rounded sheet
+ *     .ef-head                     the top row (what is made, the assistant, Simple | Detailed, presets)
+ *     AssistantNote                the slim result line under it (the assistant's, a preset's), and its progress line
+ *     .ef-banner                   a banner under it (a cover's source, "Continue the song")
+ *     SoundRow / .ef-desc          the style's tags or the description: one row
+ *     .ef-stage                    the box of the body and the footer
+ *       .ef-body                   the scrolling body
+ *         .ef-span                 the examples
+ *         .ef-main                 the words (or the description), as tall as their text
+ *       .ef-foot                   the summary line, takes and Create, one notice
+ *
+ * Plain CSS outside Tailwind's layers on purpose: an unlayered rule wins over a utility whatever the specificity, so
+ * these rules can reshape what the templates' utilities still say for the narrow layout without `!`. Theme tokens only.
+ */
+
+/* ---- one column (every width) ---- */
+.ef-head { gap: 8px; min-height: 3.5rem; padding: 10px 12px 10px 16px; }
+.ef-banner { padding-inline: 20px; }
+.ef-body { gap: 24px; padding: 20px; }
+.ef-group { display: flex; flex-direction: column; min-width: 0; }
+/* a group's or the words' title row: the title, then its own small controls at the end */
+.ef-gtitle { display: flex; align-items: center; gap: 8px; min-height: 2rem; margin-bottom: 10px; }
+.ef-gtitle-text { flex-shrink: 0; font-size: 14px; font-weight: 600; line-height: 1.25rem; color: var(--color-text); }
+/* a field's own label inside a group: dim, 8 px above the field */
+.ef-label { display: flex; align-items: center; gap: 8px; min-height: 1.25rem; margin-bottom: 8px; font-size: 13px; color: var(--color-text-dim); }
+/* rows inside a group */
+.ef-rows > * + * { margin-top: 10px; }
+.ef-hint { font-size: 12.5px; line-height: 1.5; }
+
+/* segmented switches and the small buttons of the rows: 32 px */
+.ef-seg { height: 2rem; font-size: 13px; }
+.ef-seg > button { display: inline-flex; align-items: center; justify-content: center; padding-block: 0; padding-inline: 12px; }
+.ef-ibtn { width: 2rem; height: 2rem; }
+/* the top row holds two switches and two icons: a little tighter there, so it stays one row in a 480 px column */
+.ef-head .ef-seg > button { padding-inline: 10px; }
+/* the takes' count in the footer: 36 px squares */
+.ef-seg.ef-seg-big { height: 2.25rem; font-size: 14px; }
+.ef-seg.ef-seg-big > button { min-width: 2.25rem; padding-inline: 6px; }
+
+/* the footer: takes and Create, 20 px around; Create 44 px. It is the stage's last box, outside the body's scroll, so
+   it never scrolls away and Tab reaches it last */
+.ef-foot { padding: 12px 16px max(16px, env(safe-area-inset-bottom)); z-index: 31; }
+.ef-foot > * + * { margin-top: 12px; }
+.ef-go { min-height: 2.75rem; font-size: 15px; }
+/* The bottom bar has one height in every engine's sheet (lg up): the notice line under Create keeps its place when it
+   has nothing to say; in a wide column the summary is one row (the links give way, cut short, before the seed and
+   the quality do), in a narrower one it takes two rows in every engine, wrapped or not */
+@media (min-width: 1024px) {
+  .ef-foot .ef-notice { min-height: 1.1875rem; }
+  @container form (min-width: 55rem) {
+    .ef-foot .sum-line { flex-wrap: nowrap; height: 2rem; }
+    .ef-foot .sum-line .sum-links { flex: 0 1 auto; }
+    .ef-foot .sum-line .sum-items { flex-wrap: nowrap; }
+    /* only the melody's value is long enough to be cut: a length or a tempo cut short says nothing */
+    .ef-foot .sum-line .sum-item { flex-shrink: 0; }
+    .ef-foot .sum-line .sum-item-long { flex-shrink: 1; min-width: 0; }
+  }
+  @container form (max-width: 54.99rem) {
+    .ef-foot .sum-line { min-height: calc(4rem + 6px); align-content: flex-start; }
+  }
+}
+/* the scrolling box fades out at its bottom edge while there is more below (vEfPanel sets data-ef-more), and not at
+   the end: the cut reads as "scroll for more" */
+.ef-body[data-ef-more] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
+/* in a window-high column the footer is not sticky: placed, with the tint it has over the panel */
+@media (min-width: 1024px) {
+  .ef-foot { position: relative; background: var(--color-panel); }
+}
+/* a phone's footer sticks above the player bar while one is shown (CreatePage sets the offset). The panel clips its
+   rounded corners with `clip`, not `hidden`: a hidden overflow makes it a scroll box of its own, and the sticky footer
+   would then stick inside it (never, as it does not scroll) instead of to the screen */
+@media (max-width: 1023px) {
+  .ef-foot { bottom: var(--ef-foot-bottom, 0px); }
+  .ef-panel { overflow: clip; }
+}
+
+/* the words grow with their text inside the body, both as blocks and as text: no scroll of their own, no cap. At
+   least ~6 lines while empty or short, so the field still reads as the place for a song (LyricsSheet's own classes
+   say otherwise for the old fitted layout: these unlayered rules win) */
+.ef-panel .ef-main { flex: none; min-height: 0; }
+.ef-panel .ef-sheet { flex: none; min-height: 0; overflow: visible; }
+.ef-panel .ef-sheet-list { flex: none; max-height: none; min-height: 0; overflow: visible; contain: none; }
+.ef-panel .ef-sheet-text { height: auto; min-height: calc(6lh + 24px); max-height: none; field-sizing: content; overflow: hidden; contain: none; resize: none; }
+/* On lg (a window-high column) the words' sheet takes what the body has left and scrolls its lines inside
+   (LyricsSheet's .ef-sheet-scroll): the header row above it ("Lyrics", Blocks | Text, unfold, ?) and its "+ Verse"
+   row under it stay put. The lines still grow with their text inside that box, and the section list and the melody
+   strips beside them scroll with them. The body keeps its own scroll only as a last resort, for a column too low
+   for the sheet's floor. A phone keeps the page's scroll (nothing here). */
+@media (min-width: 1024px) {
+  .ef-panel .ef-body:has(> .ef-main > .ef-sheet) > :not(.ef-main) { flex-shrink: 0; }
+  .ef-panel .ef-body > .ef-main:has(> .ef-sheet) { flex: 1 1 0; }
+  .ef-panel .ef-main:has(> .ef-sheet) > :not(.ef-sheet) { flex-shrink: 0; }
+  .ef-panel .ef-main > .ef-sheet { flex: 1 1 0; min-height: 13rem; overflow: hidden; }
+  .ef-panel[data-ef-short] .ef-main > .ef-sheet { min-height: 9rem; }
+  .ef-panel .ef-sheet-scroll { overflow-y: auto; overscroll-behavior: contain; }
+}
+/* the style and description fields: as tall as their text, never a scroll of their own */
+.ef-panel .ef-field, .ef-panel .ef-grow { max-height: none; field-sizing: content; overflow: hidden; resize: none; }
+
+/* "Advanced" (AdvancedBlock): the main parameters first, a cell's name above a 32 px field, two per row */
+.ef-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.ef-plabel { min-height: 1.125rem; margin-bottom: 4px; font-size: 12.5px; color: var(--color-text-dim); }
+.ef-pfield { height: 2rem; }
+/* a length's choices as a row of chips, always in view (YuE2's seven wrap to a second line when narrow) */
+.ef-lenchips { display: flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--color-border); border-radius: 8px; font-size: 13px; }
+.ef-lenchips > button { flex: 1 1 auto; height: 2rem; padding-inline: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* the presets of a length row, a little tighter so the seconds field stays on their row in a 400 px column */
+.ef-seg.ef-seg-tight > button { padding-inline: 9px; }
+
+/* a narrow column (a phone, the form drawer): 16 px */
+@container form (max-width: 479.98px) {
+  .ef-head { padding-inline: 16px; }
+  .ef-banner { padding-inline: 16px; }
+  .ef-body { padding: 16px; }
+  .ef-foot { padding-inline: 16px; }
+}
+
+/* ---- compact: the one-column form in a low column (data-ef-short, set by vEfPanel under 760 px) ----
+ * Still the same groups with their titles, only tighter: 14-16 px between groups, 30 px controls, 34 px choices, a
+ * 40 px Create, the words a size smaller. What is only said twice gives way: a field label that repeats its group's
+ * title, and the takes' label (the switch keeps it as its accessible name). */
+.ef-panel[data-ef-short] .ef-head { gap: 4px 6px; padding-block: 5px; padding-inline: 16px; }
+.ef-panel[data-ef-short] .ef-head .ef-seg > button { padding-inline: 8px; }
+.ef-panel[data-ef-short] .ef-banner { padding-inline: 16px; }
+.ef-panel[data-ef-short] .ef-body { gap: 14px; padding: 12px 16px; }
+.ef-panel[data-ef-short] .ef-gtitle { min-height: 1.5rem; margin-bottom: 2px; }
+/* the blocks inside a group (a length row under the choices, the choices under the quality): 8 px, not 14 */
+.ef-panel[data-ef-short] .ef-group > .mt-3\.5 { margin-top: 8px; }
+.ef-panel[data-ef-short] .ef-group > .mb-3\.5 { margin-bottom: 8px; }
+.ef-panel[data-ef-short] .ef-label { margin-bottom: 6px; }
+.ef-panel[data-ef-short] .ef-rows > * + * { margin-top: 8px; }
+.ef-panel[data-ef-short] .ef-seg { height: 1.875rem; }
+.ef-panel[data-ef-short] .ef-ibtn { width: 1.875rem; height: 1.875rem; }
+.ef-panel[data-ef-short] .ef-pfield, .ef-panel[data-ef-short] .ef-lenchips > button { height: 1.875rem; }
+.ef-panel[data-ef-short] .ef-params { gap: 8px 10px; }
+.ef-panel[data-ef-short] .ef-check { margin-top: 6px; min-height: 1.5rem; }
+.ef-panel[data-ef-short] .ef-field { padding-block: 6px; font-size: 14px; line-height: 1.5; min-height: 0; }
+.ef-panel[data-ef-short] .ef-sublabel,
+.ef-panel[data-ef-short] .ef-takes-label {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+/* the words: 14 px lines of 21, so a 110 px floor still shows a section's name and three lines */
+.ef-panel[data-ef-short] .ef-sheet-list { padding: 8px; }
+.ef-panel[data-ef-short] .ef-sheet-list > * + * { margin-top: 8px; }
+.ef-panel[data-ef-short] .ef-sheet-block { padding-top: 4px; padding-bottom: 6px; }
+.ef-panel[data-ef-short] .ef-sheet-name { min-height: 1.5rem; margin-bottom: 2px; }
+.ef-panel[data-ef-short] .ef-sheet-ta,
+.ef-panel[data-ef-short] .ef-sheet-text { font-size: 14px; line-height: 1.5; }
+.ef-panel[data-ef-short] .ef-sheet-chips { gap: 6px; padding: 5px 8px; }
+.ef-panel[data-ef-short] .ef-sheet-chips > button { height: 1.625rem; }
+/* the "+ ..." chips stay one row in a narrow compact column (Notes open beside it): tighter, and past the edge the
+   row scrolls sideways without a bar rather than take a second row from the words */
+.ef-panel[data-ef-short] .ef-sheet-chips { flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.ef-panel[data-ef-short] .ef-sheet-chips::-webkit-scrollbar { display: none; }
+.ef-panel[data-ef-short] .ef-sheet-chips > button { flex: none; padding-inline: 9px; }
+.ef-panel[data-ef-short] .ef-tags { gap: 6px; padding: 7px 7px 4px; }
+.ef-panel[data-ef-short] .ef-tag { height: 1.625rem; }
+.ef-panel[data-ef-short] .ef-tags-clear { min-height: 1.5rem; }
+/* the quality's one-line advice: read with the control, not shown, in the compact form */
+.ef-panel[data-ef-short] .ef-qhint {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.ef-panel[data-ef-short] .ef-foot { padding: 6px 16px; }
+.ef-panel[data-ef-short] .ef-foot > * + * { margin-top: 6px; }
+.ef-panel[data-ef-short] .ef-seg.ef-seg-big { height: 2.125rem; }
+.ef-panel[data-ef-short] .ef-seg.ef-seg-big > button { min-width: 2.125rem; }
+.ef-panel[data-ef-short] .ef-go { min-height: 2.5rem; padding-block: 0; padding-inline: 8px; font-size: 13px; }
+/* the takes and Create on one row while the longer "Start ... and create" fits beside them (a ~375 px footer) */
+.ef-panel[data-ef-short] .ef-foot > .flex { column-gap: 8px; }
+
+/* ---- the "All parameters" window's top band (ParamsWindow): the form's main settings as compact cells in one or two
+   wrapping rows, the name above a 32 px control; nothing stretched across the window ---- */
+.pw-band { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.pw-cell { min-width: 0; }
+.pw-label { display: flex; align-items: center; gap: 6px; min-height: 1rem; margin-bottom: 4px; font-size: 12px; line-height: 1rem; color: var(--color-text-dim); }
+.pw-field {
+  height: 2rem; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-panel-2);
+  padding-inline: 8px; font-size: 13px; color: var(--color-text);
+}
+.pw-field::placeholder { color: color-mix(in srgb, var(--color-text-dim) 60%, transparent); }
+.pw-field:focus { border-color: var(--color-accent1); outline: 1px solid var(--color-accent1); }
+/* what differs from the default: the dot the window's counter counts */
+.pw-dot { display: inline-block; width: 6px; height: 6px; flex: none; border-radius: 9999px; background: var(--color-accent2); }
+
+/* ---- the inspector (InspectorPanel, teleported into the page's column or drawer) ---- */
+/* "Hide" (InspectorPanel) is in the column and in the drawer alike; a phone's sheet has "Done" in its place */
+/* a switch's row: the name flips it (InspRow), so it shows the hand */
+.insp-row:has([role="switch"]:not(:disabled)) .insp-name { cursor: pointer; }
+/* a phone's sheet: "Done" instead of the close button, rounded on top only */
+.insp-sheet .insp-close { display: none; }
+.insp-sheet .insp-done { display: inline-flex; }
+.insp-sheet > div > div { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* its main parameters: InspRow rows, one under another */
+.insp-sec .ef-params { display: flex; flex-direction: column; gap: 0; }
+
+/* ---- the sheet's description row (ACE Music, Stable Audio, ACE-Step's "By description"): two lines while it is not
+   being edited, the whole text while it is; the options under it (keep my style as written) only then, or while on */
+.ef-panel .ef-desc-field { max-height: calc(44px + 16px); }
+.ef-panel .ef-desc:is(:focus-within, .ef-desc-hold) .ef-desc-field { max-height: none; }
+.ef-desc:not(:focus-within):not(.ef-desc-hold) .ef-desc-more:not(:has(input:checked)) { display: none; }
+/* Folding is at once when the field is left, with no timer: only while the press that took the focus elsewhere in
+   the form is still down it is held (`.ef-desc-hold`, vEfPanel), so what was pressed below (the lyrics, "Blocks")
+   does not move up from under the pointer before the click lands; it folds right after that click. */
+
+/* ---- the inspector's fine tuning: groups one under another, a small heading with its one-line hint, a hairline and
+   12 px between groups (ParamGroups' dense groups continue the same rhythm inside the tuning) ---- */
+.insp-fine > * + * { margin-top: 12px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent); }
+.insp-gh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-size: 13px; font-weight: 600; color: var(--color-text); }
+.insp-gh > span { font-size: 12.5px; font-weight: 400; color: color-mix(in srgb, var(--color-text-dim) 80%, transparent); }
+.insp-grp > .pg-dense > .pg-dgroup:first-child { margin-top: 10px; }
+
+/* A narrow sheet (Notes open at 1366, a phone) keeps its top row one row: tighter, and the choices' short names
+   ("Vocals | No words"); at the end of the file, so it wins over the 16 px paddings above; the long name stays the button's name for a screen reader, hidden only from sight */
+.ef-short { display: none; }
+@container form (max-width: 27rem) {
+  .ef-head, .ef-panel[data-ef-short] .ef-head { gap: 6px; padding-inline: 12px; }
+  .ef-head .ef-seg > button, .ef-panel[data-ef-short] .ef-head .ef-seg > button { padding-inline: 8px; }
+  .ef-head .ef-short { display: inline; }
+  .ef-head .ef-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* "Settings" as its icon (its name stays the button's), so the assistant fits on the row */
+  .ef-head .ef-mode-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* a 360 px phone: a little smaller still, so the two switches and the presets' star stay on that row */
+@container form (max-width: 21rem) {
+  .ef-head .ef-seg, .ef-panel[data-ef-short] .ef-head .ef-seg { font-size: 12.5px; }
+  .ef-head .ef-seg > button, .ef-panel[data-ef-short] .ef-head .ef-seg > button { padding-inline: 6px; }
+  .ef-head > .ms-auto { gap: 4px; }
+}
+
+/* A phone's bottom bar: the summary's links, wrapped whole; under them the seed with the quality as a small list at
+   the line's end; then the takes (1-4, small, the label left to the switch's own name) and Create, whose name
+   wraps inside it. The quiet notices under Create (whose notes, the engine's start) give way; an alert stays. */
+.qs-select { display: none; }
+@media (max-width: 767px) {
+  /* the row above the words: the view, the vocal box and the help fit beside the title */
+  .ef-gtitle { gap: 6px; flex-wrap: wrap; }
+  .ef-gtitle > label { gap: 6px; }
+  .ef-gtitle .ef-seg > button { padding-inline: 8px; }
+  .ef-foot > * + * { margin-top: 8px; }
+  /* the links have the width to themselves and wrap, so no value is cut; under them the seed and the quality list */
+  .ef-foot .sum-line { flex-wrap: wrap; }
+  .ef-foot .sum-line .sum-links { flex: 1 1 100%; }
+  .ef-foot .sum-line .sum-dot { display: none; }
+  .ef-foot .qs-seg { display: none; }
+  .ef-foot .qs-select { display: block; }
+  .ef-foot .ef-takes-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ef-foot .ef-seg.ef-seg-big > button { min-width: 1.875rem; padding-inline: 4px; }
+  .ef-foot .ef-go { flex: 1 1 0; min-height: 2.5rem; padding-block: 6px; font-size: 14px; line-height: 1.2; }
+  .ef-foot > div:has(> .ef-go) > p { flex-basis: 100%; }
+  .ef-foot > div:has(.ef-go) ~ :not([role="alert"]):not(:has([role="alert"])) { display: none; }
+}

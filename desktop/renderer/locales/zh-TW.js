@@ -62,6 +62,7 @@ window.STRINGS['zh-TW'] = {
   'pick.prec.bf16': '未量化，檔案最大。需要的顯示記憶體比 q8_0 更多。',
   'pick.demucs': '分軌分離', 'pick.demucs.text': '將任意曲目拆分為人聲、鼓、貝斯和其他；“分軌”按鈕依賴它。',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': '純音樂、音效和取樣，以及編輯器中的重繪和翻唱。不含人聲。',
+  'pick.stableAudio.sampler': '編輯器中的取樣器需要它：您自己的樂器、鼓組和循環以 medium 模型製作。',
   'pick.sa3': '模型',
   'pick.sa3.medium': '質量最佳，可生成最長 6 分鐘的音樂和聲音。應用預設載入此模型。',
   'pick.sa3.small-music': '最長 2 分鐘的音樂：更快更輕量，也可在 CPU 上執行。',

@@ -296,6 +296,20 @@ export function pcName(p: number, key?: string): string {
   return MIXED_NAMES[pc(p)]
 }
 
+/** A note or key name as shown on screen: "F#" → "F♯", "Bb" → "B♭" (one look for every name the user reads). */
+export function displayAccidentals(name: string): string {
+  return name.replace(/([A-G])#/g, '$1♯').replace(/([A-G])b/g, '$1♭')
+}
+
+/**
+ * A note's name with its octave as shown on screen, spelled for `key` when given (sharps in sharp keys, flats in
+ * flat keys) and else C♯ E♭ F♯ A♭ B♭: "E♭4". The piano roll, the sound menus and the AI arranger's key all use it.
+ */
+export function noteLabel(p: number, key?: string): string {
+  const n = Math.round(p)
+  return `${displayAccidentals(pcName(n, key))}${Math.floor(n / 12) - 1}`
+}
+
 /** The chord name moved by `semitones`, roots spelled for `key` when given. */
 export function transposeChord(name: string, semitones: number, key?: string): string {
   const c = parseChord(name)

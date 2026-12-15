@@ -14,6 +14,7 @@ import SearchIcon from '../shared/icons/SearchIcon.vue'
 import SplitStemsIcon from '../shared/icons/SplitStemsIcon.vue'
 import UploadIcon from '../shared/icons/UploadIcon.vue'
 import { useFeaturesStore } from '../../stores/features'
+import { trackBpm } from '../../utils/bpmFromText'
 
 const { t, locale } = useI18n()
 
@@ -25,7 +26,8 @@ const props = defineProps<{ mode?: 'clip' | 'pick' }>()
 const picking = computed(() => props.mode === 'pick')
 /** asStems: add as stem lanes (the editor splits the new lane; Demucs runs if the track has no stems yet). */
 const emit = defineEmits<{
-  pick: [payload: { sourceUrl: string; sourceLabel: string; asStems?: boolean }]
+  /** `bpm`: the track's known tempo (its settings or style text), when there is one. */
+  pick: [payload: { sourceUrl: string; sourceLabel: string; asStems?: boolean; bpm?: number | null }]
   close: []
 }>()
 
@@ -38,7 +40,8 @@ const error = ref<string | null>(null)
 
 onMounted(async () => {
   try {
-    tracks.value = await tracksApi.listTracks()
+    // a lane frozen to audio is a project's working file (it plays on that lane), not a track to add
+    tracks.value = (await tracksApi.listTracks()).filter((trk) => !trk.params?.frozen_lane)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -119,9 +122,9 @@ function fmtDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale.value, { day: 'numeric', month: 'short' })
 }
 
-function pick(sourceUrl: string, sourceLabel: string, asStems = false) {
+function pick(sourceUrl: string, sourceLabel: string, asStems = false, trk?: SavedTrack) {
   stopPreview()
-  emit('pick', { sourceUrl, sourceLabel, asStems })
+  emit('pick', { sourceUrl, sourceLabel, asStems, bpm: trk ? trackBpm(trk.params, typeof trk.params?.style === 'string' ? trk.params.style : null, trk.title) : null })
 }
 
 // ---- Preview ----
@@ -239,7 +242,7 @@ function onDrop(e: DragEvent) {
             >
               {{ t('library.chooseFile') }}
             </button>
-            <input ref="fileInput" type="file" accept="audio/wav,audio/mp3,audio/mpeg,audio/flac,audio/ogg,audio/aac" class="hidden" @change="onFileSelected" />
+            <input ref="fileInput" type="file" accept="audio/wav,audio/mp3,audio/mpeg,audio/flac,audio/ogg,audio/aac" class="hidden" tabindex="-1" :aria-label="t('library.chooseFile')" @change="onFileSelected" />
           </div>
         </div>
 
@@ -278,6 +281,7 @@ function onDrop(e: DragEvent) {
             class="-mb-px shrink-0 whitespace-nowrap border-b-2 pb-2 pt-1 text-xs transition-colors"
             :class="filter === f ? 'border-accent1 text-text' : 'border-transparent text-text-dim hover:text-text'"
             :aria-pressed="filter === f"
+            :title="f === 'all' ? t('library.filterAllTip') : undefined"
             @click="filter = f"
           >
             {{ t(`library.filters.${f}`) }}
@@ -304,7 +308,7 @@ function onDrop(e: DragEvent) {
                 <button
                   type="button"
                   class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors"
-                  :class="playingId === trk.id ? 'accent-gradient border-transparent text-white' : 'border-border text-text-dim hover:border-accent1/60 hover:text-text'"
+                  :class="playingId === trk.id ? 'border-transparent bg-accent1/85 text-white' : 'border-border text-text-dim hover:border-accent1/60 hover:text-text'"
                   :aria-label="playingId === trk.id ? t('library.stopPreview', { title: titleOf(trk) }) : t('library.preview', { title: titleOf(trk) })"
                   :title="playingId === trk.id ? t('library.stopPreview', { title: titleOf(trk) }) : t('library.preview', { title: titleOf(trk) })"
                   @click="togglePreview(trk)"
@@ -326,7 +330,7 @@ function onDrop(e: DragEvent) {
                     type="button"
                     class="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs text-text-dim transition-colors hover:border-accent1/60 hover:text-text"
                     :title="hasStems(trk) ? t('library.addStemsReady') : t('library.addStemsSplit')"
-                    @click="pick(trk.audio_url, labelOf(trk), true)"
+                    @click="pick(trk.audio_url, labelOf(trk), true, trk)"
                   >
                     <SplitStemsIcon class="h-3.5 w-3.5" />
                     {{ t('library.addStems') }}
@@ -335,7 +339,7 @@ function onDrop(e: DragEvent) {
                     type="button"
                     class="flex items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 py-1 text-xs font-medium text-text transition-colors hover:border-accent1 hover:bg-accent1/15"
                     :title="picking ? undefined : t('library.addTitle')"
-                    @click="pick(trk.audio_url, labelOf(trk))"
+                    @click="pick(trk.audio_url, labelOf(trk), false, trk)"
                   >
                     <PlusIcon v-if="!picking" class="h-3.5 w-3.5" />
                     {{ t(picking ? 'library.pick' : 'library.add') }}
@@ -350,7 +354,7 @@ function onDrop(e: DragEvent) {
                   :key="name"
                   type="button"
                   class="rounded-full border border-border px-2 py-0.5 text-text transition-colors hover:border-accent1/60"
-                  @click="pick(trk.stems![name], `${labelOf(trk)}: ${STEM_LABELS[name] || name}`)"
+                  @click="pick(trk.stems![name], `${labelOf(trk)}: ${STEM_LABELS[name] || name}`, false, trk)"
                 >
                   {{ STEM_LABELS[name] || name }}
                 </button>

@@ -361,8 +361,8 @@ export default {
       "purge": "¿Eliminar definitivamente? Se usa en proyectos del editor: {names}. Sus clips desaparecerán de los proyectos.",
       "single": "El tema se usa en el proyecto del editor «{name}»{more}. En la papelera seguirá sonando, pero si vacías la papelera el clip desaparece del proyecto. ¿Eliminar?"
     },
-    "yueLicence": "YuE2: licencia no comercial (CC BY-NC 4.0)",
-    "yueLicenceHint": "Las canciones de YuE2 no se pueden vender ni usar comercialmente. Detalles: Modelos y licencias."
+    "yueLicence": "YuE2: gratis para autores individuales, también con fines comerciales",
+    "yueLicenceHint": "Quien actúa por cuenta propia puede publicar, vender y monetizar canciones de YuE2; una empresa necesita una licencia de los autores de YuE2. Los instrumentales hechos con el adaptador son solo para uso no comercial. Detalles: Modelos y licencias."
   },
   "midiPanel": {
     "recognize": "Notas a MIDI"

@@ -3,11 +3,12 @@
 // the style, the Melody button with its ways (ACE Music makes it up, with the notes written first or not; ACE Music
 // writes the notes and the user fixes them; the user's own notes; a cover of a track), the length and Create.
 // Rarely changed things (the musical frame, the seed, sampling per stage, the sampler) wait under Settings.
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, toRaw, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useAceMusicStore } from '../../stores/aceMusic'
-import type { AmGenerateParams, AmSampling, AmStage } from '../../stores/aceMusic'
+import type { AmGenerateParams, AmMelody, AmSampling, AmStage } from '../../stores/aceMusic'
+import PresetMenu from '../../components/shared/PresetMenu.vue'
 import { normalizeNotesFrom, useScoreWorkspace } from '../../stores/scoreWorkspace'
 import { useYue2Store } from '../../stores/yue2'
 import { useFeaturesStore } from '../../stores/features'
@@ -22,8 +23,9 @@ import type { AmExample } from '../../api/aceMusic'
 import { useLyricsUnfold } from '../../composables/useLyricsUnfold'
 import LyricsUnfoldButton from '../../components/shared/LyricsUnfoldButton.vue'
 import LyricsUnfoldSummary from '../../components/shared/LyricsUnfoldSummary.vue'
-import PopMenu from '../../components/shared/PopMenu.vue'
 import LengthRow from '../../components/shared/LengthRow.vue'
+import '../../components/shared/engineForm.css'
+import { vEfFoot, vEfPanel, onCreateShortcut, CREATE_KEYS } from '../../components/shared/engineForm'
 import LyricsSheet from '../yue2/LyricsSheet.vue'
 import MelodyCheck from '../yue2/MelodyCheck.vue'
 import ScoreCard from '../yue2/ScoreCard.vue'
@@ -32,25 +34,48 @@ import NotesAsideNote from '../yue2/NotesAsideNote.vue'
 import NotesSungLine from '../yue2/NotesSungLine.vue'
 import NotesTakenLine from '../yue2/NotesTakenLine.vue'
 import { lyricsDrifted } from '../../utils/notesDrift'
+import { notesWriteError } from '../../utils/notesWriteError'
 import { notesFrame } from '../../utils/notesFrame'
+import { abcNoteCounts, noSungLines } from '../../utils/abcInstrumental'
 import { useNotesAutoAside } from '../../composables/useNotesAutoAside'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import HelpIconButton from '../../components/shared/HelpIconButton.vue'
 import HelpModal from '../../components/shared/HelpModal.vue'
 import HelpBody from '../../components/shared/help/HelpBody.vue'
+import PromptHelp from '../../components/shared/help/PromptHelp.vue'
 import HelpSection from '../../components/shared/help/HelpSection.vue'
 import HelpList from '../../components/shared/help/HelpList.vue'
 import HelpTable from '../../components/shared/help/HelpTable.vue'
 import ParamGroups from '../../components/shared/params/ParamGroups.vue'
-import ParamConsole from '../../components/shared/params/ParamConsole.vue'
-import { changedParts, resetRow, rowChanged } from '../../components/shared/params/types'
-import type { ParamGroupSpec, ParamRowSpec } from '../../components/shared/params/types'
+import { resetRow, rowMarked } from '../../components/shared/params/types'
+import type { ParamGroupSpec, ParamRowSpec, ParamSlider } from '../../components/shared/params/types'
 import PianoKeysIcon from '../../components/shared/icons/PianoKeysIcon.vue'
-import SlidersIcon from '../../components/shared/icons/SlidersIcon.vue'
+import MelodySwitch from '../../components/shared/sheet/MelodySwitch.vue'
+import { useSheetMelody } from '../../components/shared/sheet/useMelodyStrips'
+import AssistantButton from '../create/AssistantButton.vue'
+import AssistantNote from '../create/AssistantNote.vue'
+import AssistantDialog from '../create/AssistantDialog.vue'
+import { publishFormFields, writingField } from '../create/assistantRun'
+import { noteInsert } from '../create/insertNotes'
+import FormModeToggle from '../../components/shared/FormModeToggle.vue'
+import { formMode } from '../../composables/useFormMode'
+import { useTakeMaking } from '../create/takeMaking'
+import SheetStart from '../../components/shared/sheet/SheetStart.vue'
+import SoundRow from '../../components/shared/sheet/SoundRow.vue'
+import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
+import SeedInline from '../../components/shared/sheet/SeedInline.vue'
+import SeedField from '../../components/shared/sheet/SeedField.vue'
+import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
+import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
+import InspectorSection from '../../components/shared/sheet/InspectorSection.vue'
+import { useInspector } from '../../components/shared/sheet/useInspector'
+import type { InspSection } from '../../components/shared/sheet/useInspector'
+import ParamCell from '../../components/shared/params/ParamCell.vue'
 import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
 import LibraryIcon from '../../components/shared/icons/LibraryIcon.vue'
 import UploadIcon from '../../components/shared/icons/UploadIcon.vue'
 import LibraryPicker from '../../components/editor/LibraryPicker.vue'
+import { defaultTitle } from '../../utils/songTitle'
 
 const { t, tm } = useI18n()
 const store = useAceMusicStore()
@@ -62,6 +87,7 @@ const { createLabel, ensure: ensureEngine, running: engineRunning, error: engine
 /** The lyrics unfolded over the whole form column (lg up, in memory only). Whatever brings a hidden field into view
  *  folds them first: a failed check, an insert that touches more than the words, Settings or the Melody panel opening. */
 const { unfolded, toggle: toggleUnfold, fold } = useLyricsUnfold('ace_music')
+const making = useTakeMaking()
 
 const caption = ref('')
 const lyrics = ref('')
@@ -127,24 +153,16 @@ ws.formEditor()
 const pickerFor = ref<null | 'cover' | 'notes'>(null)
 
 // ---- Settings: what a song does not need to be made (the frame, the seed, the tuning), a panel over the form ----
-const moreOpen = ref(false)
-const moreBtn = ref<HTMLButtonElement | null>(null)
-const morePanel = ref<HTMLElement | null>(null)
-function toggleMore(): void {
-  moreOpen.value = !moreOpen.value
-  if (moreOpen.value) void nextTick(() => morePanel.value?.focus({ preventScroll: true }))
-}
-function closeMore(): void {
-  moreOpen.value = false
-  moreBtn.value?.focus({ preventScroll: true })
-}
-// Settings opening from anywhere (a failed check, a help fix) bring the whole form back first
-watch(moreOpen, (open) => { if (open) fold() })
-/** Brings a field's area into view: the lyrics fold back; Settings or the Melody panel open for what is in them. */
-function showArea(area: 'song' | 'melody' | 'settings'): void {
+// Settings are the sheet's inspector now ("Detailed": Melody, Length, Parameters, Fine tuning; useInspector)
+const insp = useInspector('ace_music')
+/** At most one section open: a header opens its own and closes the other; the open one's header closes it. */
+function toggleSection(sec: InspSection): void { insp.toggle(sec) }
+/** Brings a field's area into view: the lyrics fold back; the inspector opens on the section that holds it. */
+function showArea(area: 'song' | 'melody' | 'length' | 'settings'): void {
   fold()
-  moreOpen.value = area === 'settings'
-  if (area === 'melody') void nextTick(() => { melodyMenu.value = true })
+  if (area === 'song') return
+  formMode.value = 'detailed'
+  insp.section.value = area === 'settings' ? 'fine' : area
 }
 
 const hasScore = computed(() => !!ws.formAbc.trim())
@@ -171,7 +189,7 @@ watchEffect(() => {
   if (notesView.engine.value !== 'ace_music') return
   ws.lyrics = lyrics.value
   ws.style = caption.value
-  ws.title = caption.value.split(/[,.\n]/)[0].trim().slice(0, 60)
+  ws.title = defaultTitle({ lyrics: lyrics.value, style: caption.value })
   ws.plan = 'full'
 })
 
@@ -214,6 +232,8 @@ function snapshotFor(p: Partial<AmGenerateParams>): Partial<AmGenerateParams> {
   if (p.cfgScale !== undefined) snap.cfgScale = cfgScale.value
   if (p.streaming !== undefined) snap.streaming = streaming.value
   if (p.lockCaption !== undefined) snap.lockCaption = lockCaption.value
+  // an undoable insert lets go of the cover's track (below)
+  if (coverSource.value) snap.cover = { ...coverSource.value }
   return snap
 }
 
@@ -231,6 +251,7 @@ function applyInsert(p: typeof store.pendingInsert) {
   const touched: string[] = []
   // a take's settings are for a song of its own: not a cover of another track
   if (undoable && coverSource.value) coverSource.value = null
+  if (p.cover) coverSource.value = { ...p.cover }
   if (p.caption != null) { caption.value = p.caption; touched.push('caption') }
   if (p.lyrics != null) { lyrics.value = p.lyrics; touched.push('lyrics') }
   if (p.duration !== undefined) { duration.value = p.duration; touched.push('duration') }
@@ -278,6 +299,69 @@ function applyInsert(p: typeof store.pendingInsert) {
   if (lit) void flashFields(touched)
 }
 watch(() => store.pendingInsert, applyInsert, { immediate: true })
+
+// ---- Presets: the form as it is, under a name, kept in this browser (as the other three forms keep theirs) ----
+// Not the notes: they are the shared score of Notes, not a setting. The melody way ('plan' / 'new') goes back only
+// while the notes are not sung, so a preset never sets the user's notes aside by itself.
+interface AmPreset {
+  name: string; caption: string; lyrics: string; duration: number | null; seed: number | null
+  bpm: number | null; keyscale: string; timesignature: number | null; melody: AmMelody
+  sampling: Record<AmStage, AmSampling>; sampler: string; steps: number | null; cfgScale: number | null
+  streaming: boolean; lockCaption: boolean
+}
+const PRESETS_KEY = 'ace_music_presets'
+const presets = ref<AmPreset[]>([])
+const selectedPresetName = ref('')
+try {
+  const raw = localStorage.getItem(PRESETS_KEY)
+  const list: unknown = raw ? JSON.parse(raw) : []
+  if (Array.isArray(list)) presets.value = list.filter((p): p is AmPreset => !!p && typeof (p as AmPreset).name === 'string')
+} catch { /* unreadable: start without presets */ }
+function storePresets(): void {
+  try { localStorage.setItem(PRESETS_KEY, JSON.stringify(presets.value)) } catch { /* not remembered */ }
+}
+function saveCurrentPreset(name: string): void {
+  name = name.trim()
+  if (!name) return
+  const preset: AmPreset = {
+    name, caption: caption.value, lyrics: lyrics.value, duration: duration.value, seed: seed.value,
+    bpm: bpm.value, keyscale: keyscale.value, timesignature: timesignature.value, melody: melody.value,
+    sampling: copySampling(), sampler: sampler.value, steps: steps.value, cfgScale: cfgScale.value,
+    streaming: streaming.value, lockCaption: lockCaption.value,
+  }
+  const i = presets.value.findIndex((p) => p.name === name)
+  if (i !== -1) presets.value[i] = preset
+  else presets.value.push(preset)
+  storePresets()
+  selectedPresetName.value = name
+}
+function applyPreset(name: string): void {
+  const p = presets.value.find((x) => x.name === name)
+  if (!p) return
+  selectedPresetName.value = name
+  // through the same insert as a reuse: the changed fields flash and the idea line's "Put back" brings the old values
+  // back. A preset saved with an empty description or words leaves the current text alone.
+  const params: Partial<AmGenerateParams> = {
+    duration: p.duration ?? null, seed: p.seed ?? null, bpm: p.bpm ?? null, keyscale: p.keyscale ?? '',
+    timesignature: p.timesignature ?? null, sampler: p.sampler ?? '', steps: p.steps ?? null, cfgScale: p.cfgScale ?? null,
+    streaming: p.streaming !== false, lockCaption: !!p.lockCaption,
+  }
+  if (p.caption?.trim()) params.caption = p.caption
+  if (p.lyrics?.trim()) params.lyrics = p.lyrics
+  if (p.sampling) params.sampling = { plan: { ...blank(), ...p.sampling.plan }, abc: { ...blank(), ...p.sampling.abc }, music: { ...blank(), ...p.sampling.music } }
+  if (!ws.sung && (p.melody === 'plan' || p.melody === 'new') && p.melody !== melody.value) params.melody = p.melody
+  store.requestInsert(params, { undoable: true })
+  // the line under the header names the preset (the form takes the insert in its watcher, before the next render)
+  void nextTick(() => { if (store.insertUndo) noteInsert('ace_music', toRaw(store.insertUndo), { kind: 'preset', name }) })
+}
+// what the form holds, for the Assistant window's "will be replaced"
+watchEffect(() => publishFormFields('ace_music', { style: !!caption.value.trim(), lyrics: !!lyrics.value.trim(), tempo: false }))
+function deletePreset(name: string): void {
+  presets.value = presets.value.filter((p) => p.name !== name)
+  storePresets()
+  if (selectedPresetName.value === name) selectedPresetName.value = ''
+}
+
 // what an insert would overwrite
 watchEffect(() => { store.formHasText = !!(caption.value.trim() || lyrics.value.trim()) })
 
@@ -290,6 +374,13 @@ const byScore = computed(() => !coverSource.value && ws.sung && hasScore.value)
 /** Sung to the notes, the notes set the length, the tempo, the key and the metre (utils/notesFrame): the form shows
  *  theirs, read-only, and keeps its own values for when the notes are set aside. null when not sung to notes. */
 const scoreFrame = computed(() => (byScore.value ? notesFrame(ws.formAbc) : null))
+/** Sung to the notes with no words: the vocal voice is emptied before sending (stores/aceMusic), so with no instrument
+ *  part in the notes only their chords, tempo and key reach the engine. The bottom bar says so. */
+const chordsOnly = computed(() => {
+  if (!byScore.value || !noSungLines(lyrics.value.trim())) return false
+  const n = abcNoteCounts(ws.formAbc)
+  return n != null && n.ins === 0
+})
 /** The notes' key as the form shows it: "A дорийский" for a mode (the major or minor ACE Music gets for it is said under
  *  the row), the engine's spelling ("B♭ major") for the rest. */
 const scoreKeyText = computed(() => {
@@ -350,7 +441,7 @@ async function writeNotesOnly(confirmed = false): Promise<void> {
   const tooLong = textLimitError()
   if (tooLong) { error.value = tooLong; showArea('song'); return }
   const len = lengthOrError()
-  if (len === false) { showArea('song'); return }
+  if (len === false) { showArea('length'); return }
   if (hasScore.value && !confirmed && !window.confirm(t('aceMusic.sketch.replace'))) return
   const me = ++sketchRun
   const alive = (): boolean => me === sketchRun && sketch.running
@@ -430,7 +521,8 @@ async function writeNotesOnly(confirmed = false): Promise<void> {
     ws.sing()
     sayNotesReady()
   } catch (e) {
-    if (me === sketchRun) sketch.error = e instanceof Error ? e.message : String(e)
+    // in the app's words: what failed and what to do (its own checks already say it so)
+    if (me === sketchRun) sketch.error = notesWriteError(e, 'ACE Music', t, [t('aceMusic.sketch.lost'), t('aceMusic.sketch.failed')]).text
   } finally {
     // a newer run owns the state and the timer now
     if (me === sketchRun) {
@@ -549,7 +641,7 @@ async function submit(): Promise<void> {
   // sung to the notes: their length (the whole score), the form's own otherwise
   const fr = scoreFrame.value
   const len = fr ? fr.seconds : lengthOrError()
-  if (len === false) { showArea('song'); return }
+  if (len === false) { showArea('length'); return }
   if (melodyWay.value === 'mine' && !hasScore.value) { error.value = t('aceMusic.melody.hintNoNotes'); showArea('melody'); return }
   const bad = rangeError()
   if (bad) { error.value = bad; showArea('settings'); return }
@@ -628,7 +720,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => {
     rows: [
       { kind: 'select', id: 'sampler', label: t('aceMusic.more.params.sampler'), tech: 'sampler', value: sampler.value || 'ab3', def: 'ab3',
         options: [{ value: 'ab3', label: 'AB3' }, { value: 'euler16', label: 'Euler 16' }], set: (v) => { sampler.value = v === 'ab3' ? '' : v } },
-      { kind: 'slider', id: 'steps', label: t('aceMusic.more.params.steps'), tech: 'steps', value: num(steps.value), def: defaultSteps.value, min: 1, max: 50, step: 1, set: (v) => { steps.value = v } },
+      { kind: 'slider', id: 'steps', label: t('aceMusic.more.params.steps'), title: t('formMode.params.stepsTitle'), tech: 'steps', value: num(steps.value), def: defaultSteps.value, min: 1, max: 50, step: 1, set: (v) => { steps.value = v } },
       { kind: 'toggle', id: 'render_end', label: t('aceMusic.more.params.renderEnd'), tech: 'streaming=false', value: !streaming.value, def: false, set: (v) => { streaming.value = !v } },
       { kind: 'slider', id: 'cfg', label: t('aceMusic.more.params.cfg'), tech: 'cfg_scale', value: num(cfgScale.value), def: 1, min: 1, max: 10, step: 0.1, set: (v) => { cfgScale.value = v } },
     ],
@@ -636,16 +728,36 @@ const manualGroups = computed<ParamGroupSpec[]>(() => {
   return groups
 })
 const manualRows = computed(() => manualGroups.value.flatMap((x) => x.rows))
-const manualChanged = computed(() => manualRows.value.filter(rowChanged).length)
+const manualChanged = computed(() => manualRows.value.filter(rowMarked).length)
 function resetManual(): void {
   for (const r of manualRows.value) resetRow(r)
   // the "Notes" stage out of view: its values go too, or they would come back with the stage
   if (!abcStage.value) Object.assign(sampling.abc, blank())
 }
-const consoleOpen = ref(false)
-/** Something in Settings is not the usual: a dot on the button, so the closed panel hides no surprise. */
-const moreChanged = computed(() => manualChanged.value > 0 || seedValue() != null
-  || (!scoreFrame.value && (num(bpm.value) != null || !!keyscale.value || num(timesignature.value) != null)))
+/** The frame's hint under the inspector's parameters: what an empty field means now. */
+const frameHint = computed(() => (coverSource.value ? t('aceMusic.cover.frameHint') : byScore.value ? t('aceMusic.frameHintNotes') : t('aceMusic.form.frameHint')))
+/** The inspector's "Parameters": the musical frame (tempo, key, metre) and the seed. Sung to the notes, the frame
+ *  is the notes': shown, not editable. */
+const mainParams = computed<ParamRowSpec[]>(() => {
+  const fr = scoreFrame.value
+  const auto = t('aceMusic.autoModel')
+  const fromNotes = (v: string) => ({ disabled: true, why: `${v || auto} · ${t('aceMusic.fromNotes')}` })
+  return [
+    { kind: 'slider', id: 'bpm', label: t('aceMusic.bpm'), tech: 'bpm', value: num(bpm.value), def: 0, auto, min: 30, max: 300, step: 1,
+      set: (v) => { bpm.value = v }, ...(fr ? fromNotes(fr.bpm != null ? String(fr.bpm) : '') : {}) },
+    { kind: 'select', id: 'key', label: t('aceMusic.key'), tech: 'keyscale', value: keyscale.value, def: '',
+      options: [{ value: '', label: auto }, ...KEYS.map((k) => ({ value: k, label: k }))], set: (v) => { keyscale.value = v }, ...(fr ? fromNotes(scoreKeyText.value) : {}) },
+    { kind: 'select', id: 'metre', label: t('aceMusic.metre'), tech: 'timesignature', value: timesignature.value == null ? '' : String(timesignature.value), def: '',
+      options: [{ value: '', label: auto }, ...METRES.map((m) => ({ value: String(m), label: m === 6 ? '6/8' : `${m}/4` }))],
+      set: (v) => { timesignature.value = v ? Number(v) : null }, ...(fr ? fromNotes(fr.metre) : {}) },
+    { kind: 'slider', id: 'seed', label: t('aceMusic.seed'), tech: 'seed', value: num(seed.value), def: 0, auto: t('aceMusic.seedPlaceholder'), min: 0, max: 2147483647, step: 1,
+      set: (v) => { seed.value = v } },
+  ]
+})
+/** Sent too, and not said by the simple sheet: the key and the metre. */
+const paramsHidden = computed(() => mainParams.value.filter((r) => (r.id === 'key' || r.id === 'metre') && rowMarked(r)).length)
+/** The seed row of "Parameters": the sheet's bottom line shows the same value and sets it through the same `set`. */
+const seedRow = computed(() => mainParams.value.find((r) => r.id === 'seed') as ParamSlider)
 // a track made the cover's source (the Cover menu, a file, a track's menu): the Melody button says it, in view
 watch(coverSource, (c) => { if (c) { coverOpen.value = false; fold() } })
 /** A track picked in the library: it is the cover's source (its id is in the audio url). */
@@ -656,10 +768,6 @@ function onPicked(payload: { sourceUrl: string; sourceLabel: string }): void {
   const m = /\/tracks\/(\d+)\//.exec(payload.sourceUrl)
   if (m) store.requestCover({ trackId: Number(m[1]), title: payload.sourceLabel, origin: null }, lyrics.value)
 }
-const requestLine = computed(() => [
-  { k: 'melody', v: coverSource.value ? 'cover' : byScore.value ? 'notes' : melody.value, set: false },
-  ...changedParts(manualRows.value),
-])
 
 // ---- the engine's example songs ----
 const examples = ref<AmExample[]>([])
@@ -698,9 +806,10 @@ const lyricWant = computed<{ text: string; nth: number } | null>(() => {
   const ui = ws.editor?.ui
   return ui?.view === 'simple' ? ui.simpleLine ?? null : null
 })
-/** The header's button: unfolding closes Settings and the Melody panel, so nothing hidden stays open. */
+/** The header's button: unfolding closes the Melody panel, so nothing hidden stays open ("Advanced" keeps its own
+ *  remembered state: it is out of sight while the words are unfolded). */
 function onUnfold(): void {
-  if (!unfolded.value) { moreOpen.value = false; melodyMenu.value = false }
+  if (!unfolded.value) melodyMenu.value = false
   toggleUnfold()
 }
 /** The unfolded row's buttons: the form comes back and the focus goes to the field (the style, or the Melody button). */
@@ -717,8 +826,12 @@ const DOT = 'mt-0.5 h-4 w-4 shrink-0 rounded-full border-2'
 const DOT_ON = 'border-accent1 bg-accent1 shadow-[inset_0_0_0_3px_var(--color-panel)]'
 const DOT_OFF = 'border-text-dim/60'
 const QUIET = 'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-40 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0'
-const PILL = 'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-panel-2 px-2.5 text-xs transition-colors hover:border-text-dim/60 focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-40'
-const melodyMenu = ref(false)
+/** The Melody section open in the inspector ("Detailed"): what the old panel's open state was. Closing is the
+ *  accordion's (another section opens), so a "close" here only tidies up (the watchers below). */
+const melodyMenu = computed<boolean>({
+  get: () => formMode.value === 'detailed' && insp.section.value === 'melody',
+  set: (open) => { if (open) { formMode.value = 'detailed'; insp.section.value = 'melody' } },
+})
 /** "Cover" picked with no track yet: the way stays checked on its two sources. Not kept over a reload. */
 const coverOpen = ref(false)
 /** "Mine" was picked with no notes yet: the way stays checked on the ways to them. Not kept over a reload. */
@@ -874,7 +987,11 @@ function sayNotesReady(): void {
 onBeforeUnmount(() => { if (notesReadyTimer) clearTimeout(notesReadyTimer) })
 /** Stopped: Create starts the engine; one dim line under it says what that costs (as in the other forms). */
 const engineStopped = computed(() => (useOrchestratorStore().statuses.ace_music?.status ?? 'stopped') === 'stopped')
-const createText = computed(() => createLabel(coverSource.value ? t('aceMusic.cover.generate') : t('aceMusic.generate')))
+// says when the next take sings the form's notes; set aside, the button stays plain and a line says so (footer)
+const createText = computed(() => createLabel(coverSource.value ? t('aceMusic.cover.generate') : byScore.value ? t('notesHead.create') : t('aceMusic.generate'), byScore.value))
+/** Create's tooltip: its text, then its shortcut (the template adds the keys). */
+const createTitle = computed(() => createText.value)
+const notesAsideByCreate = computed(() => hasScore.value && !ws.sung && !coverSource.value)
 /** One quiet line under the Melody button: ACE Music writing the notes, or the notes ready. */
 const statusLine = computed(() => {
   if (sketch.running) return `${t('aceMusic.sketch.running')} ${sketchLine.value}`
@@ -910,7 +1027,12 @@ const choicesSummary = computed(() => ({
 }))
 
 // ---- help ----
-const helpOpen = ref<null | 'text' | 'melody' | 'advanced'>(null)
+const helpOpen = ref<null | 'style' | 'lyrics' | 'melody' | 'advanced'>(null)
+/** An example from the help goes into its field (undoable, as a preset is), and the help closes. */
+function useHelpExample(field: 'caption' | 'lyrics', text: string): void {
+  store.requestInsert({ [field]: text }, { undoable: true })
+  helpOpen.value = null
+}
 const fmt = (n: number): string => String(n)
 /** A field's defaults for the help: per stage, or the one value. */
 function helpDefaults(key: string): string {
@@ -933,35 +1055,70 @@ function applyHelpFix(id: string): void {
   helpOpen.value = null
 }
 
-const INPUT = 'w-full rounded-lg border border-border bg-panel-2 px-3 py-2 text-sm text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none'
-const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-sm tabular-nums text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-none'
+const INPUT = 'w-full rounded-[10px] border border-border bg-panel-2 px-3.5 py-2.5 text-[14.5px] leading-[1.6] text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-1 focus:outline-accent1'
+const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-sm tabular-nums text-text placeholder:text-text-dim/70 focus:border-accent1 focus:outline-1 focus:outline-accent1'
+
+// ---- the sheet: its bottom line, its empty state, and the inspector's section values ----
+/** The bottom line: the melody, the length and the tempo; each opens its inspector section. */
+const summaryItems = computed<SummaryItem[]>(() => [
+  { label: t('sheet.melody'), value: melodyValue.value, section: 'melody' },
+  { label: t('sheet.length'), value: lengthValue.value, section: 'length' },
+  { label: t('sheet.tempo'), value: scoreFrame.value?.bpm != null ? String(scoreFrame.value.bpm) : num(bpm.value) != null ? String(bpm.value) : t('aceMusic.autoModel'), section: 'params' },
+])
+/** The Parameters header, closed: the tempo, the key and the metre (each "auto" while the model picks it). */
+const paramsValue = computed(() => {
+  const auto = t('aceMusic.autoModel')
+  const fr = scoreFrame.value
+  if (fr) return [fr.bpm ?? auto, scoreKeyText.value || auto, fr.metre || auto].join(' · ')
+  const m = num(timesignature.value)
+  return [num(bpm.value) ?? auto, keyscale.value || auto, m == null ? auto : m === 6 ? '6/8' : `${m}/4`].join(' · ')
+})
+/** No words yet and nothing asked of the sheet: "Where to start" stands in the words' place (a cover keeps its own). */
+const ownStart = ref(false)
+const sheetEmpty = computed(() => !ownStart.value && !coverSource.value && !lyrics.value.trim())
+/** Blocks | Text: on an empty sheet the pick opens the words in that view (empty), as "Paste your text" does. */
+function pickView(v: 'blocks' | 'text'): void {
+  if (sheetEmpty.value) ownStart.value = true
+  lyricsView.value = v
+}
+/** "Paste your text" (the text view) or "Start with a verse" (a first verse block): the sheet opens on the words. */
+function startOwnText(view: 'text' | 'blocks', first: 'Verse' | 'Chorus' = 'Verse'): void {
+  ownStart.value = true
+  lyricsView.value = view
+  if (view === 'blocks') lyrics.value = `[${first}]\n`
+  void nextTick(() => document.querySelector<HTMLElement>('#am-panel-song textarea')?.focus())
+}
+/** The melody beside the lines: while the song is sung by the form's notes (the Create button's "by the notes"). */
+/** The words are wide enough for the strips (the sheet says): the switch is shown only then. */
+const stripsFit = ref(true)
+const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
 </script>
 
 <template>
   <div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-    <div class="flex flex-col rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1">
-      <!-- The engine's example songs at the left, Settings at the right, as one row (YuE2's header); out of sight while
-           the lyrics are unfolded over the whole form -->
-      <div v-show="!unfolded" class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-3 py-2.5">
+    <!-- The song sheet: the examples and the mode on top, the idea, the style's description, then the words (the
+         sheet's one scroll) and the bottom bar with Create. "Detailed" adds the inspector beside it (teleported below).
+         Spacing: engineForm.css -->
+    <div v-ef-panel class="ef-panel flex flex-col overflow-hidden rounded-xl border border-border bg-panel lg:min-h-0 lg:flex-1" @keydown="onCreateShortcut" :class="{ 'ef-unfolded': unfolded }">
+      <div v-show="!unfolded" class="ef-head flex shrink-0 flex-wrap items-center border-b border-border" data-assist-form="ace_music">
         <button
           v-if="examples.length" type="button"
-          class="inline-flex h-[1.875rem] items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
+          class="inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
           :class="examplesOpen ? 'border-accent1/60 bg-accent1/10 text-text' : 'border-border text-text-dim hover:text-text'"
           :aria-expanded="examplesOpen" aria-controls="am-examples" @click="examplesOpen = !examplesOpen"
-        >{{ t('aceMusic.examples.title') }}<ChevronIcon class="h-3.5 w-3.5 shrink-0 transition-transform" :class="examplesOpen && 'rotate-180'" /></button>
-        <div class="ms-auto flex items-center gap-1">
-          <button
-            ref="moreBtn" type="button" class="relative inline-flex h-[1.875rem] w-[1.875rem] items-center justify-center rounded-lg border text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
-            :class="moreOpen ? 'border-accent1/60 bg-accent1/10 text-text' : 'border-border text-text-dim hover:text-text'" :aria-expanded="moreOpen" aria-controls="am-more" :title="t('yueGen.more')"
-            :aria-label="moreChanged ? `${t('yueGen.more')}, ${t('yueGen.tabs.changed')}` : t('yueGen.more')" @click="toggleMore"
-          >
-            <SlidersIcon class="h-3.5 w-3.5 shrink-0" />
-            <span v-if="moreChanged" class="absolute -end-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent2" aria-hidden="true"></span>
-          </button>
+        ><span class="ef-long">{{ t('aceMusic.examples.title') }}</span><span class="ef-short" aria-hidden="true">{{ t('aceMusic.examples.short') }}</span><ChevronIcon class="h-3.5 w-3.5 shrink-0 transition-transform" :class="examplesOpen && 'rotate-180'" /></button>
+        <!-- the assistant: its window writes the description and the lyrics into the sheet -->
+        <AssistantButton engine="ace_music" />
+        <div class="ms-auto flex items-center gap-2">
+          <FormModeToggle />
+          <PresetMenu compact :presets="presets" :selected="selectedPresetName" @apply="applyPreset" @save="saveCurrentPreset" @remove="deletePreset" />
         </div>
       </div>
+      <!-- what the last insert was (the assistant, a preset, an example), with Put back; the assistant's progress line -->
+      <AssistantNote v-show="!unfolded" engine="ace_music" />
+      <AssistantDialog engine="ace_music" :has-examples="examples.length > 0" />
       <!-- "Cover": which track's notes the next takes follow, and the way back to a song of its own -->
-      <div v-if="coverSource" v-show="!unfolded" class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-2 text-xs">
+      <div v-if="coverSource" v-show="!unfolded" class="ef-banner flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border py-2 text-[13px]">
         <PianoKeysIcon class="h-4 w-4 shrink-0 text-text-dim" />
         <p class="min-w-0 flex-1 text-text-dim" role="status">{{ t('aceMusic.cover.banner', { title: coverSource.title }) }}</p>
         <button
@@ -970,12 +1127,38 @@ const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 tex
         ><span aria-hidden="true">✕</span></button>
       </div>
 
-      <div class="relative flex min-h-0 flex-1 flex-col">
-      <!-- The song itself. The words take the height that is left; the style, the Melody button and the length sit under
-           them. It scrolls only when the window is too low for all of it -->
-      <div id="am-panel-song" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+      <!-- Style: the description, one line folded (the same block as the other engines' style), the whole of it with
+           "Keep my style as written" unfolded -->
+      <SoundRow
+        v-show="!unfolded" text :model-value="caption" :label="t('sheet.style')" :placeholder="t('aceMusic.stylePlaceholder')"
+        editor-id="am-caption" :hint="t('sheet.styleHint.ace_music')"
+        :class="{ 'idea-flash': flash.caption || flash.lock, 'idea-writing': writingField('ace_music') === 'style' }"
+      >
+        <template #actions><HelpIconButton :topic="t('sheet.style')" @click="helpOpen = 'style'" /></template>
+        <!-- kept as written: said on the folded line too, as the box lives in the editor -->
+        <template v-if="lockCaption" #folded>
+          <span class="shrink-0 whitespace-nowrap text-[13px] text-text-dim" aria-hidden="true">{{ t('sheet.styleKept') }}</span>
+        </template>
+        <textarea id="am-caption" v-model="caption" rows="2" :class="[INPUT, { 'idea-flash': flash.caption }]" class="ef-field block min-h-0 resize-none py-[7px] text-[14px] leading-[22px]" :placeholder="t('aceMusic.stylePlaceholder')"></textarea>
+        <label class="ef-check flex min-h-7 cursor-pointer items-center gap-2.5 text-[13.5px] text-text-dim" :class="{ 'idea-flash': flash.lock }" :title="t('aceMusic.lockCaptionHint')">
+          <input v-model="lockCaption" type="checkbox" class="h-4 w-4 rounded border-border accent-accent1" />
+          {{ t('aceMusic.lockCaption') }}
+        </label>
+        <p v-if="coverSource" class="ef-hint text-text-dim">{{ t('aceMusic.cover.styleHint') }}</p>
+      </SoundRow>
+      <!-- "Sing to these notes": a take's notes, words and style are here; one dim line under the style, no box -->
+      <div v-if="store.taken" v-show="!unfolded" class="shrink-0 border-b border-border px-4 py-1.5">
+        <NotesTakenLine
+          :n="store.taken.n" :title="store.taken.title" :open="notesView.isOpen.value && ws.mode === 'form'"
+          @open="notesView.open({ engine: 'ace_music' })" @undo="store.cancelTaken()"
+        />
+      </div>
+
+      <div class="ef-stage relative flex min-h-0 flex-1 flex-col">
+      <!-- the words: the sheet's one scroll -->
+      <div id="am-panel-song" class="ef-body flex min-h-0 flex-1 flex-col overflow-y-auto">
         <!-- the engine's own example songs: pick one to fill the style and the lyrics ("Put back" undoes it) -->
-        <div v-if="examplesOpen && examples.length" v-show="!unfolded" id="am-examples" class="shrink-0 space-y-2 rounded-lg border border-border bg-panel-2/40 p-2.5">
+        <div v-if="examplesOpen && examples.length" v-show="!unfolded" id="am-examples" class="ef-span shrink-0 space-y-2.5 rounded-lg border border-border bg-panel-2/40 p-3">
           <div class="grid grid-cols-2 gap-2">
             <label class="space-y-1 text-xs text-text-dim">{{ t('aceMusic.examples.language') }}
               <select v-model="exLanguage" :class="SMALL">
@@ -996,64 +1179,123 @@ const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 tex
               <option v-for="e in exList" :key="e.id" :value="e.id">{{ e.language }} · {{ e.style || e.family }} · {{ e.caption.slice(0, 50) }}</option>
             </select>
           </label>
-          <button type="button" class="rounded-lg border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2 disabled:opacity-40" :disabled="!exPicked" @click="useExample">{{ t('aceMusic.examples.use') }}</button>
+          <button type="button" class="h-8 rounded-lg border border-border px-3 text-[13px] text-text hover:bg-panel-2 disabled:opacity-40" :disabled="!exPicked" @click="useExample">{{ t('aceMusic.examples.use') }}</button>
         </div>
 
-        <div class="flex flex-col gap-1.5 lg:min-h-48 lg:flex-1">
-          <div class="flex items-center gap-2">
-            <label for="am-lyrics" class="shrink-0 text-[13px] font-medium text-text">{{ t('aceMusic.lyrics') }}</label>
-            <div v-roving class="ms-auto inline-flex shrink-0 overflow-hidden rounded-md border border-border text-xs" role="radiogroup" :aria-label="t('yueGen.sheet.view')">
+        <div class="ef-main ef-group gap-2">
+          <!-- the words' row, the same in every engine's sheet (an empty sheet too: the view is a way in) -->
+          <div class="ef-gtitle !mb-0.5">
+            <label for="am-lyrics" class="ef-gtitle-text">{{ t('aceMusic.lyrics') }}</label>
+            <!-- sung by the notes: their melody beside each line, or the words alone (only the blocks have the strips) -->
+            <span class="ms-auto"></span>
+            <MelodySwitch v-if="byScore && lyricsView === 'blocks' && stripsFit" />
+            <div v-roving class="ef-seg inline-flex shrink-0 overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('yueGen.sheet.view')">
               <button
                 v-for="v in (['blocks', 'text'] as const)" :key="v" type="button" role="radio" :aria-checked="lyricsView === v"
-                class="px-2 py-0.5 transition-colors" :class="lyricsView === v ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:text-text'"
-                @click="lyricsView = v"
+                class="transition-colors" :class="lyricsView === v ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:text-text'"
+                @click="pickView(v)"
               >{{ t(`yueGen.sheet.${v}`) }}</button>
             </div>
             <!-- the words over the whole form column, and back (lg up) -->
-            <LyricsUnfoldButton :unfolded="unfolded" controls="am-panel-song" @toggle="onUnfold" />
-            <HelpIconButton :topic="t('aceMusic.lyrics')" @click="helpOpen = 'text'" />
+            <LyricsUnfoldButton v-if="!sheetEmpty" :unfolded="unfolded" controls="am-panel-song" @toggle="onUnfold" />
+            <HelpIconButton :topic="t('aceMusic.lyrics')" @click="helpOpen = 'lyrics'" />
           </div>
           <!-- ACE Music's tags carry notes ("[Chorus - Full Band]"): the blocks show them and keep them -->
+          <!-- nothing yet: where to begin, in the words' place (an instrumental is a song left without words: "Paste
+               your text" opens the field for one) -->
+          <SheetStart v-if="sheetEmpty" engine="ace_music" :writing="writingField('ace_music') === 'lyrics'" @paste="startOwnText('text')" @verse="startOwnText('blocks')" @chorus="startOwnText('blocks', 'Chorus')" />
           <LyricsSheet
-            v-model="lyrics" annotated :view="lyricsView" input-id="am-lyrics" :flash="flash.lyrics" :line="lyricWant"
+            v-else v-model="lyrics" annotated :view="lyricsView" input-id="am-lyrics" :flash="flash.lyrics" :line="lyricWant"
+            :class="{ 'idea-writing': writingField('ace_music') === 'lyrics' }"
+            :melody="sheetMelody" @strips-fit="(fit: boolean) => (stripsFit = fit)" @notes="(focus) => notesView.open({ focus, engine: 'ace_music' })"
             :placeholder="t('aceGen.lyricsPlaceholder')" describedby="am-lyrics-hint"
           />
-          <p id="am-lyrics-hint" class="text-xs text-text-dim">{{ coverSource ? t('aceMusic.cover.lyricsHint') : t('aceMusic.lyricsHint') }}</p>
+          <!-- the tags' advice: on screen in "Text" (where they are typed), read with the field in "Blocks" (the blocks
+               name the sections themselves; the ? help says it too). In "Blocks" with no words yet, a newcomer still
+               sees that an empty song is an instrumental. A cover's own line always shows -->
+          <p v-if="!coverSource && lyricsView === 'blocks' && !lyrics.trim()" v-show="!sheetEmpty" id="am-lyrics-hint" class="ef-hint text-text-dim">{{ t('aceMusic.lyricsEmptyHint') }}</p>
+          <p v-else id="am-lyrics-hint" class="ef-hint text-text-dim" :class="{ 'sr-only': lyricsView === 'blocks' && !coverSource }">{{ coverSource ? t('aceMusic.cover.lyricsHint') : t('aceMusic.lyricsHint') }}</p>
         </div>
 
-        <div v-show="!unfolded" class="shrink-0 space-y-1.5">
-          <div class="flex items-center gap-2">
-            <label for="am-caption" class="shrink-0 text-[13px] font-medium text-text">{{ t('aceMusic.style') }}</label>
-            <span class="ms-auto"><HelpIconButton :topic="t('aceMusic.style')" @click="helpOpen = 'text'" /></span>
+        <!-- the notes' state and what ACE Music is doing with them, under the words -->
+        <template v-if="!unfolded || statusLine || sketch.error || store.transcribeError">
+          <!-- the words changed a lot while the song is sung to the notes (as in YuE2's form) -->
+          <NotesDriftNote v-if="lyricsDrift" @aside="setNotesAside" @keep="keepNotesForLyrics" />
+          <!-- the words and the style both changed: the notes were set aside by themselves, and the way back -->
+          <NotesAsideNote v-if="asideChanged" @sing="singTheNotes" />
+          <!-- "ACE Music writes, I fix" at work, then "Notes ready"; a cover's file on its way -->
+          <p v-if="statusLine" class="text-xs text-text-dim" role="status">{{ statusLine }}</p>
+          <p v-if="sketch.error" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed" role="alert">{{ sketch.error }}</p>
+          <p v-if="store.transcribeError" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed" role="alert">{{ store.transcribeError }}</p>
+        </template>
+        <!-- a cover's file: the Melody panel asks for it -->
+        <input ref="songFile" type="file" accept="audio/*" class="hidden" @change="onSongPicked" />
+        <!-- "Mine" → From a song: the song's notes -->
+        <input ref="notesFile" type="file" accept="audio/*" class="hidden" @change="onNotesFilePicked" />
+      </div>
+
+      <!-- Always in view: how many takes, and Create, in one row -->
+      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
+      <div v-ef-foot class="ef-foot sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 lg:static lg:bg-panel-2/60">
+        <p v-if="error" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed" role="alert">{{ error }}</p>
+        <!-- what the inspector holds, as one line: each value opens its section ("Detailed") -->
+        <SummaryLine v-if="!unfolded" :items="summaryItems" :changed="manualChanged" :changed-params="paramsHidden" :current="insp.shown.value" @open="insp.linkToggle">
+          <template #after><SeedInline id="am-seed-bar" :value="seedRow.value" @update="seedRow.set" /></template>
+        </SummaryLine>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <!-- lyrics unfolded: the style and the hidden choices as one thin line left of Create (the takes' count shows
+               on the button as "× n"); each folds the form back onto its field -->
+          <LyricsUnfoldSummary
+            v-if="unfolded" :style-text="caption" :summary="choicesSummary.text" :summary-label="choicesSummary.label"
+            @style="foldTo('#am-caption')" @summary="fold(); insp.open('melody')"
+          >
+            <template #icon>
+              <PianoKeysIcon class="h-3.5 w-3.5 shrink-0" :class="followsNotes ? 'text-status-done' : 'text-text-dim'" />
+            </template>
+          </LyricsUnfoldSummary>
+          <div v-else class="flex items-center gap-2.5 text-[13.5px]">
+            <span class="ef-takes-label text-text-dim">{{ t('aceMusic.takes') }}</span>
+            <div v-roving class="ef-seg ef-seg-big inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('aceMusic.takes')">
+              <button
+                v-for="n in [1, 2, 3, 4] as const" :key="n" type="button" role="radio" :aria-checked="count === n"
+                class="tabular-nums" :class="count === n ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2'"
+                @click="count = n"
+              >{{ n }}</button>
+            </div>
           </div>
-          <textarea id="am-caption" v-model="caption" rows="2" :class="[INPUT, { 'idea-flash': flash.caption }]" class="resize-y" :placeholder="t('aceMusic.stylePlaceholder')"></textarea>
-          <label class="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-text-dim" :class="{ 'idea-flash': flash.lock }" :title="t('aceMusic.lockCaptionHint')">
-            <input v-model="lockCaption" type="checkbox" class="h-4 w-4 rounded border-border accent-accent1" />
-            {{ t('aceMusic.lockCaption') }}
-          </label>
-          <p v-if="coverSource" class="text-xs text-text-dim">{{ t('aceMusic.cover.styleHint') }}</p>
-          <!-- "Sing to these notes": a take's notes, words and style are here; one dim line, no box -->
-          <NotesTakenLine
-            v-if="store.taken" :n="store.taken.n" :title="store.taken.title" :open="notesView.isOpen.value && ws.mode === 'form'"
-            @open="notesView.open({ engine: 'ace_music' })" @undo="store.cancelTaken()"
-          />
+          <!-- the one Create; beside the unfolded row it keeps to its own width -->
+          <button type="button" class="ef-go accent-gradient min-w-0 rounded-[10px] py-2.5 font-semibold text-white disabled:opacity-50" :title="`${createTitle} (${CREATE_KEYS})`" aria-keyshortcuts="Control+Enter Meta+Enter" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting || sketch.running" @click="submit">
+            {{ createText }}<span v-if="!submitting && count > 1" class="ms-1.5 font-normal">× {{ count }}</span>
+          </button>
         </div>
+        <!-- the one notice line, kept in its place when empty so the bar has one height in every engine (engineForm.css) -->
+        <div class="ef-notice">
+        <!-- sung to the form's notes: whose and how long, in one dim line (nothing when they are not sung, or a cover) -->
+        <!-- the notes in the session's place: the take being made, in the one notice line (useTakeMaking) -->
+        <p v-if="making.shown.value" role="status" class="ef-hint truncate tabular-nums text-text-dim" :title="making.text.value">{{ making.text.value }}</p>
+        <template v-else-if="byScore">
+          <NotesSungLine />
+          <!-- no words and no instrument part in the notes: only the chords go into the take -->
+          <p v-if="chordsOnly" class="ef-hint text-text-dim">{{ t('aceMusic.chordsOnlyNotice') }}</p>
+        </template>
+        <!-- notes in the form but set aside: this take's melody is the engine's own, said by the button -->
+        <p v-else-if="notesAsideByCreate" class="ef-hint text-text-dim">{{ t('notesAside.byCreate', { engine: 'ACE Music' }) }}</p>
+        <!-- stopped: Create starts the engine; what that costs, in one dim line -->
+        <EngineStartNotice v-else-if="engineStopped" model-id="ace_music" line />
+        </div>
+      </div>
+      </div>
+    </div>
 
-        <!-- whose melody the song gets: a button that says the choice and opens a panel above it -->
-        <!-- unfolded lyrics hide the button; the status and error lines under it stay -->
-        <div v-show="!unfolded || statusLine || sketch.error || store.transcribeError" class="shrink-0 space-y-2">
-          <div v-show="!unfolded" id="am-choices" class="relative flex flex-wrap gap-2">
-            <PopMenu
-              v-model:open="melodyMenu" :label="t('yueGen.melody.label')" :button-label="`${t('yueGen.melody.label')}: ${melodyValue}`"
-              :button-class="[PILL, 'flex-1', followsNotes && 'border-status-done/50', flash.melody && 'idea-flash']"
-            >
-              <template #button>
-                <span v-if="sketch.running" class="mx-0.5 h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-accent1/30 border-t-accent1 motion-reduce:animate-none" aria-hidden="true"></span>
-                <PianoKeysIcon v-else class="h-4 w-4 shrink-0" :class="followsNotes ? 'text-status-done' : 'text-text-dim'" />
-                <span id="am-melody-label" class="text-text-dim">{{ t('yueGen.melody.label') }}</span>
-                <span class="min-w-0 truncate font-semibold text-text">{{ melodyValue }}</span>
-                <ChevronIcon class="ms-auto h-3.5 w-3.5 shrink-0 text-text-dim" />
-              </template>
+    <!-- The inspector ("Settings ACE Music", "Detailed"): an accordion, one section open, in the page's inspector
+         column or drawer (CreatePage). Mounted in "Simple" too (its box is hidden then), so a check can open a field -->
+    <Teleport defer to="#sheet-insp-ace_music">
+      <InspectorPanel model-id="ace_music">
+        <InspectorSection
+          engine="ace_music" name="melody" :title="t('sheet.melody')" :value="melodyValue"
+          :open="insp.section.value === 'melody'" @toggle="toggleSection('melody')"
+        >
+          <div id="am-choices">
               <!-- four ways; no v-roving here: its arrow keys choose (click), and the second way starts writing notes -->
               <div class="space-y-0.5" role="radiogroup" aria-labelledby="am-melody-label">
                 <button type="button" role="radio" :aria-checked="melodyWay === 'model'" :disabled="sketch.running" :class="[RADIO, melodyWay === 'model' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickModelMelody">
@@ -1071,7 +1313,7 @@ const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 tex
                 <!-- notes left in the form, unused: how many, the way back to them, a look at them, and the way to be rid of them -->
                 <div v-if="melodyWay === 'model' && hasScore" class="pb-1 ps-7">
                   <p class="flex flex-wrap items-center gap-x-1.5 px-2 py-1 text-xs text-text-dim">
-                    <i18n-t keypath="notesAside.panelKept" tag="span"><template #bars><b class="font-medium tabular-nums text-text">{{ barsText }}</b></template></i18n-t>
+                    <i18n-t keypath="notesAside.panelKept" tag="span" scope="global"><template #bars><b class="font-medium tabular-nums text-text">{{ barsText }}</b></template></i18n-t>
                     <span aria-hidden="true">·</span>
                     <button
                       type="button" class="-my-1 inline-flex min-h-6 items-center rounded-md px-1 text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1"
@@ -1144,182 +1386,71 @@ const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 tex
               <div class="flex justify-end pt-1">
                 <HelpIconButton :topic="t('yueGen.melody.label')" @click="melodyMenu = false; helpOpen = 'melody'" />
               </div>
-            </PopMenu>
           </div>
-          <!-- the words changed a lot while the song is sung to the notes (as in YuE2's form) -->
-          <NotesDriftNote v-if="lyricsDrift" v-show="!unfolded" @aside="setNotesAside" @keep="keepNotesForLyrics" />
-          <!-- the words and the style both changed: the notes were set aside by themselves, and the way back -->
-          <NotesAsideNote v-if="asideChanged" v-show="!unfolded" @sing="singTheNotes" />
-          <!-- "ACE Music writes, I fix" at work, then "Notes ready"; a cover's file on its way -->
-          <p v-if="statusLine" class="text-xs text-text-dim" role="status">{{ statusLine }}</p>
-          <p v-if="sketch.error" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ sketch.error }}</p>
-          <p v-if="store.transcribeError" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed" role="alert">{{ store.transcribeError }}</p>
-        </div>
-
+        </InspectorSection>
+        <InspectorSection
+          engine="ace_music" name="length" :title="t('sheet.length')" :value="lengthValue"
+          :open="insp.section.value === 'length'" @toggle="toggleSection('length')"
+        >
         <!-- the length in seconds: common lengths, or the seconds themselves; Auto leaves it to the lyrics -->
-        <div v-if="scoreFrame" v-show="!unfolded" id="am-length" class="shrink-0 space-y-1">
-          <p class="flex items-baseline gap-2 text-[13px] text-text">
-            <span class="font-medium">{{ t('yueGen.length.label') }}</span>
-            <span class="tabular-nums">{{ lengthValue }}</span>
-          </p>
-          <p class="text-xs text-text-dim">{{ notesLengthHint }}</p>
+        <div v-if="scoreFrame" id="am-length" >
+          <p class="ef-label">{{ t('yueGen.length.label') }}</p>
+          <p class="text-[14.5px] font-semibold tabular-nums text-text">{{ lengthValue }}</p>
+          <p class="ef-hint mt-1 text-text-dim">{{ notesLengthHint }}</p>
         </div>
         <LengthRow
-          v-else v-show="!unfolded" id="am-length" class="shrink-0" :class="{ 'idea-flash': flash.duration }" input-id="am-length-seconds"
+          v-else id="am-length"  :class="{ 'idea-flash': flash.duration }" input-id="am-length-seconds"
           :model-value="duration ?? 60" :presets="LENGTH_CHIPS" :min="10" :max="600" :step="1"
           :hint="lengthRowHint" who="ACE Music" auto :is-auto="lengthIsAuto"
           @update:model-value="(s) => { duration = s }" @auto="duration = null"
         />
-        <!-- a cover's file: the Melody panel asks for it -->
-        <input ref="songFile" type="file" accept="audio/*" class="hidden" @change="onSongPicked" />
-        <!-- "Mine" → From a song: the song's notes -->
-        <input ref="notesFile" type="file" accept="audio/*" class="hidden" @change="onNotesFilePicked" />
-      </div>
-
-      <!-- Settings: what a song does not need to be made. The panel drops from the header over the words and scrolls
-           inside itself; the form keeps its height, Create stays in reach -->
-      <div v-show="moreOpen" class="absolute inset-0 z-30 bg-bg/60" aria-hidden="true" @click="moreOpen = false"></div>
-      <div
-        v-show="moreOpen" id="am-more" ref="morePanel" role="dialog" :aria-label="t('yueGen.more')" tabindex="-1"
-        class="absolute inset-x-0 top-0 z-30 flex max-h-full flex-col rounded-b-xl border-b border-text-dim/25 bg-panel shadow-2xl outline-none" @keydown.esc.stop="closeMore"
-      >
-        <div class="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
-          <p class="text-sm font-semibold text-text">{{ t('yueGen.more') }} <span class="ms-1 text-xs font-normal text-text-dim">ACE Music</span></p>
-          <button
-            type="button" class="ms-auto flex h-7 w-7 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
-            :title="t('common.close')" :aria-label="t('common.close')" @click="closeMore"
-          ><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
-        </div>
-        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4 pt-1">
-          <!-- the frame: empty = the model's choice (or the notes' own header when it sings by the notes) -->
-          <div class="space-y-1.5">
-            <p class="text-[13px] font-medium text-text">{{ t('aceMusic.form.frame') }}<span v-if="scoreFrame" class="ms-1.5 text-xs font-normal text-text-dim">· {{ t('aceMusic.fromNotes') }}</span></p>
-            <!-- sung to the notes: theirs, read-only (the form's own values stay for when the notes are set aside) -->
-            <div v-if="scoreFrame" class="grid grid-cols-3 gap-2">
-              <div class="space-y-1">
-                <label class="block text-xs text-text-dim" for="am-bpm">{{ t('aceMusic.bpm') }}</label>
-                <input id="am-bpm" :value="scoreFrame.bpm ?? ''" type="text" readonly aria-readonly="true" :class="[SMALL, 'cursor-default opacity-70']" :placeholder="t('aceMusic.autoModel')" />
-              </div>
-              <div class="space-y-1">
-                <label class="block text-xs text-text-dim" for="am-key">{{ t('aceMusic.key') }}</label>
-                <input id="am-key" :value="scoreKeyText" type="text" readonly aria-readonly="true" :class="[SMALL, 'cursor-default opacity-70']" :placeholder="t('aceMusic.autoModel')" :aria-describedby="scoreFrame.keyMode ? 'am-key-mode' : undefined" />
-              </div>
-              <div class="space-y-1">
-                <label class="block text-xs text-text-dim" for="am-metre">{{ t('aceMusic.metre') }}</label>
-                <input id="am-metre" :value="scoreFrame.metre" type="text" readonly aria-readonly="true" :class="[SMALL, 'cursor-default opacity-70']" :placeholder="t('aceMusic.autoModel')" />
-              </div>
+        </InspectorSection>
+        <InspectorSection
+          engine="ace_music" name="params" :title="t('sheet.params')" :value="paramsValue"
+          :open="insp.section.value === 'params'" @toggle="toggleSection('params')"
+        >
+          <div>
+            <div class="ef-params">
+              <ParamCell
+                v-for="row in mainParams" :key="row.id" :row="row" :field-id="`am-${row.id}`"
+                :class="{ 'idea-flash': (row.id === 'bpm' && flash.bpm) || (row.id === 'key' && flash.key) || (row.id === 'metre' && flash.metre) || (row.id === 'seed' && flash.seed) }"
+              >
+                <template v-if="row.id === 'seed'" #default="{ id }"><SeedField :id="id" :value="seedRow.value" :label="row.label" @update="seedRow.set" /></template>
+              </ParamCell>
             </div>
-            <p v-if="scoreFrame && scoreFrame.keyMode" id="am-key-mode" class="text-xs text-text-dim">{{ t('aceMusic.keyModeHint', { key: scoreKeyText, ace: scoreFrame.key }) }}</p>
-            <div v-else class="grid grid-cols-3 gap-2">
-              <div class="space-y-1">
-                <label class="block text-xs text-text-dim" for="am-bpm">{{ t('aceMusic.bpm') }}</label>
-                <input id="am-bpm" v-model.number="bpm" type="number" min="30" max="300" step="1" :class="[SMALL, { 'idea-flash': flash.bpm }]" :placeholder="t('aceMusic.autoModel')" />
-              </div>
-              <div class="space-y-1">
-                <label class="block text-xs text-text-dim" for="am-key">{{ t('aceMusic.key') }}</label>
-                <select id="am-key" v-model="keyscale" :class="[SMALL, { 'idea-flash': flash.key }]">
-                  <option value="">{{ t('aceMusic.autoModel') }}</option>
-                  <option v-for="k in KEYS" :key="k" :value="k">{{ k }}</option>
-                </select>
-              </div>
-              <div class="space-y-1">
-                <label class="block text-xs text-text-dim" for="am-metre">{{ t('aceMusic.metre') }}</label>
-                <select id="am-metre" v-model="timesignature" :class="[SMALL, { 'idea-flash': flash.metre }]">
-                  <option :value="null">{{ t('aceMusic.autoModel') }}</option>
-                  <option v-for="m in METRES" :key="m" :value="m">{{ m === 6 ? '6/8' : `${m}/4` }}</option>
-                </select>
-              </div>
-            </div>
-            <p class="text-xs text-text-dim">{{ coverSource ? t('aceMusic.cover.frameHint') : byScore ? t('aceMusic.frameHintNotes') : t('aceMusic.form.frameHint') }}</p>
-          </div>
-
-          <!-- the seed: empty lets the engine pick one for each take -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label for="am-seed" class="text-[13px] font-medium text-text">{{ t('aceMusic.seed') }}</label>
-            <input id="am-seed" v-model.number="seed" type="number" min="0" step="1" class="w-36 rounded-lg border border-border bg-panel-2 px-2 py-1.5 text-xs tabular-nums text-text" :class="{ 'idea-flash': flash.seed }" :placeholder="t('aceMusic.seedPlaceholder')" />
-          </div>
-
-          <!-- the tuning: every parameter of the three stages, in groups -->
-          <div id="am-panel-tuning" class="space-y-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <p class="text-[13px] font-medium text-text">{{ t('yueGen.tuningTitle') }}</p>
-              <HelpIconButton :topic="t('aceMusic.more.title')" @click="helpOpen = 'advanced'" />
-              <span class="ms-auto text-xs text-text-dim">{{ t('yueGen.manual.changed', { n: manualChanged, total: manualRows.length }) }}</span>
-              <button type="button" class="min-h-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text disabled:opacity-40" :disabled="!manualChanged" @click="resetManual">{{ t('yueGen.manual.reset') }}</button>
-              <button type="button" class="min-h-6 min-w-6 rounded-lg border border-border px-2 py-1 text-xs text-text-dim hover:text-text" :title="t('yueGen.manual.console')" :aria-label="t('yueGen.manual.console')" @click="consoleOpen = true"><span aria-hidden="true">⤢</span></button>
-            </div>
-            <ParamGroups :class="{ 'idea-flash': flash.more }" :groups="manualGroups" />
-            <p class="text-xs text-text-dim">
-              {{ t('aceMusic.more.loopDepth') }}
-              <router-link to="/models#ace-music" class="text-accent1-text underline-offset-2 hover:underline">{{ t('aceMusic.more.loopDepthLink') }}</router-link>
+            <p class="mt-1.5 text-xs text-text-dim">
+              <template v-if="scoreFrame">{{ t('aceMusic.fromNotes') }} · </template>{{ frameHint }}
             </p>
+            <p v-if="scoreFrame && scoreFrame.keyMode" id="am-key-mode" class="text-xs text-text-dim">{{ t('aceMusic.keyModeHint', { key: scoreKeyText, ace: scoreFrame.key }) }}</p>
           </div>
-        </div>
-      </div>
-      </div>
 
-      <!-- Always in view: how many takes, and Create, in one row -->
-      <!-- on a phone it sticks to the bottom of the screen with a solid background, so Create is always in reach -->
-      <div class="sticky bottom-0 z-10 shrink-0 space-y-2.5 rounded-b-xl border-t border-border bg-panel-2 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:bg-panel-2/60">
-        <p v-if="error" class="rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed" role="alert">{{ error }}</p>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <!-- lyrics unfolded: the style and the hidden choices as one thin line left of Create (the takes' count shows
-               on the button as "× n"); each folds the form back onto its field -->
-          <LyricsUnfoldSummary
-            v-if="unfolded" :style-text="caption" :summary="choicesSummary.text" :summary-label="choicesSummary.label"
-            @style="foldTo('#am-caption')" @summary="foldTo('#am-choices button[aria-expanded]')"
-          >
-            <template #icon>
-              <PianoKeysIcon class="h-3.5 w-3.5 shrink-0" :class="followsNotes ? 'text-status-done' : 'text-text-dim'" />
-            </template>
-          </LyricsUnfoldSummary>
-          <div v-else class="flex items-center gap-2 text-xs">
-            <span class="text-text-dim">{{ t('aceMusic.takes') }}</span>
-            <div v-roving class="inline-flex overflow-hidden rounded-lg border border-border" role="radiogroup" :aria-label="t('aceMusic.takes')">
-              <button
-                v-for="n in [1, 2, 3, 4] as const" :key="n" type="button" role="radio" :aria-checked="count === n"
-                class="min-w-8 px-2 py-1.5 tabular-nums" :class="count === n ? 'bg-accent1/20 font-medium text-text' : 'text-text-dim hover:bg-panel-2'"
-                @click="count = n"
-              >{{ n }}</button>
-            </div>
+        </InspectorSection>
+        <InspectorSection
+          engine="ace_music" name="fine" fill :title="t('sheet.fine')" :value="t('sheet.byDefault')" :changed="manualChanged"
+          :open="insp.section.value === 'fine'" @toggle="toggleSection('fine')" @reset="resetManual"
+        >
+          <!-- the tuning: every parameter of the three stages, in groups -->
+          <div id="am-panel-tuning" class="insp-fine">
+            <section class="insp-grp">
+              <h4 class="insp-gh">{{ t('yueGen.tuningTitle') }}<HelpIconButton class="self-center" :topic="t('aceMusic.more.title')" @click="helpOpen = 'advanced'" /></h4>
+              <ParamGroups dense :class="{ 'idea-flash': flash.more }" :groups="manualGroups" />
+              <p class="mt-2 text-xs text-text-dim">
+                {{ t('aceMusic.more.loopDepth') }}
+                <router-link to="/models#ace-music" class="text-accent1-text underline-offset-2 hover:underline">{{ t('aceMusic.more.loopDepthLink') }}</router-link>
+              </p>
+            </section>
           </div>
-          <!-- the one Create; beside the unfolded row it keeps to its own width -->
-          <button type="button" class="accent-gradient min-w-0 rounded-lg py-2.5 text-sm font-semibold text-white disabled:opacity-50" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting || sketch.running" @click="submit">
-            {{ createText }}<span v-if="!submitting && count > 1" class="ms-1.5 font-normal">× {{ count }}</span>
-          </button>
-        </div>
-        <!-- sung to the form's notes: whose and how long, in one dim line (nothing when they are not sung, or a cover) -->
-        <NotesSungLine v-if="byScore" />
-        <!-- stopped: Create starts the engine; what that costs, in one dim line -->
-        <EngineStartNotice v-if="engineStopped" model-id="ace_music" line />
-      </div>
-    </div>
-
+        </InspectorSection>
+      </InspectorPanel>
+    </Teleport>
     <LibraryPicker v-if="pickerFor" mode="pick" @pick="onPicked" @close="pickerFor = null" />
 
-    <ParamConsole
-      :open="consoleOpen" :title="t('aceMusic.more.consoleTitle')" :groups="manualGroups" :changed="manualChanged" :total="manualRows.length"
-      :request="requestLine" :note="t('aceMusic.more.sendsRest')" @close="consoleOpen = false" @reset="resetManual"
-    />
 
-    <HelpModal :open="helpOpen === 'text'" :title="t('aceMusic.help.text.title')" wide @close="helpOpen = null">
-      <HelpBody :lead="t('aceMusic.help.text.lead')">
-        <HelpSection :title="t('aceMusic.help.text.styleTitle')">
-          <HelpList :items="tm('aceMusic.help.text.style') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('aceMusic.help.text.lyricsTitle')">
-          <HelpTable
-            :columns="[{ key: 'tag', label: t('aceMusic.help.text.tagHeader'), mono: true, nowrap: true }, { key: 'purpose', label: t('aceMusic.help.text.purposeHeader') }]"
-            :rows="tm('aceMusic.help.text.rows') as { tag: string; purpose: string }[]"
-          />
-        </HelpSection>
-        <HelpSection :title="t('aceMusic.help.text.tipsTitle')" tone="tips">
-          <HelpList :items="tm('aceMusic.help.text.tips') as string[]" />
-        </HelpSection>
-        <HelpSection :title="t('aceMusic.help.text.langTitle')">
-          <HelpList :items="tm('aceMusic.help.text.lang') as string[]" />
-        </HelpSection>
-      </HelpBody>
+    <HelpModal :open="helpOpen === 'style'" :title="t('promptHelp.aceMusic.style.title')" wide @close="helpOpen = null">
+      <PromptHelp topic="aceMusic.style" pickable @pick="(text) => useHelpExample('caption', text)" />
+    </HelpModal>
+    <HelpModal :open="helpOpen === 'lyrics'" :title="t('promptHelp.aceMusic.lyrics.title')" wide @close="helpOpen = null">
+      <PromptHelp topic="aceMusic.lyrics" pickable @pick="(text) => useHelpExample('lyrics', text)" />
     </HelpModal>
     <HelpModal :open="helpOpen === 'melody'" :title="t('aceMusic.help.melody.title')" wide @close="helpOpen = null">
       <HelpBody :lead="t('aceMusic.help.melody.lead')">

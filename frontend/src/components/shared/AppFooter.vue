@@ -1,20 +1,17 @@
 <script setup lang="ts">
 // The footer: who made it, the app's promise (generation runs on this computer) and the licenses,
-// which the user otherwise never sees - the YuE2-3B weights are non-commercial, and the license of a
+// which the user otherwise never sees - the YuE2-3B weights have their own terms, and the license of a
 // generated track is the model's, not Remiqora's.
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../../stores/settings'
 import HelpModal from './HelpModal.vue'
+import { PAGE_EDGES } from '../../composables/pageEdges'
 
 const { t } = useI18n()
-const route = useRoute()
 const year = new Date().getFullYear()
 const settings = useSettingsStore()
 const open = ref(false)
-// under a wide page (route meta, see App.vue) the footer keeps that page's edges, not the narrow column's
-const wide = computed(() => route.meta.wide === true)
 
 interface LicenseRow {
   name: string
@@ -31,9 +28,10 @@ interface LicenseRow {
 const rows: LicenseRow[] = [
   { name: 'Remiqora', license: 'MIT', url: 'https://github.com/inikolax/remiqora/blob/master/LICENSE', note: 'footer.remiqoraNote' },
   // the engines in the rail's order, then the models that help them, then the runtimes
-  { name: 'YuE2-3B', license: 'CC BY-NC 4.0', url: 'https://creativecommons.org/licenses/by-nc/4.0/', note: 'footer.yueNote' },
+  // the creator permission is in the GitHub MODEL_LICENSE, not in the Hugging Face copy (checked 2026-12-14)
+  { name: 'YuE2-3B', license: 'CC BY-NC 4.0 + creator permission', url: 'https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE', note: 'footer.yueNote' },
   { name: 'ACE Music V1 Flash', license: 'ACE Music v1 Flash Community License', url: 'https://acemusic.ai', note: 'footer.aceMusicNote', site: 'https://acemusic.ai', siteText: 'ACE Music' },
-  { name: 'ACE-Step 1.5', license: 'MIT', url: 'https://github.com/ace-step/ACE-Step-1.5', note: 'footer.aceNote' },
+  { name: 'ACE-Step 1.5', license: 'MIT', url: 'https://github.com/ACE-Music/ACE-Step-1.5', note: 'footer.aceNote' },
   { name: 'Stable Audio 3', license: 'Stability AI Community License', url: 'https://stability.ai/community-license-agreement', note: 'footer.sa3Note' },
   // licences as the model cards on Hugging Face give them (checked 2026-11-19)
   { name: 'SheetSage2', license: 'CC BY-NC 4.0', url: 'https://huggingface.co/audio-cpp/SheetSage2-GGUF', note: 'footer.sheetsageNote' },
@@ -42,16 +40,18 @@ const rows: LicenseRow[] = [
   { name: 'Qwen3.5', license: 'Apache-2.0', url: 'https://huggingface.co/Qwen/Qwen3.5-2B', note: 'footer.qwenNote' },
   { name: 'audio.cpp', license: 'Apache-2.0', url: 'https://github.com/0xShug0/audio.cpp', note: 'footer.audiocppNote' },
   { name: 'stable-diffusion.cpp', license: 'MIT', url: 'https://github.com/leejet/stable-diffusion.cpp', note: 'footer.sdcppNote' },
-  { name: 'Demucs', license: 'MIT', url: 'https://github.com/adefossez/demucs', note: 'footer.demucsNote' },
+  { name: 'Demucs', license: 'MIT (code)', url: 'https://github.com/adefossez/demucs#license', note: 'footer.demucsNote' },
   { name: 'FFmpeg', license: 'GPL', url: 'https://ffmpeg.org/legal.html', note: 'footer.ffmpegNote' },
   { name: 'footer.fontsName', license: 'SIL OFL 1.1', url: 'https://openfontlicense.org/open-font-license-official-text/', note: 'footer.fontsNote', translated: true },
 ]
 </script>
 
 <template>
-  <footer class="border-t border-border/60">
-    <div class="mx-auto flex w-full flex-col items-center gap-3 px-4 py-5 text-xs text-text-dim sm:flex-row sm:gap-6 sm:px-6" :class="wide ? 'max-w-[1920px] 2xl:px-8' : 'max-w-7xl'">
-      <div class="flex items-center gap-2">
+  <!-- The same thin line on every page. From lg it is pinned to the window's bottom and is exactly --footer-h high (see
+       App.vue), so nothing in it wraps: a long translation is cut short. Under lg it ends the page and may wrap. -->
+  <footer class="shrink-0 border-t border-border bg-bg lg:sticky lg:bottom-0 lg:z-30 lg:h-[var(--footer-h)]">
+    <div class="flex w-full flex-wrap items-center gap-x-6 gap-y-1 py-2 text-xs text-text-dim lg:h-full lg:flex-nowrap lg:py-0 lg:whitespace-nowrap" :class="PAGE_EDGES">
+      <div class="flex shrink-0 items-center gap-2">
         <span class="accent-gradient flex h-5 w-5 shrink-0 items-center justify-center rounded-md">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M7 19V5h5.5a3.75 3.75 0 0 1 0 7.5H7M12.5 12.5 17 19" />
@@ -60,20 +60,20 @@ const rows: LicenseRow[] = [
         <span><span class="font-medium text-text">Remiqora</span> · © {{ year }} {{ t('footer.author') }}</span>
       </div>
 
-      <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 sm:me-auto">
+      <div class="min-w-0 sm:me-auto">
         <span class="flex items-center gap-1.5" :title="t('footer.localHint')">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="shrink-0" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3ZM9 12l2 2 4-4" />
           </svg>
-          {{ t('footer.local') }}
+          <span class="min-w-0 truncate">{{ t('footer.local') }}</span>
         </span>
       </div>
 
-      <button type="button" class="py-1.5 hover:text-text" :title="t('footer.artistEdit')" @click="settings.openDialog()">
+      <button type="button" class="min-w-0 truncate py-1.5 hover:text-text" :title="t('footer.artistEdit')" @click="settings.openDialog()">
         {{ t('footer.artist') }}: <span :class="settings.artist ? 'text-text' : 'text-text-dim'">{{ settings.artist || t('footer.artistUnset') }}</span> ✎
       </button>
       <!-- it opens a dialog, it goes nowhere: a button, not a link to "#" -->
-      <button type="button" class="py-1.5 text-accent1-text hover:underline" aria-haspopup="dialog" @click="open = true">{{ t('footer.licenses') }}</button>
+      <button type="button" class="shrink-0 py-1.5 text-accent1-text hover:underline" aria-haspopup="dialog" @click="open = true">{{ t('footer.licenses') }}</button>
     </div>
 
     <HelpModal :open="open" :title="t('footer.licenses')" @close="open = false">

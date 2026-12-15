@@ -31,6 +31,13 @@ export function cutWords(text: string, max = 5): string {
   return out.replace(EDGE, '')
 }
 
+const CONSONANTS = /^[bcdfghjklmnpqrstvwxzбвгджзйклмнпрстфхцчшщъь\s]+$/
+/** A line that is a hum or a vocalise ("Mmmm", "Шшш", "Ooooh", "А-а-а-а"): sung, but no name. */
+function isVocalise(key: string): boolean {
+  const letters = key.replace(/\s+/g, '')
+  return CONSONANTS.test(key) || (/(.)\1\1/u.test(letters) && new Set(letters).size <= 2)
+}
+
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 interface Line { text: string; key: string; section: string }
@@ -42,10 +49,16 @@ function sungLines(lyrics: string): Line[] {
   for (const raw of (lyrics || '').split(/\r?\n/)) {
     const line = raw.trim()
     if (!line) continue
-    if (/^[[(].*[\])]$/.test(line)) { section = line.replace(EDGE, ''); continue }
-    const text = line.replace(/\s*[[(]\s*(?:x\s*\d+|\d+\s*x|repeat)[^\])]*[\])]\s*$/i, '').replace(EDGE, '')
+    if (/^[[(].*[\])]$/.test(line)) {
+      // the note after a tag's dash ("Verse 1 - Build to Chorus") is not the section's name
+      section = line.replace(EDGE, '').split(/\s+[-–—]\s+/)[0]
+      continue
+    }
+    const text = line.replace(/\s*[[(]\s*(?:x\s*\d+|\d+\s*x|repeat)[^\])]*[\])]\s*$/i, '')
+      // the backing voice's echo ("Тик-так (Тик-так)") is not part of the line's name
+      .replace(/\s*\([^)]*\)/g, '').replace(EDGE, '')
     const key = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim()
-    if (key) out.push({ text, key, section })
+    if (key && !isVocalise(key)) out.push({ text, key, section })
   }
   return out
 }
@@ -70,7 +83,10 @@ export function hookTitle(lyrics: string, max = 5): string {
 /** The user's own words as a short name: service tags dropped, the first phrase (or about six words). */
 export function ideaTitle(text: string, max = 6): string {
   const body = squash((text || '').replace(SERVICE_TAGS, ''))
-  return capital(cutWords(body, max))
+  const name = cutWords(body, max)
+  // "Anguished, emotional Russian alternative rock from…": the first phrase alone says too little, so cut by words
+  if (words(name).length === 1 && words(body).length > max) return capital(cutWords(body.replace(/[,;:–—]/g, ' '), max))
+  return capital(name)
 }
 
 /** The name a new take gets: the hook for a song with lyrics, else the idea, else the style. */

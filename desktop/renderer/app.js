@@ -143,7 +143,7 @@
         ${pickRow({ id: 'yue2', checked: sel.yue2, fixed: inst.yue2 && 'installed', size: f.sizes.yue2, title: t('pick.yue2'), text: t('pick.yue2.text'),
           children: `<div class="precs" role="group" aria-label="${esc(t('pick.prec'))}"><span class="lbl">${esc(t('pick.prec'))}</span>${precisions}</div>` })}
         ${pickRow({ id: 'demucs', checked: sel.demucs, fixed: inst.demucs && 'installed', size: f.sizes.demucs, title: t('pick.demucs'), text: t('pick.demucs.text') })}
-        ${pickRow({ id: 'stableAudio', checked: sel.stableAudio, fixed: inst.stableAudio && 'installed', size: f.sizes.stableAudio, title: t('pick.stableAudio'), text: t('pick.stableAudio.text'), children: sa3Block() })}
+        ${pickRow({ id: 'stableAudio', checked: sel.stableAudio, fixed: inst.stableAudio && 'installed', size: f.sizes.stableAudio, title: t('pick.stableAudio'), text: t('pick.stableAudio.text') + (f.sa3Models.includes('medium') ? ' ' + t('pick.stableAudio.sampler') : ''), children: sa3Block() })}
         ${f.aceMusicOffered ? pickRow({ id: 'aceMusic', checked: sel.aceMusic, fixed: inst.aceMusic && 'installed', size: f.sizes.aceMusic, title: t('pick.aceMusic'), text: t('pick.aceMusic.text'), children: aceMusicBlock() }) : ''}
         ${pickRow({ id: 'assistant', checked: sel.assistant, fixed: inst.assistant && 'installed', size: f.sizes.assistant, title: t('pick.assistant'), text: t('pick.assistant.text') })}
         ${f.coverOffered ? pickRow({ id: 'cover', checked: sel.cover, fixed: inst.cover && 'installed', size: f.sizes.cover, title: t('pick.cover'), text: t('pick.cover.text') }) : ''}

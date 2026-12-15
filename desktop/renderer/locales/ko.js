@@ -62,6 +62,7 @@ window.STRINGS['ko'] = {
   'pick.prec.bf16': '양자화하지 않은 가장 큰 파일입니다. q8_0보다 비디오 메모리가 더 필요합니다.',
   'pick.demucs': '스템 분리', 'pick.demucs.text': '어떤 트랙이든 보컬, 드럼, 베이스, 기타로 나눕니다. "스템" 버튼에 필요합니다.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': '연주곡, 효과음, 샘플, 편집기의 리페인트와 커버. 보컬은 없습니다.',
+  'pick.stableAudio.sampler': '편집기의 샘플러에 필요합니다. 나만의 악기, 드럼 키트, 루프를 medium 모델로 만듭니다.',
   'pick.sa3': '모델',
   'pick.sa3.medium': '최고 품질이며 최대 6분의 음악과 소리를 만듭니다. 앱이 기본으로 불러오는 모델입니다.',
   'pick.sa3.small-music': '최대 2분의 음악: 더 빠르고 가벼우며 CPU에서도 실행됩니다.',

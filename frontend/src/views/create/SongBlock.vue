@@ -266,7 +266,7 @@ const QUIET = 'flex h-8 shrink-0 items-center justify-center rounded-lg text-tex
 
     <div class="mt-2.5">
       <TakeRow
-        v-for="row in rows" :key="row.take.key" :take="row.take" :n="row.n" :song-title="named.name" :tracks="tracks" :queue="queue"
+        v-for="row in rows" :key="row.take.key" :take="row.take" :n="row.n" :song-title="named.name" :several="song.takes.length > 1" :tracks="tracks" :queue="queue"
         :other-day="formatDayTime(row.take.createdAt).day !== day" @reuse="emit('reuse', $event)"
       />
       <button

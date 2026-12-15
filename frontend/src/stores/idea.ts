@@ -1,5 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
-import { ref, shallowRef, watch } from 'vue'
+import { ref, watch } from 'vue'
 import type { WriteProgress } from '../api/assistant'
 import type { Sa3ModelId } from '../api/stableAudio'
 
@@ -40,7 +40,7 @@ export const useIdeaStore = defineStore('idea', () => {
   const writerPref = ref<IdeaWriter>('assistant')
   const engine = ref<IdeaEngine>('ace')
   const draft = ref<IdeaDraft | null>(null)
-  const variants = ref<1 | 2 | 4>(1)
+  const variants = ref<1 | 2 | 3 | 4>(1)
   const precision = ref<'q8_0' | 'q4_0' | 'bf16'>('q8_0')
   const sa3Model = ref<Sa3ModelId>('medium')
 
@@ -51,11 +51,8 @@ export const useIdeaStore = defineStore('idea', () => {
   const stopping = ref(false)
   let stopRun: (() => void) | null = null
 
-  // Create's assistant, not saved either. The undo snapshot the assistant's last insert into a form left (compared by
-  // identity, raw): the idea line then says "Put into the form below" for it, whether the line or a field's ✦ wrote it.
-  const assistSnap = shallowRef<unknown>(null)
-  /** ACE-Step's form is on "From a description": the form itself asks for the description, the ✦ sits in its field
-   *  and the idea line above it steps aside (set by the form). */
+  /** ACE-Step's form is on "From a description": the form itself asks for the description and the ✦ sits in its
+   *  field; the header's assistant steps aside (set by the form). */
   const aceDescribing = ref(false)
 
   function setStop(fn: (() => void) | null) {
@@ -81,7 +78,7 @@ export const useIdeaStore = defineStore('idea', () => {
     if (typeof saved.language === 'string') language.value = saved.language
     if (saved.writer === 'assistant' || saved.writer === 'ace') writerPref.value = saved.writer
     if (saved.engine === 'ace' || saved.engine === 'yue2' || saved.engine === 'sa3' || saved.engine === 'am') engine.value = saved.engine
-    if (saved.variants === 1 || saved.variants === 2 || saved.variants === 4) variants.value = saved.variants
+    if (saved.variants === 1 || saved.variants === 2 || saved.variants === 3 || saved.variants === 4) variants.value = saved.variants
     if (saved.precision === 'q8_0' || saved.precision === 'q4_0' || saved.precision === 'bf16') precision.value = saved.precision
     if (typeof saved.sa3Model === 'string') sa3Model.value = saved.sa3Model
     const d = saved.draft
@@ -102,7 +99,7 @@ export const useIdeaStore = defineStore('idea', () => {
 
   return {
     idea, kind, language, writerPref, engine, draft, variants, precision, sa3Model,
-    writing, error, progress, stopping, setStop, stop, reset, assistSnap, aceDescribing,
+    writing, error, progress, stopping, setStop, stop, reset, aceDescribing,
   }
 })
 

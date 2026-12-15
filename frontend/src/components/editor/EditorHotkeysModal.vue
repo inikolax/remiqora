@@ -10,11 +10,36 @@ import KeyboardIcon from '../shared/icons/KeyboardIcon.vue'
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, tm } = useI18n()
+/** The piano roll's keys while it has the focus (its texts are looked up with t(), which falls back to English). */
+const ROLL_KEYS = [
+  { id: 'newClip', keys: 'Double-click' },
+  { id: 'delete', keys: 'Del' },
+  { id: 'copy', keys: 'Ctrl+C / Ctrl+V' },
+  { id: 'duplicate', keys: 'Ctrl+D' },
+  { id: 'all', keys: 'Ctrl+A' },
+  { id: 'transpose', keys: '↑ ↓' },
+  { id: 'nudge', keys: '← →' },
+  { id: 'space', keys: 'Space' },
+  { id: 'play', keys: 'A S D F G H J K · W E T Y U' },
+  { id: 'octave', keys: 'Z / X' },
+  { id: 'inKey', keys: '↑ ↓' },
+  { id: 'record', keys: '● / Space' },
+] as const
 
 const dialogEl = ref<HTMLElement | null>(null)
 const { onKeydown } = useDialogA11y(dialogEl, () => props.show, () => emit('close'))
 
 interface Keys { keys: string; action: string }
+
+/**
+ * The backdrop closes the sheet only for a click that also started on it. A press that began on the sheet (selecting
+ * a line, a slightly moved click) and was let go over the backdrop is not a click on it, though the browser says so.
+ */
+let downOnBackdrop = false
+function closeFromBackdrop(): void {
+  if (downOnBackdrop) emit('close')
+  downOnBackdrop = false
+}
 </script>
 
 <template>
@@ -23,7 +48,8 @@ interface Keys { keys: string; action: string }
       <div
         v-if="show"
         class="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm sm:p-6"
-        @click.self="emit('close')"
+        @pointerdown.self="downOnBackdrop = true"
+        @click.self="closeFromBackdrop"
       >
         <div
           ref="dialogEl"
@@ -74,6 +100,20 @@ interface Keys { keys: string; action: string }
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div v-for="k in (tm('editor.hotkeys.clipKeys') as Keys[])" :key="k.keys" class="flex items-center justify-between gap-3 rounded-lg border border-border/30 bg-panel/40 px-4 py-3">
                   <span class="text-sm text-text">{{ k.action }}</span>
+                  <kbd class="shrink-0 whitespace-nowrap rounded border border-border/50 bg-panel-2 px-2 py-1 font-mono text-xs text-accent1 shadow-sm">{{ k.keys }}</kbd>
+                </div>
+              </div>
+            </section>
+
+            <!-- The piano roll of a note clip (EN and RU texts in the sampler block, other languages fall back to English) -->
+            <section>
+              <h3 class="mb-4 flex items-center gap-2 text-sm font-semibold text-text">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-accent1" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 4v10M13 4v10M8 14h0M3 14h18" /></svg>
+                {{ t('sampler.editor.hotkeys.title') }}
+              </h3>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div v-for="k in ROLL_KEYS" :key="k.id" class="flex items-center justify-between gap-3 rounded-lg border border-border/30 bg-panel/40 px-4 py-3">
+                  <span class="text-sm text-text">{{ t(`sampler.editor.hotkeys.${k.id}`) }}</span>
                   <kbd class="shrink-0 whitespace-nowrap rounded border border-border/50 bg-panel-2 px-2 py-1 font-mono text-xs text-accent1 shadow-sm">{{ k.keys }}</kbd>
                 </div>
               </div>

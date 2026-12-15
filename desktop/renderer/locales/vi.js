@@ -62,6 +62,7 @@ window.STRINGS['vi'] = {
   'pick.prec.bf16': 'Không lượng tử hóa, tệp lớn nhất. Cần nhiều bộ nhớ video hơn q8_0.',
   'pick.demucs': 'Tách stem', 'pick.demucs.text': 'Tách bất kỳ bản nhạc nào thành giọng hát, trống, bass và phần còn lại; nút tách stem cần thành phần này.',
   'pick.stableAudio': 'Stable Audio 3', 'pick.stableAudio.text': 'Nhạc không lời, hiệu ứng âm thanh và sample, vẽ lại và cover trong trình chỉnh sửa. Không có giọng hát.',
+  'pick.stableAudio.sampler': 'Sampler trong trình chỉnh sửa cần đến nó: nhạc cụ, bộ trống và loop của riêng bạn được tạo bằng mô hình medium.',
   'pick.sa3': 'Các mô hình',
   'pick.sa3.medium': 'Chất lượng tốt nhất, nhạc và âm thanh dài đến 6 phút. Ứng dụng tải mô hình này theo mặc định.',
   'pick.sa3.small-music': 'Nhạc dài đến 2 phút: nhanh và nhẹ hơn, chạy được cả trên CPU.',

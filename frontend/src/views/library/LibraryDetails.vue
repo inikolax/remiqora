@@ -129,7 +129,8 @@ async function copyText(key: string, text: string): Promise<void> {
 onBeforeUnmount(() => clearTimeout(copyTimer))
 
 function download(format: DownloadFormat): void {
-  void downloadSavedTrack(props.track.id, props.track.filename, format)
+  // saved under the name the page shows (the title, with "take N" when the song has several)
+  void downloadSavedTrack(props.track.id, title.value, format)
 }
 
 // Delete moves the track to the trash at once (the page offers an undo). Deleting for good, from the trash, takes
@@ -580,7 +581,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
           </div>
           <p v-if="scoreError" class="mt-1.5 text-xs text-status-failed" role="alert">{{ scoreError }}</p>
         </section>
-        <StemsPanel :key="`s${track.id}`" :track-id="track.id" :title="track.title" :lyrics="track.lyrics" :model="isEngine(track.origin) ? track.origin : 'ace_step'" />
+        <StemsPanel :key="`s${track.id}`" :track-id="track.id" :title="track.title" :lyrics="track.lyrics" :model="isEngine(track.origin) ? track.origin : 'ace_step'" :bpm="trackBpm(track.params, track.style, track.title)" />
         <MidiPanel :key="`m${track.id}`" :track-id="track.id" :bpm="trackBpm(track.params, track.style, track.title)" />
       </div>
     </div>
