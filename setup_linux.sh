@@ -152,8 +152,12 @@ else
     CUDACXX="$(command -v "$NVCC_BIN")"
     export CMAKE_PREFIX_PATH="$CUDA_TOOLKIT_PREFIX${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
     export CMAKE_LIBRARY_PATH="$CUDA_TOOLKIT_PREFIX/lib${CMAKE_LIBRARY_PATH:+:$CMAKE_LIBRARY_PATH}"
-    export CPLUS_INCLUDE_PATH="$CUDA_TOOLKIT_PREFIX/include${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
-    export C_INCLUDE_PATH="$CUDA_TOOLKIT_PREFIX/include${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
+    # Keep /usr/include in its default search position so libstdc++'s
+    # <cmath> can find the system math.h via #include_next.
+    if [[ ! "$CUDA_TOOLKIT_PREFIX/include" -ef /usr/include ]]; then
+      export CPLUS_INCLUDE_PATH="$CUDA_TOOLKIT_PREFIX/include${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
+      export C_INCLUDE_PATH="$CUDA_TOOLKIT_PREFIX/include${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
+    fi
     ./scripts/build_linux.sh --backend cuda --build-dir build/linux-cuda-release --model-set custom \
       --models "yue2,sheetsage2,muscriptor" --native-model-manager --target audiocpp_server
   }
