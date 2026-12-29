@@ -152,13 +152,15 @@ test('a vLLM environment that loses vLLM in a re-run gets the BF16 model in the 
     putVllm(L);
     for (const f of ['dit', 'decoder', 'lm-int4']) put(L, `models/${f}/config.json`), put(L, `models/${f}/w.safetensors`);
     put(L, 'models/config.json');
-    put(L, 'bin/acemusic.exe');
     const all = Object.values(build()).filter((c) => c.id.startsWith('ace-music'));
-    const state = { components: Object.fromEntries(all.map((c) => [c.id, { version: c.version }])) };
+    const state = { schema: 1, components: Object.fromEntries(all.map((c) => [c.id, { version: c.version }])) };
     fs.writeFileSync(L.state, JSON.stringify(state));
     // this run's environment step finds the patch changed and loses vLLM on the way
     fs.writeFileSync(path.join(L.aceMusic, 'src', '.remiqora-patched'), 'old');
-    const components = all.map((c) => (c.id !== 'ace-music-env' ? c : { ...c, install: async () => { removeVllm(L); } }));
+    // the service and its audio.cpp are in place: without this the test downloads the real archives
+    const inPlace = { verify: async () => true, install: async () => { throw new Error('nothing to install here'); } };
+    const steps = { 'ace-music-bin': inPlace, 'ace-music-audiocpp': inPlace, 'ace-music-env': { install: async () => { removeVllm(L); } } };
+    const components = all.map((c) => ({ ...c, ...steps[c.id] }));
     calls.length = 0;
     await runSetup({ L, components }, () => {}).catch(() => {});
     const dl = calls.find((a) => a[0] === 'download');
