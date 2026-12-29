@@ -29,10 +29,6 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/MFBPrvuLIng"><b>▶ What's new in 0.7</b></a>, a 7-minute video (<a href="https://youtu.be/7R4wrPZmSxc">in Russian</a>)
-</p>
-
-<p align="center">
   <a href="#new-in-010">New in 0.10</a> ·
   <a href="#why-this-exists">Why</a> ·
   <a href="#whats-inside">What's inside</a> ·
