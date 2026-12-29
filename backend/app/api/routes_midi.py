@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from .. import db, features, midi
+from .. import ace_music_voice, db, features, midi
 from ..config import ALLOW_CONCURRENT_MODELS
 from ..gen_queue import queue as gen_queue
 from ..orchestrator.manager import manager
@@ -57,7 +57,8 @@ async def start_midi(track_id: int, source: str, force: bool = False):
     # SheetSage2 has the GPU (gen_queue.gpu_borrow): when it is done, the engine that had the GPU before is started
     # again, which would stop YuE2 under this transcription.
     if gen_queue.gpu_borrowed():
-        raise HTTPException(status_code=409, detail="notes are being written from a song: notes to MIDI can start when that is done")
+        raise HTTPException(status_code=409, detail=ace_music_voice.busy_text()
+                            or "notes are being written from a song: notes to MIDI can start when that is done")
     # MuScriptor is loaded into YuE2's server: start YuE2 first when it is not running, the way a generation starts
     # its engine (stopping whatever else is on the card). Not while a queue take runs on another engine: that would
     # stop its engine.

@@ -20,7 +20,7 @@ window.STRINGS['es'] = {
   'comp.demucs': 'Separación en stems: entorno de Demucs', 'comp.weights': 'Modelos de YuE2, SheetSage2 y MuScriptor',
   'comp.stable-audio': 'Stable Audio 3: entorno de Python', 'comp.sa3-models': 'Stable Audio 3: modelos', 'comp.prompt-assistant': 'Asistente de prompts: entorno de Python',
   'comp.cover-server': 'Portadas: motor de imágenes (stable-diffusion.cpp)', 'comp.cover-models': 'Portadas: modelo Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: servicio', 'comp.ace-music-env': 'ACE Music: código fuente y entorno de Python', 'comp.ace-music-models': 'ACE Music: modelos',
+  'comp.ace-music-bin': 'ACE Music: servicio', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: código fuente y entorno de Python', 'comp.ace-music-models': 'ACE Music: modelos',
   'status.done': 'listo', 'status.queued': 'en cola', 'status.skipped': 'omitido', 'status.working': 'en curso', 'status.error': 'error',
   'done.title': 'Todo listo',
   'done.lead': 'Ya puedes generar música, separar pistas en stems y mezclarlas en el editor.',

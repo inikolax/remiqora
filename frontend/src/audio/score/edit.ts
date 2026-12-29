@@ -1,10 +1,10 @@
 import {
   DEFAULT_SECTION_BARS, T32, barAt, barLength, barMeters, barStart, chordTick, meterAt, metersFromBars, newId, sameMeter,
   scoreTicks, slotAt, ticksPerBar, ticksPerBeat, voiceOf,
-} from './types'
+} from './types.ts'
 import type { ChordSlot, Meter, MeterMap, Note, Score, Section, SectionType, VoiceId } from './types'
-import { chordFromRoman, keyInterval, normalizeKey, parseKey, scaleStep, transposeChord } from './theory'
-import { maxOf, minOf } from './num'
+import { chordFromRoman, keyInterval, normalizeKey, parseKey, scaleStep, transposeChord } from './theory.ts'
+import { maxOf, minOf } from './num.ts'
 
 /**
  * Edits of a Score. Every function is pure: it returns a new Score (sharing the parts it did not touch) and leaves

@@ -10,7 +10,7 @@ import { provideScoreEditor } from '../../components/score/useScoreEditor'
 import { checkText } from '../../components/score/checkText'
 import { provideNotesEngine, useEngineChecks } from '../../components/score/checksEngine'
 import type { NotesEngine } from '../../components/score/checksEngine'
-import { fmtTime } from '../../components/score/scoreUi'
+import { MUSICXML_ACCEPT, fmtTime } from '../../components/score/scoreUi'
 import { notesCardTitle } from '../../utils/notesFromText'
 import OverviewStrip from '../../components/score/OverviewStrip.vue'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
@@ -26,7 +26,7 @@ import '../../components/score/score.css'
  * workspace beside the form; "Open" opens it, a bar of the strip too. It reads the same editor as the workspace (the
  * store's), so it follows every edit made there at once.
  *
- * ONE "Replace ▾" holds every way to other notes (a song, a MIDI file, ABC, the model writing them anew) and removing
+ * ONE "Replace ▾" holds every way to other notes (a song, a MIDI or MusicXML file, ABC, the model writing them anew) and removing
  * them (undoable). With no notes yet the card is one line that opens Notes' empty start, which has all the ways.
  */
 const props = withDefaults(defineProps<{
@@ -92,18 +92,21 @@ function onMenuKey(e: KeyboardEvent): void {
     : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
   items[to]?.focus()
 }
-function pick(what: 'file' | 'library' | 'midi' | 'abc' | 'rewrite' | 'clear'): void {
+function pick(what: 'file' | 'library' | 'midi' | 'xml' | 'abc' | 'rewrite' | 'clear'): void {
   menuOpen.value = false
   if (what === 'file') emit('fromFile')
   else if (what === 'library') emit('fromLibrary')
   else if (what === 'midi') midiInput.value?.click()
+  else if (what === 'xml') xmlInput.value?.click()
   else if (what === 'abc') pasteAbc()
   else if (what === 'rewrite') emit('rewrite')
   else emit('clear')
 }
 
 const midiInput = ref<HTMLInputElement | null>(null)
-function onMidi(e: Event): void {
+const xmlInput = ref<HTMLInputElement | null>(null)
+/** A MIDI or MusicXML file: the workspace reads it. */
+function onNotesFile(e: Event): void {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   input.value = ''
@@ -121,7 +124,8 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 text
 
 <template>
   <div class="space-y-2" :class="empty ? '' : 'rounded-lg bg-panel-2/50 p-2.5'">
-    <input ref="midiInput" type="file" accept=".mid,.midi,audio/midi" class="hidden" @change="onMidi" />
+    <input ref="midiInput" type="file" accept=".mid,.midi,audio/midi" class="hidden" @change="onNotesFile" />
+    <input ref="xmlInput" type="file" :accept="MUSICXML_ACCEPT" class="hidden" @change="onNotesFile" />
 
     <!-- no notes yet: one line; Notes' empty start has every way to them, larger -->
     <p v-if="empty" class="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 text-xs text-text-dim">
@@ -180,6 +184,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 text
           <button type="button" role="menuitem" tabindex="-1" class="se-btn" :disabled="props.extracting" @click="pick('library')"><LibraryIcon class="h-3.5 w-3.5" />{{ t('yueGen.melody.fromLibrary') }}</button>
         </div>
         <button type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="pick('midi')"><ScoreIcon name="midi" />{{ t('notesCard.midi') }}</button>
+        <button type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="pick('xml')"><ScoreIcon name="staff" />{{ t('score.xml.item') }}</button>
         <button type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="pick('abc')"><ScoreIcon name="paste" />{{ t('score.import.paste') }}</button>
         <button v-if="props.canWrite" type="button" role="menuitem" tabindex="-1" :class="ITEM" :disabled="props.writing" @click="pick('rewrite')"><ScoreIcon name="wand" />{{ t('notesCard.rewrite') }}</button>
         <div class="mx-1 my-1 h-px bg-border" role="separator"></div>

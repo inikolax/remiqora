@@ -3,14 +3,14 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { downloadFile, withRetries } = require('./download');
+const { downloadFile, withRetries, crawls, mirrorsOf } = require('./download');
 const { extract, extractAtomic } = require('./extract');
 const { applyGitPatch } = require('./patch');
 const { runCommand, cleanEnv } = require('../proc');
 const { IS_WINDOWS } = require('../paths');
 const {
   LEGACY_PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, ACE_MUSIC_VLLM_LMS, weightPackages, excludedComponents, sa3ModelInstalled, sa3Bytes, coverModelInstalled, sdServerPath,
-  aceMusicBin, aceMusicPython, aceMusicModels, aceMusicHasVllm, aceMusicNoVllmMarker, aceMusicFolderComplete, aceMusicMlx, aceMusicEnvBytes,
+  aceMusicBin, aceMusicPython, aceMusicModels, aceMusicAudiocpp, aceMusicAudiocppBytes, aceMusicHasVllm, aceMusicNoVllmMarker, aceMusicFolderComplete, aceMusicMlx, aceMusicEnvBytes,
 } = require('./features');
 const APP_VERSION = require('../../package.json').version;
 
@@ -55,12 +55,57 @@ async function carryOver(old, fresh) {
   }
 }
 
+/** The official uv.lock an interrupted mirrored sync set aside, beside the lock it had changed (runUv). */
+const keptLock = (dir) => path.join(dir, 'uv.lock.official');
+
+/** New source has a lock of its own: the one set aside for the old source must not be put back over it. */
+const forgetKeptLock = (dir) => fsp.rm(keptLock(dir), { force: true });
+
 /**
  * A failure that making ACE Music's environment without vLLM would not get past: a lost connection (the next sync
  * downloads too) or a full disk. Matched on the error text, which ends with the last lines uv printed.
  */
 const NETWORK_OR_DISK = /network timeout|timed out|error sending request|request failed after \d+ retries|connection (?:reset|refused|closed|aborted)|tcp connect error|dns error|failed to lookup address|could not resolve host|name resolution|network is unreachable|no route to host|error decoding response body|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|no space left on device|not enough space on the disk|os error (?:28|112)\b|ENOSPC/i;
 const isNetworkOrDiskError = (err) => NETWORK_OR_DISK.test(`${(err && err.code) || ''} ${(err && err.message) || ''}`);
+
+const DISK = /no space left on device|not enough space on the disk|os error (?:28|112)\b|ENOSPC/i;
+
+/** Where this run may download from (bootstrap/source.js); without it (a bare test) the official sources only. */
+const sourcesOf = (ctx) => ctx.downloads || { source: 'official', mirrors: {} };
+
+/** True when `url` should be asked at a mirror first: the user prefers them, or the official source crawls from here. */
+async function mirrorFirst(ctx, url) {
+  const { source, mirrors, probed = new Map() } = sourcesOf(ctx);
+  if (source === 'official' || !mirrorsOf(url, mirrors).length) return false;
+  if (source === 'mirror') return true;
+  const host = new URL(url).host;
+  if (!probed.has(host)) probed.set(host, await crawls(url, { signal: ctx.signal }));
+  return probed.get(host);
+}
+
+/**
+ * A uv.lock with the files of the given sites (official addresses) taken from their `turn`-th mirror. Only entries that
+ * carry a sha256 are changed: uv checks it, so a mirror cannot slip in another file.
+ */
+function mirroredLock(text, mirrors, sites, turn = 0) {
+  return text.replace(/(url = ")(https:[^"]+)("[^\n]*hash = "sha256:[0-9a-f]{64}")/g, (whole, before, url, after) => {
+    if (!sites.some((site) => url.startsWith(site))) return whole;
+    const others = mirrorsOf(url, mirrors);
+    return others.length ? `${before}${others[Math.min(turn, others.length - 1)]}${after}` : whole;
+  });
+}
+
+// uv's managed Pythons; uv knows the sha256 of each and checks it, so a mirror can serve them
+const PYTHON_BUILDS = 'https://github.com/astral-sh/python-build-standalone/releases/download';
+
+// acestep-download goes to ModelScope by itself when Hugging Face (or google.com) does not answer. With "official only"
+// the same command runs without that way (the same as in backend/app/engine_parts.py).
+const ACE_OFFICIAL = `import sys, acestep.model_downloader as m
+def refuse(*a, **k): raise RuntimeError('ModelScope is not asked: the download source is set to official only')
+m._download_from_modelscope_internal = refuse
+m._can_access_google = lambda *a, **k: True
+sys.exit(m.main())
+`;
 
 /** Seconds uv waits on a stalled connection before it fails the download (its own default is 30). */
 const UV_HTTP_TIMEOUT_S = '300';
@@ -111,12 +156,19 @@ async function withCacheGrowth(dir, total, report, task) {
 
 /** Downloads one manifest file into the downloads cache and reports byte progress offset by `base`. */
 function fetchTo(ctx, file, base, total, report) {
-  return downloadFile({
-    url: file.url,
-    dest: path.join(ctx.L.downloads, path.basename(new URL(file.url).pathname)),
-    sha256: file.sha256,
-    signal: ctx.signal,
+  return fetchFile(ctx, file, path.join(ctx.L.downloads, path.basename(new URL(file.url).pathname)), {
     onProgress: (done) => report({ done: base + done, total }),
+  });
+}
+
+/** One pinned file ({ url, sha256, bytes }), from where the user lets it come; which source and how fast goes to the log. */
+function fetchFile(ctx, file, dest, opts) {
+  const { source, mirrors, chromiumFetch } = sourcesOf(ctx);
+  const log = path.join(ctx.L.logs, 'setup.log');
+  return downloadFile({
+    url: file.url, dest, sha256: file.sha256, bytes: file.bytes, signal: ctx.signal, source, mirrors, chromiumFetch,
+    onNote: (line) => { fsp.appendFile(log, `[download] ${line}\n`).catch(() => {}); },
+    ...opts,
   });
 }
 
@@ -200,6 +252,74 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
   const logFile = path.join(L.logs, 'setup.log');
   const retrying = (ctx, report, run) =>
     withRetries(run, { signal: ctx.signal, onRetry: (n, of) => report({ note: `connection lost, trying again (${n}/${of})` }) });
+  /**
+   * uv, tried again after a lost connection, and with mirrors when an official source cannot be reached or crawls: for
+   * Python itself, and with `locked` for the packages of the project's uv.lock. Both are checked by uv against known
+   * hashes. Packages of a project without a lock have none, so they come from the official source only.
+   */
+  const runUv = async (ctx, report, args, { cwd, locked = false } = {}) => {
+    const { source, mirrors } = sourcesOf(ctx);
+    const run = (list, env) => retrying(ctx, report, () => runCommand(L.uvBin, list, { cwd, env: { ...uvEnv(L), ...env }, onLine: noteOf(report), signal: ctx.signal, logFile }));
+    const lock = cwd && path.join(cwd, 'uv.lock');
+    const kept = cwd && keptLock(cwd);
+    if (locked && (await exists(kept))) await fsp.rename(kept, lock); // the app was closed during a mirrored sync
+    const text = locked ? await fsp.readFile(lock, 'utf8').catch(() => '') : '';
+    // one file of every site the lock names says how the site answers from here
+    const samples = Object.keys(mirrors).map((site) => {
+      const at = text.indexOf(`url = "${site}`);
+      return at < 0 ? null : { site, url: text.slice(at + 7, text.indexOf('"', at + 7)) };
+    }).filter(Boolean);
+    const slow = [];
+    for (const { site, url } of samples) if (await mirrorFirst(ctx, url)) slow.push(site);
+    const pythonSlow = args[0] !== 'pip' && await mirrorFirst(ctx, manifest.uv.assets[platform].url);
+
+    const official = () => run(args, {});
+    const mirrored = (sites, turn) => async () => {
+      const builds = mirrorsOf(PYTHON_BUILDS, mirrors);
+      const env = builds.length && (pythonSlow || !slow.length) ? { UV_PYTHON_INSTALL_MIRROR: builds[Math.min(turn, builds.length - 1)] } : {};
+      report({ note: 'the official source does not answer well: using a mirror' });
+      if (!text) return run(args, env);
+      await fsp.copyFile(lock, kept);
+      try {
+        await fsp.writeFile(lock, mirroredLock(text, mirrors, sites, turn));
+        return await run(args.includes('--frozen') ? args : [...args, '--frozen'], env);
+      } finally { await fsp.rename(kept, lock); }
+    };
+    const all = samples.map((s) => s.site);
+    let tries = [official];
+    if (slow.length || pythonSlow) tries = [mirrored(slow, 0), mirrored(slow, 1), official];
+    else if (source !== 'official' && all.length) tries = [official, mirrored(all, 0), mirrored(all, 1)];
+    let failure = null;
+    for (const attempt of tries) {
+      try { return await attempt(); } catch (err) {
+        if (ctx.signal?.aborted || DISK.test(err.message)) throw err;
+        if (attempt === official) {
+          failure = err;
+          if (!isNetworkOrDiskError(err)) break; // not the network: a mirror would end the same way
+        }
+        failure = failure || err;
+      }
+    }
+    throw failure;
+  };
+
+  /** backend/app/fetcher.py on the backend's Python: resumed and checked downloads for the engines' own weights. */
+  const runFetcher = async (ctx, report, args, cwd) => {
+    try {
+      await runCommand(L.backendPython, ['-I', path.join(resources.backend, 'app', 'fetcher.py'), ...args],
+        { cwd, env: { ...uvEnv(L), REMIQORA_DOWNLOAD_SOURCE: sourcesOf(ctx).source }, onLine: noteOf(report), signal: ctx.signal, logFile });
+    } catch (err) {
+      const told = /^DOWNLOAD_ERROR: (.*)$/m.exec(err.message || '');
+      if (!told || ctx.signal?.aborted) throw err;
+      throw Object.assign(new Error(told[1]), { plain: true }); // it has tried several times and says why in plain words
+    }
+  };
+
+  /** ACE-Step's own model downloader. `--with hf_xet`: see aceModels. */
+  const aceDownload = (ctx, report, extra) => {
+    const tool = ctx.downloads && ctx.downloads.source === 'official' ? ['python', '-c', ACE_OFFICIAL] : ['acestep-download'];
+    return retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', ...tool, '--force', ...extra], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));
+  };
   const patchHash = () => fsp.readFile(resources.acePatch, 'utf8').then(sha1).catch(() => 'nopatch');
 
   const uv = {
@@ -279,11 +399,9 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     version: `py3.12-${sha1(fs.existsSync(path.join(resources.backend, 'requirements.txt')) ? fs.readFileSync(path.join(resources.backend, 'requirements.txt'), 'utf8') : '')}`,
     verify: () => exists(L.backendPython),
     async install(ctx, report) {
-      const env = uvEnv(L);
-      const note = noteOf(report);
       // Both download (Python itself, then the packages) and both pick up where a failed try stopped.
-      await retrying(ctx, report, () => runCommand(L.uvBin, ['venv', '--python', '3.12', '--allow-existing', L.backendVenv], { env, onLine: note, signal: ctx.signal, logFile }));
-      await retrying(ctx, report, () => runCommand(L.uvBin, ['pip', 'install', '--python', L.backendPython, '-r', path.join(resources.backend, 'requirements.txt')], { env, onLine: note, signal: ctx.signal, logFile }));
+      await runUv(ctx, report, ['venv', '--python', '3.12', '--allow-existing', L.backendVenv]);
+      await runUv(ctx, report, ['pip', 'install', '--python', L.backendPython, '-r', path.join(resources.backend, 'requirements.txt')]);
     },
   };
 
@@ -300,7 +418,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       const patched = (await exists(marker)) && (await fsp.readFile(marker, 'utf8')).trim() === wanted;
       if (!patched) {
         // The source archive is a sliver of this component's weight; `uv sync` below is the bulk.
-        const archive = await fetchTo(ctx, { url: manifest.aceStep.url }, 0, manifest.aceStep.approxBytes, report);
+        const archive = await fetchTo(ctx, { url: manifest.aceStep.url, sha256: manifest.aceStep.sha256 }, 0, manifest.aceStep.approxBytes, report);
         const tmp = `${L.aceStep}.tmp`;
         // A re-patch that was cut short (closed app, a locked file) left the environment and the models
         // in the temporary folder: they go back before that folder is cleared.
@@ -314,13 +432,14 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
         // An install being re-patched keeps its environment and models (several GB): only the source is replaced.
         await fsp.rm(marker, { force: true });
         await carryOver(L.aceStep, tmp);
+        await forgetKeptLock(tmp);
         await fsp.writeFile(path.join(tmp, '.remiqora-patched'), wanted);
         await fsp.rm(L.aceStep, { recursive: true, force: true });
         await fsp.rename(tmp, L.aceStep);
         await fsp.rm(archive, { force: true });
       }
       await withCacheGrowth(L.uvCache, manifest.aceStep.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        runUv(ctx, report, ['sync'], { cwd: L.aceStep, locked: true }));
     },
   };
 
@@ -340,7 +459,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     async install(ctx, report) {
       const checkpoints = path.join(L.aceStep, 'checkpoints');
       await withCacheGrowth(checkpoints, manifest.aceModels.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', 'acestep-download', '--force'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        aceDownload(ctx, report, []));
     },
   };
 
@@ -355,7 +474,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     async install(ctx, report) {
       const checkpoints = path.join(L.aceStep, 'checkpoints');
       await withCacheGrowth(checkpoints, manifest.aceBaseModel.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', 'acestep-download', '--force', '--model', manifest.aceBaseModel.folder], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        aceDownload(ctx, report, ['--model', manifest.aceBaseModel.folder]));
     },
   };
 
@@ -369,7 +488,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     async install(ctx, report) {
       const checkpoints = path.join(L.aceStep, 'checkpoints');
       await withCacheGrowth(checkpoints, manifest.aceXlModel.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', 'acestep-download', '--force', '--model', manifest.aceXlModel.folder], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        aceDownload(ctx, report, ['--model', manifest.aceXlModel.folder]));
     },
   };
 
@@ -382,7 +501,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       await fsp.mkdir(L.demucs, { recursive: true });
       await fsp.writeFile(path.join(L.demucs, 'pyproject.toml'), demucsProject(platform));
       await withCacheGrowth(L.uvCache, manifest.demucs.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        runUv(ctx, report, ['sync'], { cwd: L.demucs }));
       // Fetch the separation model now (about 80 MB), so the first "split into stems" does not stall on a download.
       const fetchModel = `from demucs.pretrained import get_model; get_model('${manifest.demucs.model}')`;
       await retrying(ctx, report, () => runCommand(L.uvBin, ['run', 'python', '-c', fetchModel], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));
@@ -408,7 +527,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       await fsp.rm(path.join(dest, pkg), { recursive: true, force: true });
       await fsp.cp(src, dest, { recursive: true, force: true });
       await withCacheGrowth(L.uvCache, weight, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: dest, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        runUv(ctx, report, ['sync'], { cwd: dest }));
     },
   });
   // Stable Audio 3: its server here, the checkpoints in the next step.
@@ -514,11 +633,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
         // a file already there with its size (one the Models page fetched, say) is kept as it is
         if (!coverModelInstalled(L, model)) {
           report({ note: model.name, done: base, total });
-          await downloadFile({
-            url: model.url,
-            dest: path.join(L.sdcpp, 'models', model.name),
-            sha256: model.sha256,
-            signal: ctx.signal,
+          await fetchFile(ctx, model, path.join(L.sdcpp, 'models', model.name), {
             onProgress: (done) => report({ done: base + Math.min(done, model.bytes), total }),
           });
         }
@@ -585,6 +700,51 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     },
   };
 
+  // The audio.cpp build ACE Music's tools run in, whole in one folder of its own: the server and its libraries, the model
+  // specs and Silero VAD where the service looks for them, and build.json, which tells the backend the device.
+  const amCpp = am && am.audiocpp;
+  const amCppAsset = amCpp && amCpp.assets[platform];
+  const amCppServer = IS_WINDOWS ? 'audiocpp_server.exe' : 'audiocpp_server';
+  const amCppDlls = Object.entries((amCppAsset && amCppAsset.runtime && amCppAsset.runtime.dlls) || {});
+  const hasDlls = (dir) => amCppDlls.every(([name, bytes]) => { try { return fs.statSync(path.join(dir, name)).size === bytes; } catch { return false; } });
+  const aceMusicAudiocppStep = {
+    id: 'ace-music-audiocpp',
+    weight: amCppAsset ? aceMusicAudiocppBytes(manifest, platform, sel.yue2 || hasDlls(L.yue2Bin)) : 0,
+    version: (amCpp && amCpp.tag) || 'none',
+    verify: async () => (await exists(path.join(aceMusicAudiocpp(L), amCppServer)))
+      && (await exists(path.join(aceMusicAudiocpp(L), 'build.json')))
+      && (await exists(path.join(aceMusicAudiocpp(L), 'silero_vad', path.basename(amCpp.vad.url))))
+      && hasDlls(aceMusicAudiocpp(L)),
+    async install(ctx, report) {
+      if (!amCppAsset) throw new Error('No audio.cpp build for ACE Music is pinned for this system.');
+      const shared = hasDlls(L.yue2Bin);
+      const total = aceMusicAudiocppBytes(manifest, platform, shared);
+      const dir = aceMusicAudiocpp(L);
+      const tmp = `${dir}.tmp`;
+      const archive = await fetchTo(ctx, amCppAsset, 0, total, report);
+      const vad = await fetchTo(ctx, amCpp.vad, amCppAsset.bytes, total, report);
+      const runtime = amCppDlls.length && !shared ? await fetchTo(ctx, amCppAsset.runtime, amCppAsset.bytes + amCpp.vad.bytes, total, report) : null;
+      await fsp.rm(tmp, { recursive: true, force: true });
+      await extract(archive, tmp);
+      // its converters and test scripts are of no use here
+      await fsp.rm(path.join(tmp, 'tools'), { recursive: true, force: true });
+      if (runtime) await extract(runtime, tmp);
+      // the YuE2 engine's CUDA libraries (0.8 GB) as hard links: no second copy on the disk, and they stay without YuE2
+      else for (const [name] of amCppDlls) {
+        const [from, to] = [path.join(L.yue2Bin, name), path.join(tmp, name)];
+        await fsp.link(from, to).catch(() => fsp.copyFile(from, to));
+      }
+      await fsp.mkdir(path.join(tmp, 'silero_vad'), { recursive: true });
+      await fsp.copyFile(vad, path.join(tmp, 'silero_vad', path.basename(vad)));
+      if (!(await exists(path.join(tmp, amCppServer)))) throw new Error(`${amCppServer} was not found inside the audio.cpp archive`);
+      if (!IS_WINDOWS) await fsp.chmod(path.join(tmp, amCppServer), 0o755);
+      await fsp.writeFile(path.join(tmp, 'build.json'), JSON.stringify({ revision: amCpp.commit, backend: amCppAsset.backend }));
+      await fsp.rm(dir, { recursive: true, force: true });
+      await fsp.rename(tmp, dir);
+      for (const file of [archive, vad, runtime].filter(Boolean)) await fsp.rm(file, { force: true });
+    },
+  };
+
   // The source, patched (the marker holds the hash of the commit and the patch: a changed one is applied again and the
   // environment is kept), then `uv sync --frozen` with the extras (amExtras; the ones asked for are recorded, so a pick
   // that later wants vLLM syncs again). On Windows the vLLM extra comes from a community wheel; if that sync fails for
@@ -616,6 +776,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
         await applyGitPatch(await fsp.readFile(resources.aceMusicPatch, 'utf8'), tmp);
         await fsp.rm(marker, { force: true });
         await carryOver(amSrc, tmp);
+        await forgetKeptLock(tmp);
         await fsp.writeFile(path.join(tmp, '.remiqora-patched'), wanted);
         await fsp.rm(amSrc, { recursive: true, force: true });
         await fsp.rename(tmp, amSrc);
@@ -623,8 +784,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       }
       const syncArgs = (extras) => ['sync', '--frozen', '--python', amEnv.python, ...extras.flatMap((x) => ['--extra', x])];
       const sync = (extras) => withCacheGrowth(L.uvCache, amEnvBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, syncArgs(extras),
-          { cwd: amSrc, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        runUv(ctx, report, syncArgs(extras), { cwd: amSrc, locked: true }));
       const extras = amExtras();
       // An app update trying vLLM again on an environment that already runs without it (Python there, no vLLM, the
       // BF16 language model whole): that environment is kept whatever the retry runs into, so an update that changes
@@ -677,9 +837,18 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       const include = [...am.common.files, ...folders.map((f) => `${f}/*`)].flatMap((p) => ['--include', p]);
       const total = amMissingBytes() || 1;
       await fsp.mkdir(aceMusicModels(L), { recursive: true });
-      await withCacheGrowth(aceMusicModels(L), total, report, () =>
-        retrying(ctx, report, () => runCommand(amHf, ['download', am.hf.repo, '--revision', am.hf.revision, '--local-dir', aceMusicModels(L), ...include],
-          { cwd: aceMusicModels(L), env: { ...uvEnv(L), HF_HUB_DISABLE_TELEMETRY: '1' }, onLine: noteOf(report), signal: ctx.signal, logFile })));
+      const usual = () => retrying(ctx, report, () => runCommand(amHf, ['download', am.hf.repo, '--revision', am.hf.revision, '--local-dir', aceMusicModels(L), ...include],
+          { cwd: aceMusicModels(L), env: { ...uvEnv(L), HF_HUB_DISABLE_TELEMETRY: '1' }, onLine: noteOf(report), signal: ctx.signal, logFile }));
+      // or file by file, each checked against the pinned list, so from a mirror too: when Hugging Face cannot be reached
+      const checked = () => runFetcher(ctx, report, ['ace-music', '--out', aceMusicModels(L), ...am.common.files, ...folders], aceMusicModels(L));
+      const probe = `https://huggingface.co/${am.hf.repo}/resolve/${am.hf.revision}/dit/tokenizer/tokenizer.json`;
+      const ways = (await mirrorFirst(ctx, probe)) ? [checked, usual] : [usual];
+      if (ways.length === 1 && sourcesOf(ctx).source !== 'official') ways.push(checked);
+      await withCacheGrowth(aceMusicModels(L), total, report, async () => {
+        for (const [i, way] of ways.entries()) {
+          try { return await way(); } catch (err) { if (ctx.signal?.aborted || DISK.test(err.message) || i === ways.length - 1) throw err; }
+        }
+      });
       const missing = amFolders().filter((f) => !aceMusicFolderComplete(L, f));
       if (missing.length) throw new Error(`ACE Music: ${missing.join(', ')} did not download completely`);
     },
@@ -705,7 +874,9 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       try {
         for (const pkg of packages) {
           report({ note: pkg });
-          await retrying(ctx, report, () => runCommand(L.backendPython, [path.join('tools', 'model_manager_v2.py'), 'install', pkg], { cwd: L.yue2, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));
+          // the engine's model manager with a download that can be continued (backend/app/fetcher.py)
+          await withRetries(() => runFetcher(ctx, report, ['yue2', pkg], L.yue2), { signal: ctx.signal, shouldRetry: (err) => !err.plain,
+            onRetry: (n, of) => report({ note: `connection lost, trying again (${n}/${of})` }) });
         }
       } finally {
         clearInterval(timer);
@@ -715,7 +886,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
 
   // Order matters: the backend venv provides the Python that runs the weights downloader.
   const left = new Set(excludedComponents(sel));
-  return [uv, ffmpeg, engineStep, backendEnv, aceStep, aceModels, aceBaseModel, aceXlModel, demucs, stableAudio, sa3Models, promptAssistant, weights, coverServer, coverModels, aceMusicBinStep, aceMusicEnvStep, aceMusicModelsStep].filter((c) => !left.has(c.id));
+  return [uv, ffmpeg, engineStep, backendEnv, aceStep, aceModels, aceBaseModel, aceXlModel, demucs, stableAudio, sa3Models, promptAssistant, weights, coverServer, coverModels, aceMusicBinStep, aceMusicAudiocppStep, aceMusicEnvStep, aceMusicModelsStep].filter((c) => !left.has(c.id));
 }
 
 /** Path of ffmpeg: a pinned build under tools/ffmpeg where there is one, otherwise whatever the system has. */
@@ -730,4 +901,4 @@ function ffmpegExecutable(L, manifest, platform) {
   return path.join('/usr/local/bin', 'ffmpeg');
 }
 
-module.exports = { buildComponents, ffmpegExecutable, demucsProject, dirSize, treeHash, carryOver, quietNote, downloadComplete };
+module.exports = { mirroredLock, isNetworkOrDiskError, buildComponents, ffmpegExecutable, demucsProject, dirSize, treeHash, carryOver, quietNote, downloadComplete };

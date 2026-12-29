@@ -380,7 +380,9 @@ class Assistant:
         if gen_queue.running_engine() is not None:
             raise GpuBusy("a take is being generated on the GPU: wait for it or cancel it, or run the assistant on the CPU")
         if gen_queue.gpu_borrowed():
-            raise GpuBusy("SheetSage2 is writing a score on the GPU: wait a few seconds, or run the assistant on the CPU")
+            from .ace_music_voice import busy_text
+
+            raise GpuBusy(busy_text() or "SheetSage2 is writing a score on the GPU: wait a few seconds, or run the assistant on the CPU")
         if manager.state.active_model is None:
             return
         log.info("the prompt assistant runs on the GPU: unloading %s first", manager.state.active_model)

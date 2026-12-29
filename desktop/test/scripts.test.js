@@ -63,6 +63,21 @@ test('the backend downloads ACE Music\'s weights at the manifest\'s revision', (
   assert.match(parts, new RegExp(`ACE_MUSIC_REPO = "${am.hf.repo}"`));
 });
 
+test('the backend checks the cover engine and its weights against the manifest\'s sha256', () => {
+  const parts = read('backend/app/engine_parts.py');
+  const files = [...Object.values(manifest.cover.assets).flatMap((a) => a.files), ...manifest.cover.models];
+  assert.equal(files.length, 7);
+  for (const f of files) assert.ok(parts.includes(`"${path.basename(new URL(f.url).pathname)}": "${f.sha256}"`), f.url);
+});
+
+test('the pinned list of ACE Music files is of the manifest\'s revision and sizes', () => {
+  const pins = JSON.parse(read('backend/app/ace_music_files.json'));
+  assert.deepEqual([pins.repo, pins.revision], [am.hf.repo, am.hf.revision]);
+  const sizes = {};
+  for (const f of pins.files) sizes[f.path.split('/')[0]] = (sizes[f.path.split('/')[0]] || 0) + f.bytes;
+  assert.deepEqual(sizes, { ...am.common.parts, ...am.mlx.parts, ...Object.fromEntries(Object.values(am.lms).map((m) => [m.folder, m.bytes])) });
+});
+
 test('every script builds audio.cpp from the same commit', () => {
   const refs = {
     'setup_models.ps1': read('setup_models.ps1').match(/Initialize-Repo 'audio\.cpp' '[^']+' '([0-9a-f]+)'/)[1],
@@ -72,4 +87,16 @@ test('every script builds audio.cpp from the same commit', () => {
   assert.equal(new Set(Object.values(refs)).size, 1, JSON.stringify(refs));
   // and the macOS prebuilt download is the release the desktop installer pins
   assert.match(read('setup_models.sh'), new RegExp(`AUDIOCPP_RELEASE_TAG="${manifest.engine.tag}"`));
+});
+
+test('the scripts install the audio.cpp of ACE Music\'s tools that the manifest pins', () => {
+  const cpp = am.audiocpp;
+  for (const [script, platform] of [['setup_models.ps1', 'win32-x64'], ['setup_models.sh', 'darwin-arm64']]) {
+    const text = read(script);
+    const asset = cpp.assets[platform];
+    for (const value of [cpp.tag, cpp.commit, ...[asset, asset.runtime, cpp.vad].filter(Boolean).flatMap((f) => [f.bytes, f.sha256])]) assert.ok(text.includes(String(value)), `${script}: ${value}`);
+  }
+  // the CUDA libraries are the ones of the YuE2 engine: the same CUDA, so the installer can link them
+  const runtime = path.basename(cpp.assets['win32-x64'].runtime.url).replace(cpp.tag, manifest.engine.tag);
+  assert.ok(manifest.engine.assets['win32-x64'].files.some((f) => f.url.endsWith(runtime)));
 });

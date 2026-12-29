@@ -20,7 +20,7 @@ window.STRINGS['ko'] = {
   'comp.demucs': '스템 분리: Demucs 환경', 'comp.weights': 'YuE2, SheetSage2, MuScriptor 모델',
   'comp.stable-audio': 'Stable Audio 3: Python 환경', 'comp.sa3-models': 'Stable Audio 3: 모델', 'comp.prompt-assistant': '프롬프트 도우미: Python 환경',
   'comp.cover-server': '앨범 커버: 이미지 엔진(stable-diffusion.cpp)', 'comp.cover-models': '앨범 커버: Z-Image Turbo 모델',
-  'comp.ace-music-bin': 'ACE Music: 서비스', 'comp.ace-music-env': 'ACE Music: 소스와 Python 환경', 'comp.ace-music-models': 'ACE Music: 모델',
+  'comp.ace-music-bin': 'ACE Music: 서비스', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: 소스와 Python 환경', 'comp.ace-music-models': 'ACE Music: 모델',
   'status.done': '완료', 'status.queued': '대기 중', 'status.skipped': '건너뜀', 'status.working': '진행 중', 'status.error': '오류',
   'done.title': '준비가 끝났습니다',
   'done.lead': '음악을 생성하고, 트랙을 스템으로 나누고, 편집기에서 믹스할 수 있습니다.',

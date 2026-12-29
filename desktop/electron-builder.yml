@@ -48,6 +48,9 @@ mac:
       arch: [arm64]
   category: public.app-category.music
   icon: build/icon.png
+  # Shown by macOS the first time the user records their voice; without a text macOS refuses the microphone.
+  extendInfo:
+    NSMicrophoneUsageDescription: Remiqora uses the microphone only when you record your voice. The recording stays on this computer.
   # Ad-hoc signing (no certificate). With identity null the renamed Electron bundle had no valid seal, and a
   # downloaded copy (quarantine flag set by the browser) was reported as "damaged" with no way to open it (#33).
   # An ad-hoc seal turns that into the usual "Apple could not verify" prompt, which the user passes once via

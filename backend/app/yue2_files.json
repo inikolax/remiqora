@@ -1,0 +1,21 @@
+{
+  "_comment": "The files of the YuE2 packages the app installs, with sizes and SHA-256 at a fixed revision. fetcher.py uses it when Hugging Face's own list cannot be read, so that a mirror can serve them; make it again when the files there change.",
+  "repos": [
+    {"repo": "audio-cpp/Yue2-3B-GGUF", "revision": "d4cc8d8747278ddc5fc702d54ceb577c6a36e0cb", "files": [
+      {"path": "sidecars/yue2-generation-config.json", "bytes": 466, "sha256": "203830cebde6e3644eb291925362990d198e66c3b6006cd11f1aaa21904bcc61"},
+      {"path": "sidecars/yue2-model-config.json", "bytes": 959, "sha256": "ad3477bbef890bf98ae196c1e4b44779494a6231c4ab66f32708eabadf265329"},
+      {"path": "sidecars/yue2-qwen.tiktoken", "bytes": 2561218, "sha256": "b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186"},
+      {"path": "sidecars/yue2-vae-config.json", "bytes": 1378, "sha256": "f0191bb9694009956de44e0c361a6f1334760be4c8f848e599bde242a54a0970"},
+      {"path": "yue2-3b-bf16.gguf", "bytes": 7261484576, "sha256": "4cf3fdffbaaed2d8e30a3122ac7cd27d0c96f8921805f173da9758c685b3c7d6"},
+      {"path": "yue2-3b-q4_0.gguf", "bytes": 2665641504, "sha256": "b80215b59a7fe41a4c76b6163c0ae1031672f892b5951d66fefaa2053a815029"},
+      {"path": "yue2-3b-q8_0.gguf", "bytes": 4264195616, "sha256": "52be345b5155bf9ef0b2411e7df8d1d2b8e13b6d977a2f70c35612ec69b1f591"},
+      {"path": "yue2-vae-f16.gguf", "bytes": 265218656, "sha256": "d4f4a05d8f291ae820cd1e43609da3fa91b56465810091a2b08c3350b751719d"}
+    ]},
+    {"repo": "audio-cpp/SheetSage2-GGUF", "revision": "4e88814450385334524e50df43724af583f74206", "files": [
+      {"path": "sheetsage2-orig.gguf", "bytes": 2708224256, "sha256": "d858bfdf5ac7be16261ac6ee38754d6fca502149131b44a5262b4039fb72876e"}
+    ]},
+    {"repo": "audio-cpp/audio.cpp-gguf", "revision": "b0cc520b36ebcf0434a97184224a670677379895", "files": [
+      {"path": "MuScriptor-Small-GGUF/muscriptor-small-f32.gguf", "bytes": 411908672, "sha256": "4bff6f1c45b445e144c176434fbe27614ad6c4686e03f99ee11b17e15163fba2"}
+    ]}
+  ]
+}

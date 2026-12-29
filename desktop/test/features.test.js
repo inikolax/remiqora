@@ -40,8 +40,8 @@ test('components left out with their feature', () => {
   assert.deepEqual(ids({ ...nothing, stableAudio: true }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'stable-audio']);
   assert.deepEqual(ids({ ...nothing, assistant: true }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'prompt-assistant']);
   assert.deepEqual(ids({ ...nothing, cover: true }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'cover-server', 'cover-models']);
-  assert.deepEqual(ids({ ...nothing, aceMusic: true, aceMusicLms: ['int4'] }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'ace-music-bin', 'ace-music-env', 'ace-music-models']);
-  assert.deepEqual(excludedComponents({ yue2: true, demucs: false, aceBase: false, aceXl: false, stableAudio: false, assistant: false, cover: false }), ['demucs', 'ace-base-model', 'ace-xl-model', 'stable-audio', 'sa3-models', 'prompt-assistant', 'cover-server', 'cover-models', 'ace-music-bin', 'ace-music-env', 'ace-music-models']);
+  assert.deepEqual(ids({ ...nothing, aceMusic: true, aceMusicLms: ['int4'] }), ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models', 'ace-music-bin', 'ace-music-audiocpp', 'ace-music-env', 'ace-music-models']);
+  assert.deepEqual(excludedComponents({ yue2: true, demucs: false, aceBase: false, aceXl: false, stableAudio: false, assistant: false, cover: false }), ['demucs', 'ace-base-model', 'ace-xl-model', 'stable-audio', 'sa3-models', 'prompt-assistant', 'cover-server', 'cover-models', 'ace-music-bin', 'ace-music-audiocpp', 'ace-music-env', 'ace-music-models']);
   assert.ok(!excludedComponents({ ...nothing, cover: true }).includes('cover-server'));
 });
 
@@ -235,21 +235,24 @@ test('ACE Music is offered on Windows and Apple silicon, unticked, with INT4 whe
 
 test('ACE Music sizes: the binary, source, environment and weights, plus each language model picked', () => {
   const am = manifest.aceMusic;
-  const base = am.assets['win32-x64'].bytes + am.source.bytes + am.env.approxBytes + am.common.bytes;
+  const cpp = am.audiocpp.assets['win32-x64'];
+  const base = am.assets['win32-x64'].bytes + cpp.bytes + am.audiocpp.vad.bytes + cpp.runtime.bytes + am.source.bytes + am.env.approxBytes + am.common.bytes;
   assert.equal(aceMusicBytes(manifest, 'win32-x64', ['int4']), base + am.lms.int4.bytes);
   assert.equal(aceMusicBytes(manifest, 'win32-x64', ['int4', 'bf16']), base + am.lms.int4.bytes + am.lms.bf16.bytes);
   assert.equal(aceMusicBytes(manifest, 'linux-x64', ['int4']), 0);
   // Apple silicon: its own binary and environment, and the fixed MLX language model with the draft model, whatever is picked
-  const mac = am.assets['darwin-arm64'].bytes + am.source.bytes + am.env['darwin-arm64'].approxBytes + am.common.bytes + am.mlx.bytes;
+  const mac = am.assets['darwin-arm64'].bytes + am.audiocpp.assets['darwin-arm64'].bytes + am.audiocpp.vad.bytes + am.source.bytes + am.env['darwin-arm64'].approxBytes + am.common.bytes + am.mlx.bytes;
   assert.equal(aceMusicBytes(manifest, 'darwin-arm64', ['int4']), mac);
   assert.equal(aceMusicBytes(manifest, 'darwin-arm64', ['int4', 'bf16', 'fp8']), mac);
   assert.equal(am.mlx.bytes, Object.values(am.mlx.parts).reduce((a, b) => a + b, 0));
   assert.deepEqual(Object.keys(am.mlx.parts), am.mlx.folders);
   const sizes = featureSizes(manifest, 'win32-x64', { yue2Precisions: ['q8_0'], aceMusicLms: ['fp8'] });
   assert.equal(sizes.aceMusic, base + am.lms.fp8.bytes);
+  // the YuE2 engine brings the same CUDA libraries
+  assert.equal(featureSizes(manifest, 'win32-x64', { yue2: true, yue2Precisions: ['q8_0'], aceMusicLms: ['fp8'] }).aceMusic, base + am.lms.fp8.bytes - cpp.runtime.bytes);
   assert.deepEqual(Object.keys(sizes.aceMusicLms), ACE_MUSIC_LMS);
   // the pinned Windows build, as published with the release
-  assert.equal(am.assets['win32-x64'].sha256, '1e0a8d0fa4d1ea898d297ab88a7daf48e61bb10fc186f991f806470c2fba3eaa');
+  assert.equal(am.assets['win32-x64'].sha256, '3b2547638c6df93ab6d3fc51ce461adc59547f9fdfd3b10097b5ebdd902eb898');
   assert.match(am.source.url, new RegExp(am.commit));
   assert.match(am.hf.revision, /^[0-9a-f]{40}$/);
 });

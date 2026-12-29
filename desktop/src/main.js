@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PLATFORM, resourcePaths, defaultDataRoot, layout } = require('./paths');
@@ -9,6 +9,8 @@ const { describePlan, runSetup, isSetupComplete } = require('./bootstrap/run');
 const { BackendServer } = require('./server');
 const { loadConfig, updateConfig, ensureWritableDir } = require('./config');
 const { FEATURE_IDS, PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, detectInstalled, resolveSelection, featureSizes, sa3Offered, sa3Defaults, coverOffered, aceMusicOffered, aceMusicMlx, aceMusicNoVllmMarker, settledAceMusicLms } = require('./bootstrap/features');
+const { SOURCES } = require('./bootstrap/download');
+const { readSource, writeSource, downloadOptions } = require('./bootstrap/source');
 const { signInWithHuggingFace } = require('./hfLogin');
 
 // Only these links can be opened from the first-run screen.
@@ -34,6 +36,7 @@ let setupAbort = null;
 let quitting = false;
 let savedPort = null;
 let savedFeatures = null;
+let savedSource = null; // the download source picked on this screen, until there is a data folder to keep it in
 // A Hugging Face token the first-run screen checked; written into the chosen folder when the setup starts.
 let pendingHfToken = null;
 // A token from the browser sign-in: it expires in hours, so it is handed to this session's downloads, not saved.
@@ -183,9 +186,9 @@ async function launch() {
   }
   send({ type: 'starting' });
   server = new BackendServer(ctx);
-  server.on('exit', (code) => {
-    if (quitting) return;
-    showSetup({ state: 'crashed', message: `The backend stopped (exit code ${code}).` });
+  server.on('exit', (code, wasUp) => {
+    if (quitting || !wasUp) return; // a failed start is shown below, by the error start() throws
+    showSetup({ state: 'crashed', message: server.explain(`The Remiqora server stopped (exit code ${code}).`) });
   });
   try {
     const url = await server.start({ preferredPort: savedPort });
@@ -203,7 +206,8 @@ async function startSetup() {
   if (setupAbort) return;
   setupAbort = new AbortController();
   // the browser sign-in's token reaches the Stable Audio downloads through the environment (HF_TOKEN), never a file
-  const run = { ...ctx, signal: setupAbort.signal, hfToken: sessionHfToken };
+  const run = { ...ctx, signal: setupAbort.signal, hfToken: sessionHfToken,
+    downloads: downloadOptions(readSource(ctx.L, savedSource), ctx.resources, (url, init) => net.fetch(url, init)) };
   let aceMusicEnvRan = false;
   try {
     await runSetup(run, (ev) => { if (ev.id === 'ace-music-env' && ev.status === 'running') aceMusicEnvRan = true; send(ev); });
@@ -255,6 +259,7 @@ function registerIpc() {
         fresh: savedFeatures === null && !fs.existsSync(ctx.L.state),
       },
       neededBytes: neededBytes(plan),
+      downloadSource: { source: readSource(ctx.L, savedSource), choices: SOURCES },
       // Opened from the app to add parts: the server is running, setup is not a first run.
       adding: !!(server && server.url),
       version: app.getVersion(),
@@ -268,7 +273,14 @@ function registerIpc() {
     };
   });
   ipcMain.handle('setup:checks', async (_e, dataRoot) =>
-    runChecks({ platform: PLATFORM, dataRoot: dataRoot || ctx.L.root, manifest, requiredBytes: neededBytes(await describePlan(ctx)) }));
+    runChecks({ platform: PLATFORM, dataRoot: dataRoot || ctx.L.root, manifest, requiredBytes: neededBytes(await describePlan(ctx)),
+      downloads: downloadOptions(readSource(ctx.L, savedSource), ctx.resources) }));
+  ipcMain.handle('setup:set-download-source', async (_e, source) => {
+    if (!SOURCES.includes(source)) return;
+    savedSource = source;
+    await updateConfig(app.getPath('userData'), { downloadSource: source });
+    if (fs.existsSync(ctx.L.data)) await writeSource(ctx.L, source); // else at the start, once the folder is settled
+  });
   ipcMain.handle('setup:set-features', async (_e, picked) => { await saveFeatures(picked || {}); });
   ipcMain.handle('setup:hf-check', (_e, token, models) => checkHfToken(token, Array.isArray(models) ? models : []));
   // the other way to the same token: sign in in the browser; a second click starts over
@@ -336,6 +348,7 @@ function registerIpc() {
       await fs.promises.writeFile(hfTokenFile(), pendingHfToken);
       pendingHfToken = null;
     }
+    if (savedSource) await writeSource(ctx.L, readSource(ctx.L, savedSource));
     startSetup();
   });
   ipcMain.handle('setup:pause', () => { if (setupAbort) setupAbort.abort(new Error('paused')); });
@@ -349,6 +362,7 @@ async function boot() {
   const config = await loadConfig(app.getPath('userData'));
   savedPort = config.port || null;
   savedFeatures = config.features || null;
+  savedSource = config.downloadSource || null;
   ctx = buildContext(config.dataRoot || defaultDataRoot());
   // ACE Music installed: its language models are the ones on disk (see settledAceMusicLms), not the first run's pick
   if (savedFeatures) {

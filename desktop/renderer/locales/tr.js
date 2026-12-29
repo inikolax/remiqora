@@ -20,7 +20,7 @@ window.STRINGS['tr'] = {
   'comp.demucs': 'Stem ayrıştırma: Demucs ortamı', 'comp.weights': 'YuE2, SheetSage2 ve MuScriptor modelleri',
   'comp.stable-audio': 'Stable Audio 3: Python ortamı', 'comp.sa3-models': 'Stable Audio 3: modeller', 'comp.prompt-assistant': 'İstem yardımcısı: Python ortamı',
   'comp.cover-server': 'Albüm kapakları: görüntü motoru (stable-diffusion.cpp)', 'comp.cover-models': 'Albüm kapakları: Z-Image Turbo modeli',
-  'comp.ace-music-bin': 'ACE Music: hizmet', 'comp.ace-music-env': 'ACE Music: kaynak kodlar ve Python ortamı', 'comp.ace-music-models': 'ACE Music: modeller',
+  'comp.ace-music-bin': 'ACE Music: hizmet', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: kaynak kodlar ve Python ortamı', 'comp.ace-music-models': 'ACE Music: modeller',
   'status.done': 'tamam', 'status.queued': 'sırada', 'status.skipped': 'atlandı', 'status.working': 'çalışıyor', 'status.error': 'hata',
   'done.title': 'Her şey hazır',
   'done.lead': 'Müzik üretebilir, parçaları stemlere ayırabilir ve düzenleyicide miksleyebilirsiniz.',

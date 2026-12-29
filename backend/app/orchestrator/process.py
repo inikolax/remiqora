@@ -56,8 +56,66 @@ def tail_log(name: str, lines: int = LOG_TAIL_LINES) -> str:
     return "\n".join(content.splitlines()[-lines:])
 
 
-def startup_hint(log_tail: str) -> str:
-    """A plain-words line for a startup failure whose cause can be told from the log, or ""."""
+# Windows ends a crashed process with the NTSTATUS of the exception as its exit code; the log has nothing about it.
+_NTSTATUS_HINTS = {
+    0xC0000005: (
+        "The engine crashed inside its own native code (access violation, 0xC0000005). Usual causes: a damaged or "
+        "incomplete model file, too little free memory, or a graphics driver fault. Run Check for this engine's models "
+        "on the Models page, close other heavy programs, let Windows manage the page file size, and update the graphics driver."
+    ),
+    0xC000001D: (
+        "The engine used a processor instruction this computer does not have (0xC000001D). "
+        "This build of the engine cannot run on this processor."
+    ),
+    0xC0000135: (
+        "A DLL the engine needs was not found (0xC0000135). Reinstall the engine, "
+        "and install the Microsoft Visual C++ Redistributable (x64) if it is missing."
+    ),
+    0xC0000139: (
+        "A DLL of the engine has the wrong version (0xC0000139). Reinstall the engine, "
+        "and update the graphics driver and the Microsoft Visual C++ Redistributable (x64)."
+    ),
+    0xC0000142: "A DLL of the engine could not start (0xC0000142). Restart Windows, then reinstall the engine if it happens again.",
+    0xC0000017: (
+        "Windows ran out of memory while the engine was starting (0xC0000017). "
+        "Close other heavy programs and let Windows manage the page file size."
+    ),
+    0xC00000FD: "The engine crashed with a stack overflow (0xC00000FD). Please report it with the log below.",
+    0xC0000409: (
+        "The engine stopped itself after an internal error (0xC0000409). The last lines of the log below usually say why; "
+        "if they do not, run Check for this engine's models on the Models page."
+    ),
+}
+# A process killed by a signal has a negative code on POSIX; a shell or `uv run` in between reports 128 + signal.
+_SIGNAL_HINTS = {
+    4: (
+        "The engine used a processor instruction this computer does not have (SIGILL). "
+        "This build of the engine cannot run on this processor."
+    ),
+    9: "The system killed the engine (SIGKILL), most often because memory ran out. Close other heavy programs or add swap.",
+    11: (
+        "The engine crashed inside its own native code (SIGSEGV). Usual causes: a damaged or incomplete model file, too "
+        "little free memory, or a graphics driver fault. Run Check for this engine's models on the Models page."
+    ),
+}
+
+
+def exit_code_hint(code: Optional[int]) -> str:
+    """What an exit code alone says about a crash, or ""."""
+    if code is None:
+        return ""
+    # Popen gives the code unsigned, a Python in between may pass it on signed (-1073741819)
+    if (code & 0xFFFFFFFF) in _NTSTATUS_HINTS:
+        return _NTSTATUS_HINTS[code & 0xFFFFFFFF]
+    if -64 <= code < 0:
+        return _SIGNAL_HINTS.get(-code, "")
+    if 128 < code <= 192:
+        return _SIGNAL_HINTS.get(code - 128, "")
+    return ""
+
+
+def startup_hint(log_tail: str, code: Optional[int] = None) -> str:
+    """A plain-words line for a startup failure whose cause can be told from the log or the exit code, or ""."""
     low = log_tail.lower()
     # Windows error 4551, ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: Smart App Control (or another application control
     # policy) refused an unsigned file, e.g. the Python that uv installs or a DLL from a wheel (issue #83).
@@ -68,7 +126,7 @@ def startup_hint(log_tail: str) -> str:
             "The engine can only start with Smart App Control turned off "
             "(Windows Security > App & browser control > Smart App Control settings)."
         )
-    return ""
+    return exit_code_hint(code)
 
 
 def _windows_descendants(pid: int) -> list[int]:
@@ -264,7 +322,9 @@ class ManagedProcess:
 
     def exit_summary(self) -> str:
         code = self._proc.returncode if self._proc else None
-        return f"process '{self.spec.name}' exited (code {code}).\n{tail_log(self.spec.name)}"
+        tail = tail_log(self.spec.name)
+        hint = startup_hint(tail, code)
+        return f"process '{self.spec.name}' exited (code {code}).\n" + (f"{hint}\n\n" if hint else "") + tail
 
     def start(self) -> None:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -301,7 +361,7 @@ class ManagedProcess:
                 if not self.is_running:
                     code = self._proc.returncode if self._proc else None
                     tail = tail_log(self.spec.name)
-                    hint = startup_hint(tail)
+                    hint = startup_hint(tail, code)
                     raise RuntimeError(
                         f"process '{self.spec.name}' exited during startup (code {code}).\n"
                         + (f"{hint}\n\n" if hint else "")

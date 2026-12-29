@@ -14,6 +14,12 @@ import type { NotesSource } from './useSingFromNotes'
 import { friendlyTitle, songName } from '../utils/trackTitle'
 import { stripMetaHints } from '../utils/aceHints'
 import { describeTakeError } from '../utils/takeError'
+import { singerFromParams } from '../utils/singer'
+import { songBpm } from '../utils/songChange'
+import { songRoot, voiceChangeOf } from '../utils/studio'
+import { useStudioStore } from '../stores/studio'
+import { coverFromParams, loraFromParams, styleFromParams } from '../utils/aceMusicRefs'
+import { keptPlanFromParams, metreNumber } from '../utils/aceMusicPlan'
 import type { TakeError } from '../utils/takeError'
 import type { JobStatus, ModelId } from '../types'
 
@@ -50,6 +56,9 @@ export interface Take {
   /** How many takes this job will give (ACE-Step reports a batch as one job until it is done). */
   pending: number
   job: Yue2Job | AceJob | Sa3Job | AmJob
+  /** Its voice was changed: the take it was made of (its database id) and whose voice it has. It stays with that take's
+   *  song and shows its engine; no engine's own list has it. */
+  voiced?: { source: number; title: string } | null
 }
 
 /** Takes of one song: the same engine, name and text. */
@@ -110,6 +119,15 @@ function fromAce(job: AceJob): RawTake[] {
   return [{ ...base, key: `ace_step:${job.id}`, status: job.status, audioUrl: null, durationSec: null, dbId: null, progress: job.status === 'running' ? job.progress : null, pending: Math.max(1, job.batchSize) }]
 }
 
+/** A take with another voice, for the session of the take it was made of. */
+function fromVoiced(x: tracksApi.SavedTrack, voiced: { source: number; title: string }, of: RawTake): RawTake {
+  return {
+    key: `voice:${x.id}`, engine: of.engine, title: x.title, style: of.style, lyrics: x.lyrics || of.lyrics, createdAt: new Date(x.created_at).getTime() || of.createdAt, startedAt: null,
+    status: 'done', audioUrl: x.audio_url, durationSec: x.duration_ms ? x.duration_ms / 1000 : of.durationSec, wallSec: null, dbId: x.id, seed: null, filename: x.filename,
+    progress: null, error: null, params: x.params ?? {}, pending: 1, job: { id: `voice-${x.id}` } as unknown as AmJob, voiced,
+  }
+}
+
 const isActive = (t: { status: JobStatus }): boolean => t.status === 'queued' || t.status === 'running'
 
 /** A YuE2 take's text, style and settings in the vocabulary of the form's insert (GenerateForm's applyInsert). */
@@ -147,9 +165,10 @@ function amFormSettings(job: AmJob): Record<string, any> {
     { temperature: num(samp[st]?.temperature), top_k: num(samp[st]?.top_k), top_p: num(samp[st]?.top_p), penalty: num(samp[st]?.penalty), window: num(samp[st]?.window) }])) as Record<AmStage, AmSampling>
   return {
     // no length set = the model picked it: the form's length stays empty, not the take's own
-    duration: num(p.duration), bpm: num(p.bpm), keyscale: typeof p.keyscale === 'string' ? p.keyscale : '', timesignature: num(p.timesignature),
+    duration: num(p.duration), bpm: num(p.bpm), keyscale: typeof p.keyscale === 'string' ? p.keyscale : '', timesignature: metreNumber(p.timesignature),
     sampling, sampler: typeof p.sampler === 'string' ? p.sampler : '', steps: num(p.steps), cfgScale: num(p.cfg_scale),
-    streaming: p.streaming !== false, lockCaption: p.lock_caption === true,
+    streaming: p.streaming !== false, lockCaption: p.lock_caption === true, hissyfilter: num(p.hissyfilter) || null, ditLora: loraFromParams(p),
+    lmLora: loraFromParams(p, 'lm_lora'),
   }
 }
 
@@ -159,6 +178,7 @@ export function useTakes() {
   const sa = useStableAudioStore()
   const am = useAceMusicStore()
   const queue = useGenQueueStore()
+  const studio = useStudioStore()
 
   const takes = computed<Take[]>(() => {
     // the stage lives on the queue's job; a take of a saved track has none
@@ -171,17 +191,33 @@ export function useTakes() {
         failure: x.status === 'failed' && x.error ? describeTakeError(x.error, ENGINE_SHORT[x.engine]) : null,
       }
     }
-    return [...yue.jobs.map(fromYue), ...ace.jobs.flatMap(fromAce), ...sa.jobs.map(fromSa), ...am.jobs.map(fromAm)].map(finish)
+    const list: RawTake[] = [...yue.jobs.map(fromYue), ...ace.jobs.flatMap(fromAce), ...sa.jobs.map(fromSa), ...am.jobs.map(fromAm)]
+    if (studio.voiced.length) {
+      const byId = new Map(list.filter((x) => x.dbId != null).map((x) => [x.dbId as number, x]))
+      // oldest first: a voice may be changed twice
+      for (const x of [...studio.voiced].sort((a, b) => a.id - b.id)) {
+        const voiced = voiceChangeOf(x.params)
+        const of = voiced ? byId.get(voiced.source) : undefined
+        if (!voiced || !of || byId.has(x.id)) continue
+        const take = fromVoiced(x, voiced, of)
+        byId.set(x.id, take)
+        list.push(take)
+      }
+    }
+    return list.map(finish)
   })
 
   /** Songs, newest first; a song's takes in the order they were made. */
   const songs = computed<Song[]>(() => {
     const map = new Map<string, Song>()
+    // a take changed from another one stays with its song, whatever its words are now
+    const saved = new Map(takes.value.filter((x) => x.dbId != null).map((x) => [x.dbId as number, x]))
     for (const take of takes.value) {
-      const key = `${take.engine}|${take.title.trim().toLowerCase()}|${(take.lyrics || take.style).trim().toLowerCase()}`
+      const root = songRoot(take, (id) => saved.get(id), (a, b) => a.engine === b.engine)
+      const key = `${take.engine}|${root.title.trim().toLowerCase()}|${(root.lyrics || root.style).trim().toLowerCase()}`
       let song = map.get(key)
       if (!song) {
-        song = { key, engine: take.engine, title: friendlyTitle(take.title), ...songName(take.title, take.style, take.lyrics), style: take.style, takes: [], latest: 0, inProgress: false }
+        song = { key, engine: take.engine, title: friendlyTitle(root.title), ...songName(root.title, root.style, root.lyrics), style: root.style, takes: [], latest: 0, inProgress: false }
         map.set(key, song)
       }
       song.takes.push(take)
@@ -197,7 +233,7 @@ export function useTakes() {
   /** The saved tracks and the backend queue's jobs: a fresh page rebuilds everything, takes still made included. */
   async function loadAll(): Promise<void> {
     // whichever comes last, each engine store lays the queue's jobs over the tracks it read
-    await Promise.allSettled([queue.refresh(), yue.loadHistory(), ace.loadHistory(), sa.loadHistory(), am.loadHistory()])
+    await Promise.allSettled([queue.refresh(), yue.loadHistory(), ace.loadHistory(), sa.loadHistory(), am.loadHistory(), studio.loadTracks()])
   }
 
   /** Stops a waiting or running take on the backend (an ACE-Step or Stable Audio batch stops whole). */
@@ -209,13 +245,19 @@ export function useTakes() {
   }
   /** Deletes a saved take's track; a failed or stopped take is taken off the queue's list (its job whole). */
   async function remove(take: Take): Promise<void> {
-    if (take.engine === 'yue2') await yue.deleteJob(take.job as Yue2Job)
+    if (take.voiced && take.dbId != null) {
+      await tracksApi.deleteTrack(take.dbId)
+      await studio.loadTracks()
+    } else if (take.engine === 'yue2') await yue.deleteJob(take.job as Yue2Job)
     else if (take.engine === 'ace_step') await ace.removeJob(take.job.id)
     else if (take.engine === 'ace_music') await am.deleteJob(take.job as AmJob)
     else await sa.deleteJob(take.job as Sa3Job)
   }
   async function rename(take: Take, title: string): Promise<void> {
-    if (take.engine === 'yue2') await yue.renameJob(take.job as Yue2Job, title)
+    if (take.voiced && take.dbId != null) {
+      await tracksApi.renameTrack(take.dbId, title)
+      await studio.loadTracks()
+    } else if (take.engine === 'yue2') await yue.renameJob(take.job as Yue2Job, title)
     else if (take.engine === 'stable_audio') await sa.renameJob(take.job as Sa3Job, title)
     else if (take.engine === 'ace_music') await am.renameJob(take.job as AmJob, title)
   }
@@ -230,7 +272,10 @@ export function useTakes() {
     let score = ''
     // the notes come back only when the take was sung to given notes (by_notes); a take whose notes ACE Music wrote
     // itself made up its melody, and so does the repeat: the form's notes stay as they are, set aside
-    if (p.by_notes === true && job.dbId != null && job.hasAbc) {
+    if (p.by_notes === true && job.abc) {
+      score = job.abc.trim()
+      if (score) melody = 'notes'
+    } else if (p.by_notes === true && job.dbId != null && job.hasAbc) {
       try {
         score = (await tracksApi.trackAbc(job.dbId)).trim()
         if (score) melody = 'notes'
@@ -240,16 +285,36 @@ export function useTakes() {
       // another reuse or insert came while the notes were on their way
       if (am.insertSeq !== seq) return
     }
+    // its singer comes back too; a take without one takes the form's singer off
+    const voice = singerFromParams(p)
+    // and so do its sound, the track it covered (with how its melody was moved) and what its plan had besides the frame
+    const cover = voice ? null : coverFromParams(p)
+    // a remix: of the same song again
+    const of = typeof p.remix_of === 'number' ? p.remix_of : null
+    const source = of != null ? takes.value.find((x) => x.dbId === of) : undefined
+    const remix = of == null ? null : {
+      trackId: of, title: String(p.remix_title || source?.title || job.title), sourceBpm: source ? songBpm({ params: source.params, caption: source.style }) : null,
+      // (a track that came without has them since the first remix)
+      hasNotes: source ? hasNotes(source) : true, chords: p.score_chords !== false, bpm: typeof p.bpm === 'number' ? p.bpm : null,
+    }
     am.requestInsert({
-      caption: job.caption, lyrics: job.lyrics, seed: job.seed, ...amFormSettings(job),
+      caption: job.caption, lyrics: job.lyrics, seed: job.seed, ...amFormSettings(job), voice, remix, ...(remix ? { bpm: null } : {}),
+      styleRef: styleFromParams(p), cover, keptPlan: keptPlanFromParams(p, job.caption, job.lyrics),
       // the notes only when the take sang them; otherwise ACE Music's own way ('plan' / 'new') sets the form's notes
       // aside, never clears them (an empty score would clear the shared notes, YuE2's too)
-      melody, ...(melody === 'notes' && score ? { score, from: notesFromTake(take, n) } : {}),
+      // (with a singer or a cover there was no such choice: the form's notes wait as they are)
+      ...(voice || cover || remix ? {} : { melody }), ...(melody === 'notes' && score ? { score, from: notesFromTake(take, n) } : {}),
     }, { undoable: true }) // the form keeps what it overwrote ("Put back") and lights up the changed fields
   }
   /** Puts the take's text, style and settings back into its engine's form. `n`: the take's number as its row shows it
    *  (none from the library), so the form can say whose notes it sings. */
   function reuse(take: Take, n?: number | null): void {
+    // another voice changed nothing of the settings: they are those of the take it was made of
+    if (take.voiced) {
+      const of = takes.value.find((x) => x.dbId === take.voiced?.source)
+      if (of) reuse(of)
+      return
+    }
     // a newer reuse: an ACE Music one still waiting for its notes is dropped
     const seq = ++am.insertSeq
     // another take's settings: the YuE2 form no longer continues the one it did

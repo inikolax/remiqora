@@ -1,7 +1,7 @@
-import { T32, TICKS_PER_WHOLE, barAt, barLength, barStart, newId, sameMeter, sectionTypeFromTag, slotAt } from './types'
+import { T32, TICKS_PER_WHOLE, barAt, barLength, barStart, newId, sameMeter, sectionTypeFromTag, slotAt } from './types.ts'
 import type { ChordSlot, Meter, MeterChange, MeterMap, Note, Score, Section, SectionType, VoiceId } from './types'
-import { normalizeKey, parseKey } from './theory'
-import { maxOf } from './num'
+import { normalizeKey, parseKey } from './theory.ts'
+import { maxOf } from './num.ts'
 
 /**
  * ABC text to a Score. YuE2's own scores (and the app's writer output) come through exactly: two voices "Vocal" and

@@ -1,8 +1,8 @@
-import { DEFAULT_SECTION_BARS, SECTION_TYPES, barAt, sectionTypeFromTag } from './types'
+import { DEFAULT_SECTION_BARS, SECTION_TYPES, barAt, sectionTypeFromTag } from './types.ts'
 import type { Note, Score, SectionType } from './types'
-import { addSection, fillChords } from './edit'
-import { scoreToAbc } from './write'
-import { maxOf, minOf } from './num'
+import { addSection, fillChords } from './edit.ts'
+import { scoreToAbc } from './write.ts'
+import { maxOf, minOf } from './num.ts'
 
 /**
  * "Check for YuE2": what in a score may hurt the song, each with a fix where one is obvious. The checks are cheap

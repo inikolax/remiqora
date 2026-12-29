@@ -14,6 +14,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTERNAL_DIR="$ROOT/external"
+# Resumed and checked downloads, from a mirror when the official site cannot be reached. REMIQORA_DOWNLOAD_SOURCE: auto
+# (default), official (never a mirror) or mirror (mirrors first); the mirrors: backend/app/download_mirrors.json.
+FETCHER="$ROOT/backend/app/fetcher.py"
 PATCHES_DIR="$EXTERNAL_DIR/patches"
 LOGS_DIR="$ROOT/backend/logs/setup"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
@@ -144,6 +147,10 @@ for header in cublas_v2.h cufft.h; do
 done
 if [[ -x "$AUDIOCPP_DIR/build/linux-cuda-release/bin/audiocpp_server" && "${REBUILD_YUE2:-0}" != 1 ]]; then
   ok "$(t 'audiocpp_server уже собран' 'audiocpp_server is already built') $(dim '(REBUILD_YUE2=1 — заново / to rebuild)')"
+  # the string only the model's own code has: the same check as in backend/app/speech.py
+  if ! grep -aqF supertonic.weight_type "$AUDIOCPP_DIR/build/linux-cuda-release/bin/audiocpp_server"; then
+    note "$(t 'В этой сборке нет речи (Supertonic 3), остальное работает. Чтобы добавить: закройте Remiqora и запустите REBUILD_YUE2=1 ./setup_linux.sh' 'This build has no speech (Supertonic 3), the rest works. To add it: close Remiqora and run REBUILD_YUE2=1 ./setup_linux.sh')"
+  fi
 else
   build_yue2() {
     cd "$AUDIOCPP_DIR"
@@ -159,9 +166,9 @@ else
       export C_INCLUDE_PATH="$CUDA_TOOLKIT_PREFIX/include${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"
     fi
     ./scripts/build_linux.sh --backend cuda --build-dir build/linux-cuda-release --model-set custom \
-      --models "yue2,sheetsage2,muscriptor" --native-model-manager --target audiocpp_server
+      --models "yue2,sheetsage2,muscriptor,supertonic" --native-model-manager --target audiocpp_server
   }
-  run_step "$(t 'Сборка audiocpp_server с CUDA (yue2 + sheetsage2 + muscriptor), 5–15 минут' 'Building audiocpp_server with CUDA (yue2 + sheetsage2 + muscriptor), 5-15 minutes')" yue2-build \
+  run_step "$(t 'Сборка audiocpp_server с CUDA (yue2 + sheetsage2 + muscriptor + supertonic), 5–15 минут' 'Building audiocpp_server with CUDA (yue2 + sheetsage2 + muscriptor + supertonic), 5-15 minutes')" yue2-build \
     bash -c "$(declare -f build_yue2); AUDIOCPP_DIR='$AUDIOCPP_DIR' NVCC_BIN='$NVCC_BIN' CUDA_TOOLKIT_PREFIX='$CUDA_TOOLKIT_PREFIX' build_yue2"
   ok "$(t 'audiocpp_server собран' 'audiocpp_server is built')"
 fi
@@ -171,7 +178,7 @@ if [[ "${SKIP_WEIGHTS:-0}" == "1" ]]; then
   note "$(t 'Пропущено (SKIP_WEIGHTS=1).' 'Skipped (SKIP_WEIGHTS=1).')"
 else
   for pkg in yue2_main_q8_0 yue2_main_q4_0 yue2_vae_f16 sheetsage2_orig muscriptor_small_f32; do
-    run_step "$pkg" "weights-$pkg" bash -c 'cd "$1" && "$2" tools/model_manager_v2.py install "$3"' _ "$AUDIOCPP_DIR" "$PYTHON_BIN" "$pkg"
+    run_step "$pkg" "weights-$pkg" bash -c 'cd "$1" && "$2" -I "$4" yue2 "$3"' _ "$AUDIOCPP_DIR" "$PYTHON_BIN" "$pkg" "$FETCHER"
     ok "$pkg"
   done
 fi
@@ -277,14 +284,16 @@ SDCPP_DIR="$EXTERNAL_DIR/sdcpp"
 
 file_bytes() { if [[ -f "$1" ]]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
 
-# fetch_pinned url path bytes sha256: curl with retries, a half download resumed (-C -), then the sha256; a file that
+# fetch_pinned url path bytes sha256: backend/app/fetcher.py (resumed, checked, mirrors), then the sha256; a file that
 # does not match is removed. Files already there with the right size are not downloaded again.
 fetch_pinned() {
   local url="$1" path="$2" bytes="$3" sha256="$4" name actual
   name="$(basename "$path")"
   if [[ "$(file_bytes "$path")" != "$bytes" ]]; then
+    # what an earlier run of this script left half way
+    if [[ -f "$path" && ! -f "$path.part" ]] && (( $(file_bytes "$path") < bytes )); then mv "$path" "$path.part"; fi
     run_step "$(t 'Скачиваю' 'Downloading') $name ($(( bytes / 1000000 )) MB)" "covers-$name" \
-      curl -fL --retry 3 --retry-delay 5 -C - -o "$path" "$url" || return 1
+      "$PYTHON_BIN" -I "$FETCHER" file --url "$url" --out "$path" --bytes "$bytes" --sha256 "$sha256" || return 1
   fi
   actual="$(sha256sum "$path" | cut -d' ' -f1)"
   if [[ "$actual" != "$sha256" ]]; then
@@ -359,14 +368,14 @@ fi
 # backend/app/engine_parts.py (ACE_MUSIC_REVISION): bump them together (desktop/test/scripts.test.js checks that they
 # match). Not tested on Linux by the maintainer yet; a failure only warns, the rest of the install goes on.
 step "$(t 'ACE Music V1 Flash (~13 ГБ)' 'ACE Music V1 Flash (~13 GB)')"
-AM_TAG="v0.1.1"
-AM_COMMIT="bcd16f844619e1e64dbceabc0e8018a17cb61d8d"
+AM_TAG="v0.4.3"
+AM_COMMIT="d97b8501184b23875ed4c2020cc124cb450aef24"
 AM_SOURCE_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/$AM_COMMIT.tar.gz"
-AM_SOURCE_BYTES=4673803
-AM_SOURCE_SHA256="9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2"
+AM_SOURCE_BYTES=20903752
+AM_SOURCE_SHA256="1ec19a48b397b60cb7c3ae79042dbd30513aec205089592c4a88442e2694fd3d"
 AM_BIN_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/$AM_TAG/acemusic-linux-x86_64.tar.gz"
-AM_BIN_BYTES=4598022
-AM_BIN_SHA256="9527e3f9fb7be101be0388cdec2b683f138517a66b14c2bb3eb0b5647df1cad0"
+AM_BIN_BYTES=8976866
+AM_BIN_SHA256="a6e1418626cd4335e76e587caf1b4168035a6ca1c711968938756d742653d480"
 AM_REPO="ACE-Music/ACE-Music-V1-Flash"
 AM_REVISION="24af681c6be59f85cca8213a898de2e0b854ea04"
 AM_COMMON_BYTES=6623209241
@@ -531,8 +540,14 @@ install_ace_music() {
     include=(--include config.json)
     for f in "${folders[@]}"; do include+=(--include "$f/*"); done
     # a download cut short is picked up where it stopped on the next run
-    run_step "$(t "Скачиваю модели (${folders[*]}) с Hugging Face" "Downloading the models (${folders[*]}) from Hugging Face")" ace-music-models \
-      env HF_HUB_DISABLE_TELEMETRY=1 "$src/.venv/bin/hf" download "$AM_REPO" --revision "$AM_REVISION" --local-dir "$models" "${include[@]}" || return 1
+    if [[ "${REMIQORA_DOWNLOAD_SOURCE:-auto}" == mirror ]] ||
+      ! run_step "$(t "Скачиваю модели (${folders[*]}) с Hugging Face" "Downloading the models (${folders[*]}) from Hugging Face")" ace-music-models \
+      env HF_HUB_DISABLE_TELEMETRY=1 "$src/.venv/bin/hf" download "$AM_REPO" --revision "$AM_REVISION" --local-dir "$models" "${include[@]}"; then
+      # Hugging Face cannot be reached: file by file, each checked, so from a mirror too
+      [[ "${REMIQORA_DOWNLOAD_SOURCE:-auto}" != official ]] || return 1
+      run_step "$(t 'Скачиваю модели по одному файлу, с проверкой' 'Downloading the models file by file, each checked')" ace-music-models-files \
+        "$PYTHON_BIN" -I "$FETCHER" ace-music --out "$models" config.json "${folders[@]}" || return 1
+    fi
     for f in "${folders[@]}"; do
       am_folder_ok "$f" || { warn "$(t "Модели скачались не полностью: $f" "The models did not download completely: $f")"; return 1; }
     done

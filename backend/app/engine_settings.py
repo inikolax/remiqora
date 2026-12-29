@@ -18,6 +18,8 @@ is pending.
   downloaded later. A take keeps the runtime it was made with, and the service resumes a version (Retake) only at the
   precision it was made at. On Apple silicon the runtime is MLX and there is nothing to choose: the one `lm` value is
   mlx-int4 (`--lm-backend mlx --bits 4`, the folder lm-mlx-4bit or lm/ quantized as it loads), nothing is pinned.
+- yue2: `memory` - auto, on or off: the options that lower its peak on a small card (app/yue2_memory.py), read at every
+  take, not at the engine's start.
 - demucs: the separation model (`demucs -n`): htdemucs, or htdemucs_ft (fine-tuned, better, about 4x slower).
 """
 from __future__ import annotations
@@ -42,12 +44,14 @@ DEFAULTS: dict[str, dict[str, str]] = {
     "ace_step": {"dit_model": ACE_STEP_DIT_MODEL, "lm_model": ACE_STEP_LM_MODEL},
     "stable_audio": {"preload": STABLE_AUDIO_PRELOAD},
     "demucs": {"model": "htdemucs"},
+    "yue2": {"memory": "auto"},
     "ace_music": {"loop_depth": "2", "lm": ACE_MUSIC_MLX_LMS[0] if ACE_MUSIC_MLX else "transformers-bf16"},
 }
 CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
     "ace_step": {"dit_model": ACE_DITS, "lm_model": ACE_LMS},
     "stable_audio": {"preload": SA3_PRELOADS},
     "demucs": {"model": DEMUCS_MODELS},
+    "yue2": {"memory": ("auto", "on", "off")},
     "ace_music": {"loop_depth": ("1", "2", "3"), "lm": ACE_MUSIC_MLX_LMS if ACE_MUSIC_MLX else ACE_MUSIC_CUDA_LMS},
 }
 
@@ -193,11 +197,15 @@ def processes_for(model_id: str, overrides: dict[str, str] | None = None) -> lis
             # MLX takes its width from --bits (the service's --precision is for vLLM); the draft model in
             # models/drafter is used by default, and the service plans streamed or staged for the chip
             extra += ["--bits", _MLX_BITS[precision]]
+        # LoRAs for the audio model and the language model: never a saved setting, only what a job starts the engine with
+        for key, flag in (("dit_lora", "--dit-lora"), ("lm_lora", "--lora")):
+            if s.get(key):
+                extra += [flag, s[key], f"{flag}-scale", s.get(f"{key}_scale") or "1"]
         specs = [dataclasses.replace(p, cmd=[*_replace_arg(p.cmd, "--lm-backend", runtime), *extra]) for p in specs]
     return specs
 
 
 def applies_to_running(engine: str) -> bool:
-    """Whether the setting is read when the engine starts (Demucs reads it on every separation)."""
+    """Whether the setting is read when the engine starts (Demucs reads it on every separation, YuE2 at every take)."""
     return engine in ("ace_step", "stable_audio", "ace_music")
 

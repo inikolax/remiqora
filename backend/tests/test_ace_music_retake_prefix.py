@@ -11,6 +11,7 @@ from test_track_covers import fresh_db, make_track  # noqa: F401
 import pytest  # noqa: E402
 
 from app import gen_queue  # noqa: E402
+from app.track_store import store_track  # noqa: E402
 
 SCORE = 'X:1\nM:4/4\nL:1/16\nQ:1/4=120\nV: Vocal\nV: Ins\nK:Am\nV: Vocal\n"Am"z4E4E4z4|"Dm"F4F4E8|\nV: Ins\nZ|z16|\n'
 
@@ -39,3 +40,14 @@ def test_seconds_and_errors(fresh_db):
     other = make_track(model="yue2", params={"session_id": "s-4"})
     with pytest.raises(gen_queue.JobError):
         gen_queue._ace_music_retake_source({"track_id": other, "abc_prefix": SCORE[:40]})
+
+
+def test_a_take_given_back_as_a_file_keeps_what_it_was_made_with(tmp_path):
+    lora = {"path": "C:/x.safetensors", "scale": 1}
+    voice = {"track_id": 1, "start": 0, "end": 9, "lyrics": "a"}
+    params = {"caption": "c", "session_id": "a" * 32, "level_db": -5, "dit_lora": lora, "voice": voice, "style_ref": {"track_id": 1, "start": 0, "end": 9}}
+    tid = store_track(model="ace_music", title="s", lyrics="w", seed=None, duration_ms=30000, wall_ms=None, params=params, audio=b"x", ext="wav")["id"]
+    src = gen_queue._ace_music_retake_source({"track_id": tid, "seconds": 8, "until": 12})
+    assert src["upload"] and src["loras"] == {"dit_lora": lora} and src["voice"] == voice and src["style_ref"]
+    with pytest.raises(gen_queue.JobError, match="two levels"):
+        gen_queue._ace_music_retake_source({"track_id": tid, "abc_prefix": "X:1"})

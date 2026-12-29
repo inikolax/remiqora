@@ -257,6 +257,9 @@
   .ef-foot .ef-takes-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ef-foot .ef-seg.ef-seg-big > button { min-width: 1.875rem; padding-inline: 4px; }
   .ef-foot .ef-go { flex: 1 1 0; min-height: 2.5rem; padding-block: 6px; font-size: 14px; line-height: 1.2; }
+  /* beside "Plan first" (ACE Music) Create keeps room for its name, else it takes a line of its own */
+  .ef-foot > div:has(> .ef-plan) { flex-wrap: wrap; }
+  .ef-foot .ef-plan ~ .ef-go { flex-basis: 6.5rem; }
   .ef-foot > div:has(> .ef-go) > p { flex-basis: 100%; }
   .ef-foot > div:has(.ef-go) ~ :not([role="alert"]):not(:has([role="alert"])) { display: none; }
 }

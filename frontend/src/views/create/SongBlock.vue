@@ -58,7 +58,11 @@ const isActive = (x: Take): boolean => x.status === 'queued' || x.status === 'ru
 
 /** The song's newest take: the header shows its name and its style. */
 const newest = computed(() => props.song.takes[props.song.takes.length - 1])
-const named = computed(() => songName(newest.value.title, newest.value.style, newest.value.lyrics))
+const named = computed(() => {
+  const own = songName(newest.value.title, newest.value.style, newest.value.lyrics)
+  // a take with another voice, and what is changed from it, carry that voice in the name: the song keeps its own
+  return props.song.takes.some((x) => x.voiced) ? { ...own, name: props.song.name } : own
+})
 const title = computed(() => named.value.name || t('create.untitled'))
 /** The thumb: the cover of the newest saved take that has one (covers on), else a quiet tile with the engine. */
 const coverId = computed(() => {

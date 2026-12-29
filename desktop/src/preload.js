@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('remiqora', {
   openExternal: (key) => ipcRenderer.invoke('setup:open-external', key),
   openLogs: () => ipcRenderer.invoke('setup:open-logs'),
   showData: () => ipcRenderer.invoke('setup:show-data'),
+  // where downloads may come from: 'auto', 'official' or 'mirror'
+  setDownloadSource: (source) => ipcRenderer.invoke('setup:set-download-source', source),
   setFeatures: (picked) => ipcRenderer.invoke('setup:set-features', picked),
   // a Hugging Face token for the Stable Audio 3 checkpoints: '' checks the one saved in the chosen folder
   checkHfToken: (token, models) => ipcRenderer.invoke('setup:hf-check', token, models),

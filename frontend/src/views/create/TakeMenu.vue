@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Take } from '../../composables/useTakes'
-import { DOWNLOAD_FORMATS, downloadFormat } from '../../composables/useTrackDownload'
+import { FORMAT_LABEL, downloadFormat } from '../../composables/useTrackDownload'
 import type { DownloadFormat } from '../../composables/useTrackDownload'
 import { SCORE_FORMATS, SCORE_FORMAT_LABEL } from '../../utils/scoreExport'
 import type { ScoreFormat } from '../../utils/scoreExport'
@@ -10,9 +10,13 @@ import type { SingEngine } from '../../composables/useSingFromNotes'
 import { formatClock, formatDayTime } from '../../composables/formatCreated'
 import ReuseIcon from '../../components/shared/icons/ReuseIcon.vue'
 import ContinueIcon from '../../components/shared/icons/ContinueIcon.vue'
-import RepaintIcon from '../../components/shared/icons/RepaintIcon.vue'
+import PencilIcon from '../../components/shared/icons/PencilIcon.vue'
+import RedoIcon from '../../components/shared/icons/RedoIcon.vue'
+import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
 import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
+import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
+import MicIcon from '../../components/shared/icons/MicIcon.vue'
 import DownloadIcon from '../../components/shared/icons/DownloadIcon.vue'
 import SplitStemsIcon from '../../components/shared/icons/SplitStemsIcon.vue'
 import KeyboardIcon from '../../components/shared/icons/KeyboardIcon.vue'
@@ -20,17 +24,20 @@ import LyricsIcon from '../../components/shared/icons/LyricsIcon.vue'
 import TrashIcon from '../../components/shared/icons/TrashIcon.vue'
 
 /**
- * What can be done with one take, in groups under small headings: make more of it, its notes (all in one group: look,
- * sing them, download), take it apart, the file. Its facts at the bottom; deleting last and in red, on a second click
- * of the same item. The song's own actions (rename, compare, delete all) live in the song's header, not here.
+ * What can be done with one take. The three things done with a finished song come first (change it, change its voice, check
+ * its words), then making more of it, then the file; taking it apart and its notes are folded. Its facts at the bottom;
+ * deleting last and in red, on a second click of the same item. The song's own actions (rename, compare, delete all) live
+ * in the song's header, not here.
  */
 export type TakeAction = 'reuse' | 'continue' | 'notes' | 'sing' | 'download' | 'stems' | 'midi' | 'style' | 'delete'
-  | 'retake' | 'cover' | 'score'
-/** `canRetake`: a saved ACE Music take ("Regenerate from a point"); `canCover`: ACE Music is installed, so a saved take
- *  can be covered with it. `singEngines`: the engines "Sing to these notes" can take its notes to (none: only looked
+  | 'change' | 'remix' | 'compare' | 'cover' | 'score' | 'voice' | 'words' | 'wordsAgain' | 'other'
+/** `canCover`: ACE Music is installed, so a saved take can be covered or remixed with it ("Change the song" is always
+ *  there and says itself what it lacks); `changed`: the take was changed from another one, to be compared with it. `canVoice`, `canWords`: the backend knows these tools (what an
+ *  install lacks they say themselves); `checked`: its words were checked before. `singEngines`: the engines "Sing to these notes" can take its notes to (none: only looked
  *  at); `notesHead`: what the notes group says after its name (bars, who wrote them). */
 const props = defineProps<{
-  take: Take; hasScore: boolean; canMidi: boolean; canContinue?: boolean; canRetake?: boolean; canCover?: boolean
+  take: Take; hasScore: boolean; canMidi: boolean; canContinue?: boolean; canCover?: boolean; changed?: boolean
+  canVoice?: boolean; canWords?: boolean; checked?: boolean
   singEngines?: SingEngine[]; notesHead?: string
   /** The take's number in its song: the menu's name says whose actions these are ("Take 2 actions", not the song's). */
   n?: number
@@ -47,24 +54,43 @@ const up = ref(false)
  *  this many px, so it never goes under the app's header; lower than the window itself, it scrolls inside. */
 const shift = ref(0)
 const maxH = ref<number | null>(null)
+/** `up` once chosen stays: a group unfolded in an open menu must not throw it to the other side. */
+async function place(): Promise<void> {
+  shift.value = 0
+  maxH.value = null
+  await nextTick()
+  const r = el.value?.getBoundingClientRect()
+  if (!r) return
+  const floor = window.innerHeight - 88
+  const ceil = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 64) + 8
+  if (up.value) {
+    if (r.top < ceil) maxH.value = Math.max(160, Math.round(r.bottom - ceil))
+    return
+  }
+  if (r.bottom <= floor) return
+  shift.value = Math.round(Math.min(r.bottom - floor, Math.max(0, r.top - ceil)))
+  if (r.height > floor - ceil) maxH.value = Math.max(160, Math.round(floor - ceil))
+}
 onMounted(async () => {
   await nextTick()
   const r = el.value?.getBoundingClientRect()
   if (r) {
     const floor = window.innerHeight - 88
     const ceil = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 64) + 8
-    if (r.bottom > floor) {
-      const row = (el.value?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
-      const above = (row?.top ?? r.top) - 4 - ceil
-      if (r.height <= above) up.value = true
-      else {
-        shift.value = Math.round(Math.min(r.bottom - floor, Math.max(0, r.top - ceil)))
-        if (r.height > floor - ceil) maxH.value = Math.max(160, Math.round(floor - ceil))
-      }
-    }
+    const row = (el.value?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
+    if (r.bottom > floor && r.height <= (row?.top ?? r.top) - 4 - ceil) up.value = true
   }
+  await place()
   el.value?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
 })
+/** Taking the take apart and its notes: folded, they are not needed every time. */
+const partsOpen = ref(false)
+async function toggleParts(): Promise<void> {
+  partsOpen.value = !partsOpen.value
+  await nextTick()
+  await place()
+  el.value?.querySelector<HTMLElement>('[data-fold]')?.scrollIntoView({ block: 'nearest' })
+}
 
 const playable = computed(() => props.take.audioUrl != null)
 const saved = computed(() => props.take.dbId != null)
@@ -110,23 +136,47 @@ const ICON = 'h-4 w-4 shrink-0 text-text-dim'
     :class="[up ? 'bottom-full mb-1' : 'top-full mt-1', maxH != null ? 'overflow-y-auto' : '']"
     :style="{ transform: shift ? `translateY(-${shift}px)` : undefined, maxHeight: maxH != null ? `${maxH}px` : undefined }" @keydown="onKey"
   >
-    <div role="group" :aria-labelledby="`${uid}-more`">
-      <p :id="`${uid}-more`" :class="[HEAD, '!pt-1']">{{ t('create.menu.groups.more') }}</p>
-      <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('create.menu.reuseTip')" @click="emit('act', 'reuse')"><ReuseIcon :class="ICON" />{{ t('create.reuseInForm') }}</button>
-      <button v-if="canContinue" type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'continue')"><ContinueIcon :class="ICON" />{{ t('create.continueSong') }}</button>
-      <template v-if="playable && saved">
-        <button v-if="canRetake" type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('aceMusic.retake.tip')" @click="emit('act', 'retake')"><RepaintIcon :class="ICON" /><span class="truncate">{{ t('aceMusic.retake.menu') }}</span></button>
-        <button v-if="canCover" type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('aceMusic.cover.tip')" @click="emit('act', 'cover')"><SparklesIcon :class="ICON" /><span class="truncate">{{ t('aceMusic.cover.menu') }}</span></button>
-      </template>
-    </div>
-
-    <!-- the take's notes, all in one place: look at them, sing them with an engine, download them -->
-    <template v-if="hasScore && playable">
+    <!-- a finished song: a part of it changed, another voice, its words checked -->
+    <template v-if="playable && saved">
+      <button type="button" role="menuitem" tabindex="-1" :class="[ITEM, '!h-auto min-h-8 py-1']" :title="t('aceMusic.change.tip')" @click="emit('act', 'change')">
+        <PencilIcon :class="ICON" />
+        <span class="min-w-0"><span class="block truncate">{{ t('aceMusic.change.menu') }}</span><span class="block truncate text-[11.5px] text-text-dim">{{ t('aceMusic.change.menuSub') }}</span></span>
+      </button>
+      <button v-if="canVoice" type="button" role="menuitem" tabindex="-1" :class="[ITEM, '!h-auto min-h-8 py-1']" @click="emit('act', 'voice')">
+        <MicIcon :class="ICON" />
+        <span class="min-w-0"><span class="block truncate">{{ t('aceMusic.voice.title') }}</span><span class="block truncate text-[11.5px] text-text-dim">{{ t('aceMusic.voice.menuSub') }}</span></span>
+      </button>
+      <button v-if="canWords" type="button" role="menuitem" tabindex="-1" :class="[ITEM, '!h-auto min-h-8 py-1']" @click="emit('act', checked ? 'wordsAgain' : 'words')">
+        <LyricsIcon :class="ICON" />
+        <span class="min-w-0"><span class="block truncate">{{ t(checked ? 'words.checkMore' : 'words.check') }}</span><span class="block truncate text-[11.5px] text-text-dim">{{ t('words.menuSub') }}</span></span>
+      </button>
+      <button v-if="changed" type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'compare')"><WaveIcon :class="ICON" /><span class="truncate">{{ t('aceMusic.change.compare.menu') }}</span></button>
       <div class="mx-1 my-1 h-px bg-border" role="separator"></div>
-      <div role="group" :aria-labelledby="`${uid}-notes`">
-        <p :id="`${uid}-notes`" :class="[HEAD, 'truncate']" :title="notesHead ? `${t('create.menu.groups.notes')} · ${notesHead}` : undefined">
-          {{ t('create.menu.groups.notes') }}<template v-if="notesHead"> · {{ notesHead }}</template>
-        </p>
+    </template>
+    <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('create.menu.reuseTip')" @click="emit('act', 'reuse')"><ReuseIcon :class="ICON" />{{ t('create.reuseInForm') }}</button>
+    <button v-if="canContinue" type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'continue')"><ContinueIcon :class="ICON" />{{ t('create.continueSong') }}</button>
+    <template v-if="playable && saved && canCover">
+      <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('aceMusic.remix.tip')" @click="emit('act', 'remix')"><RedoIcon :class="ICON" /><span class="truncate">{{ t('aceMusic.remix.menu') }}</span></button>
+      <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('aceMusic.cover.tip')" @click="emit('act', 'cover')"><SparklesIcon :class="ICON" /><span class="truncate">{{ t('aceMusic.cover.menu') }}</span></button>
+    </template>
+
+    <template v-if="playable">
+      <div class="mx-1 my-1 h-px bg-border" role="separator"></div>
+      <!-- a saved take: in the remembered format, or anything else it can be saved as (the download window) -->
+      <div v-if="saved" class="flex gap-1">
+        <button type="button" role="menuitem" tabindex="-1" :class="[ITEM, 'min-w-0 flex-1']" @click="emit('act', 'download')"><DownloadIcon :class="ICON" /><span class="truncate">{{ t('create.downloadAs', { format: FORMAT_LABEL[downloadFormat] }) }}</span></button>
+        <button type="button" role="menuitem" tabindex="-1" :class="[ITEM, '!w-auto shrink-0 text-text-dim']" :title="t('downloadDialog.otherSub')" @click="emit('act', 'other')">{{ t('downloadDialog.other') }}</button>
+      </div>
+      <button v-else type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'download')"><DownloadIcon :class="ICON" />{{ t('create.download') }}</button>
+      <button type="button" role="menuitem" tabindex="-1" data-fold :class="ITEM" :aria-expanded="partsOpen" :aria-controls="`${uid}-parts`" @click="toggleParts"><SplitStemsIcon :class="ICON" /><span class="me-auto truncate">{{ t('create.menu.parts') }}</span><ChevronIcon class="h-3.5 w-3.5 shrink-0 text-text-dim transition-transform motion-reduce:transition-none" :class="partsOpen ? 'rotate-180' : ''" /></button>
+      <div v-if="partsOpen" :id="`${uid}-parts`" role="group" :aria-label="t('create.menu.parts')" class="ps-3">
+        <template v-if="saved">
+          <button type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'stems')"><SplitStemsIcon :class="ICON" /><span class="truncate">{{ t('create.menu.split') }}</span></button>
+          <button v-if="canMidi" type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('create.menu.midiHint')" @click="emit('act', 'midi')"><KeyboardIcon :class="ICON" /><span class="truncate">{{ t('create.menu.midi') }}</span></button>
+        </template>
+        <!-- its notes: look at them, sing them with an engine, download them -->
+        <template v-if="hasScore">
+          <p :class="[HEAD, 'truncate']" :title="notesHead ? `${t('create.menu.groups.notes')} · ${notesHead}` : undefined">{{ t('create.menu.groups.notes') }}<template v-if="notesHead"> · {{ notesHead }}</template></p>
         <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('create.menu.viewNotesTip')" @click="emit('act', 'notes')"><ScoreIcon name="notes" :class="ICON" />{{ t('create.menu.viewNotes') }}</button>
         <!-- "Sing to these notes": the words and the style go to the form, the notes to its card; which engine sings -->
         <div v-if="singEngines?.length" class="flex min-h-8 items-center gap-2.5 px-2 text-[13px] text-text" :title="t('create.menu.singNotesTip')">
@@ -146,43 +196,16 @@ const ICON = 'h-4 w-4 shrink-0 text-text-dim'
             :aria-label="t('aceMusic.export.as', { format: SCORE_FORMAT_LABEL[f] })" @click="emit('act', 'score', f)"
           >{{ f === 'musicxml' ? 'XML' : SCORE_FORMAT_LABEL[f] }}</button>
         </div>
+        </template>
+        <button type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'style')"><LyricsIcon :class="ICON" />{{ t('create.styleAndLyrics') }}</button>
       </div>
     </template>
+    <button v-else type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'style')"><LyricsIcon :class="ICON" />{{ t('create.styleAndLyrics') }}</button>
 
     <div class="mx-1 my-1 h-px bg-border" role="separator"></div>
-    <div role="group" :aria-labelledby="`${uid}-parse`">
-      <p :id="`${uid}-parse`" :class="HEAD">{{ t('create.menu.groups.parse') }}</p>
-      <template v-if="playable && saved">
-        <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('create.menu.stems')" @click="emit('act', 'stems')"><SplitStemsIcon :class="ICON" />{{ t('create.menu.stemsShort') }}</button>
-        <button v-if="canMidi" type="button" role="menuitem" tabindex="-1" :class="[ITEM, '!h-auto min-h-8 py-1']" @click="emit('act', 'midi')">
-          <KeyboardIcon :class="ICON" />
-          <span class="min-w-0"><span class="block truncate">{{ t('create.menu.midi') }}</span><span class="block truncate text-[11.5px] text-text-dim">{{ t('create.menu.midiHint') }}</span></span>
-        </button>
-      </template>
-      <button type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'style')"><LyricsIcon :class="ICON" />{{ t('create.styleAndLyrics') }}</button>
-    </div>
-
-    <div class="mx-1 my-1 h-px bg-border" role="separator"></div>
-    <div role="group" :aria-labelledby="`${uid}-file`">
-      <p :id="`${uid}-file`" :class="HEAD">{{ t('create.menu.groups.file') }}</p>
-      <template v-if="playable">
-        <!-- a saved take: download in a format (converted by the server); the remembered one is lit -->
-        <div v-if="saved" class="flex h-8 items-center gap-2.5 px-2 text-[13px] text-text">
-          <DownloadIcon :class="ICON" /><span class="me-auto">{{ t('create.download') }}</span>
-          <button
-            v-for="f in DOWNLOAD_FORMATS" :key="f" type="button" role="menuitem" tabindex="-1"
-            class="rounded-md border px-1.5 py-0.5 text-[11.5px] font-medium uppercase hover:bg-accent1/15 focus:bg-accent1/15 focus:outline-none"
-            :class="f === downloadFormat ? 'border-accent1/60 text-text' : 'border-border text-text-dim'"
-            :aria-label="t('create.downloadAs', { format: f.toUpperCase() })" :title="t(`create.formatHint.${f}`)"
-            @click="emit('act', 'download', f)"
-          >{{ f }}</button>
-        </div>
-        <button v-else type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="emit('act', 'download')"><DownloadIcon :class="ICON" />{{ t('create.download') }}</button>
-      </template>
-      <button
-        type="button" role="menuitem" tabindex="-1" :class="[ITEM, armed ? 'bg-status-failed/15 text-status-failed' : 'text-status-failed']" @click="onDelete"
-      ><TrashIcon class="h-4 w-4 shrink-0" />{{ deleteLabel }}</button>
-    </div>
+    <button
+      type="button" role="menuitem" tabindex="-1" :class="[ITEM, armed ? 'bg-status-failed/15 text-status-failed' : 'text-status-failed']" @click="onDelete"
+    ><TrashIcon class="h-4 w-4 shrink-0" />{{ deleteLabel }}</button>
 
     <template v-if="playable">
       <div class="mx-1 my-1 h-px bg-border" role="separator"></div>

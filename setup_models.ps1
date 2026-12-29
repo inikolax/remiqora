@@ -35,6 +35,8 @@ param(
     # ACE Music's language models: int4 (vLLM, the default), bf16 (Transformers, no vLLM needed), fp8 (vLLM)
     [string[]]$AceMusicLm = @(),
     [switch]$SkipBuild,
+    # Builds audiocpp_server again although it is there (a build from before the speech model, say); close Remiqora first
+    [switch]$RebuildYue2,
     [switch]$SkipWeights
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +44,9 @@ $ErrorActionPreference = 'Stop'
 if (-not $env:UV_HTTP_TIMEOUT) { $env:UV_HTTP_TIMEOUT = '300' }
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $externalDir = Join-Path $root 'external'
+# Resumed and checked downloads, from a mirror when the official site cannot be reached. $env:REMIQORA_DOWNLOAD_SOURCE:
+# auto (default), official (never a mirror) or mirror (mirrors first); the mirrors: backend\app\download_mirrors.json.
+$fetcher = Join-Path $root 'backend\app\fetcher.py'
 $patchesDir = Join-Path $externalDir 'patches'
 . (Join-Path $root 'scripts\install_console.ps1')
 Select-Language
@@ -172,14 +177,18 @@ if ($SkipBuild) {
     $haveCmake = Need 'cmake' $prereqHint
     $haveNvcc = Need 'nvcc' (T 'Установите CUDA Toolkit: https://developer.nvidia.com/cuda-downloads' 'Install the CUDA Toolkit: https://developer.nvidia.com/cuda-downloads')
     $server = Join-Path $audioCppDir 'build\windows-cuda-release\bin\audiocpp_server.exe'
-    if (Test-Path $server) {
+    if ((Test-Path $server) -and -not $RebuildYue2) {
         Ok (T 'audiocpp_server уже собран' 'audiocpp_server is already built')
+        # the string only the model's own code has: the same check as in backend\app\speech.py
+        if (-not (Select-String -LiteralPath $server -Pattern 'supertonic.weight_type' -SimpleMatch -Quiet)) {
+            Note (T 'В этой сборке нет речи (Supertonic 3), остальное работает. Чтобы добавить: закройте Remiqora и запустите .\setup_models.ps1 -RebuildYue2' 'This build has no speech (Supertonic 3), the rest works. To add it: close Remiqora and run .\setup_models.ps1 -RebuildYue2')
+        }
     } elseif ($haveCmake -and $haveNvcc) {
-        Note (T 'Собираю audiocpp_server (CUDA, yue2 + sheetsage2 + muscriptor). Нужны Visual Studio Build Tools (C++);' 'Building audiocpp_server (CUDA, yue2 + sheetsage2 + muscriptor). This needs Visual Studio Build Tools (C++);')
+        Note (T 'Собираю audiocpp_server (CUDA, yue2 + sheetsage2 + muscriptor + supertonic). Нужны Visual Studio Build Tools (C++);' 'Building audiocpp_server (CUDA, yue2 + sheetsage2 + muscriptor + supertonic). This needs Visual Studio Build Tools (C++);')
         Note (T 'если сборка не пойдёт, откройте «Developer PowerShell for VS» и запустите скрипт оттуда.' 'if the build fails, open "Developer PowerShell for VS" and run this script from there.')
         Push-Location $audioCppDir
         try {
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\build_windows.ps1' -Preset windows-cuda-release -ModelSet custom -Models 'yue2,sheetsage2,muscriptor' -NativeModelManager -Target audiocpp_server
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\build_windows.ps1' -Preset windows-cuda-release -ModelSet custom -Models 'yue2,sheetsage2,muscriptor,supertonic' -NativeModelManager -Target audiocpp_server
             if ($LASTEXITCODE -ne 0) { throw (T 'Сборка audiocpp_server не удалась (вывод выше).' 'The audiocpp_server build failed (output above).') }
         } finally { Pop-Location }
         Ok (T 'audiocpp_server собран' 'audiocpp_server is built')
@@ -196,7 +205,8 @@ if ($SkipWeights) {
     try {
         foreach ($pkg in 'yue2_main_q8_0', 'yue2_main_q4_0', 'yue2_vae_f16', 'sheetsage2_orig', 'muscriptor_small_f32') {
             Note $pkg
-            Invoke-Native python @('tools/model_manager_v2.py', 'install', $pkg)
+            # the engine's model manager with a download that is resumed, and checked when it comes from a mirror
+            Invoke-Native python @('-I', $fetcher, 'yue2', $pkg)
         }
     } finally { Pop-Location }
     Ok (T 'Модели на месте' 'The models are in place')
@@ -317,18 +327,31 @@ $coverWeights = @(
        Url = 'https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors' }
 )
 
-# curl.exe (part of Windows) like the app's Models page: retries, and -C - resumes a half-downloaded file. Then the
-# sha256; a file that does not match is removed. Returns $true when the file is in place.
+# A Python that runs: `python` can also be the Microsoft Store's placeholder.
+function Test-Python {
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) { return $false }
+    try { $null = & python -I -c 'import sys; sys.exit(sys.version_info < (3, 9))'; return ($LASTEXITCODE -eq 0) } catch { return $false }
+}
+
+# Like the app's Models page (backend\app\fetcher.py); without Python curl.exe (part of Windows): retries, and -C -
+# resumes a half-downloaded file. Then the sha256; a file that does not match is removed. Returns $true when the file is in place.
 function Get-PinnedFile([string]$Url, [string]$Path, [long]$Bytes, [string]$Sha256) {
     $have = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
     $code = 0
     if (-not $have -or $have.Length -ne $Bytes) {
         Note ((T 'Скачиваю ' 'Downloading ') + (Split-Path -Leaf $Path) + ' (' + (Gb $Bytes) + ')')
-        & curl.exe --location --fail --retry 3 --retry-delay 5 --continue-at - --output $Path $Url
+        if (Test-Python) {
+            # what an earlier run of this script left half way
+            if ($have -and $have.Length -lt $Bytes -and -not (Test-Path -LiteralPath "$Path.part")) { Move-Item -LiteralPath $Path -Destination "$Path.part" }
+            # Out-Host: its lines must not become part of what this function returns
+            & python -I $fetcher file --url $Url --out $Path --bytes $Bytes --sha256 $Sha256 | Out-Host
+        } else {
+            & curl.exe --location --fail --retry 3 --retry-delay 5 --continue-at - --output $Path $Url
+        }
         $code = $LASTEXITCODE
     }
     if ($code -ne 0) {
-        Warn ((T "Не скачалось (curl, код $code): " "Not downloaded (curl, code $code): ") + (Split-Path -Leaf $Path))
+        Warn ((T "Не скачалось (код $code): " "Not downloaded (code $code): ") + (Split-Path -Leaf $Path))
         return $false
     }
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
@@ -399,12 +422,22 @@ if ($SkipCovers) {
 # and its uv environment (src\.venv), models\ with the weights from Hugging Face at a pinned revision. The same release,
 # files, sha256 and revision as desktop/manifest.json ("aceMusic") and backend/app/engine_parts.py (ACE_MUSIC_REVISION):
 # bump them together (desktop/test/scripts.test.js checks that they match).
-$amTag = 'v0.1.1'
-$amCommit = 'bcd16f844619e1e64dbceabc0e8018a17cb61d8d'
-$amSource = @{ Name = "ACE-Music-V1-Flash-$amCommit.tar.gz"; Bytes = 4673803; Sha256 = '9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2'
+$amTag = 'v0.4.3'
+$amCommit = 'd97b8501184b23875ed4c2020cc124cb450aef24'
+$amSource = @{ Name = "ACE-Music-V1-Flash-$amCommit.tar.gz"; Bytes = 20903752; Sha256 = '1ec19a48b397b60cb7c3ae79042dbd30513aec205089592c4a88442e2694fd3d'
                Url = "https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/$amCommit.tar.gz" }
-$amZip = @{ Name = 'acemusic-windows-amd64.zip'; Bytes = 4141684; Sha256 = '1e0a8d0fa4d1ea898d297ab88a7daf48e61bb10fc186f991f806470c2fba3eaa'
+$amZip = @{ Name = 'acemusic-windows-amd64.zip'; Bytes = 8508892; Sha256 = '3b2547638c6df93ab6d3fc51ce461adc59547f9fdfd3b10097b5ebdd902eb898'
             Url = "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/$amTag/acemusic-windows-amd64.zip" }
+# audiocpp\: the audio.cpp release ACE Music runs its tools in (vocal split, words, voice change), its CUDA libraries and
+# Silero VAD (desktop/manifest.json "aceMusic.audiocpp"); apart from the YuE2 engine, which is built at another version
+$amCppTag = 'v0.9.9'
+$amCppCommit = '488cdc6f4b2e16ce01f000c5d93e717e70c0ff76'
+$amCppFiles = @(
+    @{ Name = "audio-$amCppTag-bin-windows-x64-cuda13.3.zip"; Bytes = 289479192; Sha256 = 'fa125a53e4218e71927d7aaa2e879e0c619fa911a4f56adf2c680632992cd3f0' }
+    @{ Name = "audio-$amCppTag-cudart-windows-x64-cuda13.3.zip"; Bytes = 575457454; Sha256 = 'a93baa4b3807e32eac5aa7024fbaff2a7a4091d1b65cfac15b84e91382375c89' }
+)
+$amVad = @{ Name = 'silero_vad_16k.safetensors'; Bytes = 1239740; Sha256 = 'd7fb67a5b4de0414a0178270ee81439b9e3067c883c304aa758c247d50ffd79d'
+            Url = "https://raw.githubusercontent.com/0xShug0/audio.cpp/$amCppCommit/assets/framework/models/silero_vad/silero_vad_16k.safetensors" }
 $amRepo = 'ACE-Music/ACE-Music-V1-Flash'
 $amRevision = '24af681c6be59f85cca8213a898de2e0b854ea04'
 # config.json, dit\ and decoder\, then each language model: its folder and size
@@ -488,6 +521,10 @@ function Install-AceMusic([string]$Dir, [string[]]$Picked) {
     # free space for what is still missing, plus a third for unpacking and caches (as the desktop app asks)
     $missing = 0
     if (-not $binTagOk) { $missing += $amZip.Bytes }
+    $cppDir = Join-Path $Dir 'audiocpp'
+    $cppTagFile = Join-Path $cppDir '.remiqora-tag'
+    $cppOk = (Test-Path -LiteralPath (Join-Path $cppDir 'audiocpp_server.exe')) -and (Test-Path -LiteralPath $cppTagFile) -and ([IO.File]::ReadAllText($cppTagFile).Trim() -eq $amCppTag)
+    if (-not $cppOk) { $missing += ($amCppFiles[0].Bytes + $amCppFiles[1].Bytes + $amVad.Bytes) }
     if (-not $patched) { $missing += $amSource.Bytes }
     if (-not (Test-Path -LiteralPath $venvPython)) { $missing += $amEnvBytes }
     if (-not $SkipWeights) {
@@ -518,6 +555,32 @@ function Install-AceMusic([string]$Dir, [string[]]$Picked) {
         Remove-Item -LiteralPath $unpacked -Recurse -Force
         Remove-Item -LiteralPath $zipPath -Force
         Ok (T "Сервис acemusic.exe установлен ($amTag)" "The acemusic.exe service is installed ($amTag)")
+    }
+
+    # -- the audio.cpp its tools run in, put together beside its place and moved there whole
+    if ($cppOk) {
+        Ok (T 'audio.cpp для ACE Music на месте' "ACE Music's audio.cpp is in place")
+    } else {
+        New-Item -ItemType Directory -Path $dlDir -Force | Out-Null
+        $cppTmp = "$cppDir.tmp"
+        if (Test-Path -LiteralPath $cppTmp) { Remove-Item -LiteralPath $cppTmp -Recurse -Force }
+        New-Item -ItemType Directory -Path (Join-Path $cppTmp 'silero_vad') -Force | Out-Null
+        foreach ($file in $amCppFiles) {
+            $zipPath = Join-Path $dlDir $file.Name
+            if (-not (Get-PinnedFile "https://github.com/0xShug0/audio.cpp/releases/download/$amCppTag/$($file.Name)" $zipPath $file.Bytes $file.Sha256)) { throw (T 'Не скачался audio.cpp для ACE Music.' "ACE Music's audio.cpp did not download.") }
+            Invoke-Native $tar @('-xf', $zipPath, '-C', $cppTmp)
+        }
+        $vadPath = Join-Path $dlDir $amVad.Name
+        if (-not (Get-PinnedFile $amVad.Url $vadPath $amVad.Bytes $amVad.Sha256)) { throw (T 'Не скачалась модель Silero VAD.' 'Silero VAD did not download.') }
+        Copy-Item -LiteralPath $vadPath -Destination (Join-Path $cppTmp 'silero_vad') -Force
+        Remove-Item -LiteralPath (Join-Path $cppTmp 'tools') -Recurse -Force
+        # tells the backend the device (backend/app/features.py)
+        [IO.File]::WriteAllText((Join-Path $cppTmp 'build.json'), (@{ revision = $amCppCommit; backend = 'cuda' } | ConvertTo-Json -Compress))
+        [IO.File]::WriteAllText((Join-Path $cppTmp '.remiqora-tag'), $amCppTag)
+        if (Test-Path -LiteralPath $cppDir) { Remove-Item -LiteralPath $cppDir -Recurse -Force }
+        Move-Item -LiteralPath $cppTmp -Destination $cppDir
+        foreach ($file in @($amCppFiles) + $amVad) { Remove-Item -LiteralPath (Join-Path $dlDir $file.Name) -Force }
+        Ok (T "audio.cpp для ACE Music установлен ($amCppTag)" "ACE Music's audio.cpp is installed ($amCppTag)")
     }
 
     # -- the source at the pinned commit, patched. A changed patch (or commit) unpacks it again; the environment stays.
@@ -625,7 +688,19 @@ function Install-AceMusic([string]$Dir, [string[]]$Picked) {
         $prevTelemetry = $env:HF_HUB_DISABLE_TELEMETRY
         $env:HF_HUB_DISABLE_TELEMETRY = '1'
         # a download cut short is picked up where it stopped on the next run
-        try { Invoke-Native $hf (@('download', $amRepo, '--revision', $amRevision, '--local-dir', $models) + $include) }
+        try {
+            $checked = @('-I', $fetcher, 'ace-music', '--out', $models, 'config.json') + $folders
+            if ($env:REMIQORA_DOWNLOAD_SOURCE -eq 'mirror' -and (Test-Python)) {
+                Invoke-Native python $checked
+            } else {
+                try { Invoke-Native $hf (@('download', $amRepo, '--revision', $amRevision, '--local-dir', $models) + $include) }
+                catch {
+                    # Hugging Face cannot be reached: file by file, each checked, so from a mirror too
+                    if ($env:REMIQORA_DOWNLOAD_SOURCE -eq 'official' -or -not (Test-Python)) { throw }
+                    Invoke-Native python $checked
+                }
+            }
+        }
         finally { if ($null -eq $prevTelemetry) { Remove-Item Env:\HF_HUB_DISABLE_TELEMETRY -ErrorAction SilentlyContinue } else { $env:HF_HUB_DISABLE_TELEMETRY = $prevTelemetry } }
         $left = @($folders | Where-Object { -not (Test-AceMusicFolder $models $_) })
         if ($left.Count) { throw ((T 'Модели скачались не полностью: ' 'The models did not download completely: ') + ($left -join ', ')) }

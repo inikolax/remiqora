@@ -1,9 +1,9 @@
-import { T32, TPQ, newId, ticksPerBar, ticksPerBeat } from './types'
+import { T32, TPQ, newId, ticksPerBar, ticksPerBeat } from './types.ts'
 import type { ChordSlot, Note, Score } from './types'
-import { detectKey } from '../abcWriter'
-import { normalizeKey, pcName } from './theory'
-import { maxOf, minOf } from './num'
-import { bestOctaveShift, rangeOf } from './checks'
+import { detectKey } from '../abcWriter.ts'
+import { normalizeKey, pcName } from './theory.ts'
+import { maxOf, minOf } from './num.ts'
+import { bestOctaveShift, rangeOf } from './checks.ts'
 
 /**
  * A MIDI file as a score: one part becomes the vocal, another the instrument (both made monophonic: the top note

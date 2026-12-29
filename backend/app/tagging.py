@@ -1,4 +1,5 @@
-"""Audio tags for downloaded tracks: ID3v2 for MP3, Vorbis comments for FLAC, RIFF INFO for WAV.
+"""Audio tags for downloaded tracks: ID3v2 for MP3, Vorbis comments for FLAC, Opus and Ogg, MP4 atoms for M4A, RIFF
+INFO for WAV.
 
 The stored file is never touched. A tagged copy is made on demand with ffmpeg (already a
 dependency of the app), stream-copied, so it costs no re-encode. That also keeps the app free of
@@ -7,9 +8,13 @@ a tagging library: the usual one, mutagen, is GPL, while Remiqora is MIT.
 from __future__ import annotations
 
 import asyncio
+import base64
 import os
 import re
+import struct
+import subprocess
 import tempfile
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Optional
@@ -22,11 +27,14 @@ TITLE_MAX = 64
 
 # Which kinds of track are AI output. "upload" is the user's own file and "editor" is a mix made
 # in the app, so neither is labelled as AI-generated.
-AI_MODELS = {"ace_step", "yue2", "stable_audio", "ace_music"}
+AI_MODELS = {"ace_step", "yue2", "stable_audio", "ace_music", "speech", "ace_music_api"}
+# origins that are no engine of ours
+OTHER_LABELS = {"speech": "Supertonic 3", "ace_music_api": "ACE Music API"}
 
 YUE2_LICENSE_NOTE = "YuE2-3B weights are CC BY-NC 4.0: non-commercial use, credit the model when sharing."
 # The ACE Music v1 Flash Community License asks products built on it to name "ACE Music" with a link.
 ACE_MUSIC_LICENSE_NOTE = "Made with ACE Music (https://acemusic.ai), ACE Music v1 Flash Community License."
+SPEECH_LICENSE_NOTE = "Synthetic voice: Supertonic 3 by Supertone, BigScience Open RAIL-M licence."
 STABLE_AUDIO_LICENSE_NOTE = "Stable Audio 3 weights are under the Stability AI Community License (free below $1M annual revenue)."
 
 
@@ -183,7 +191,7 @@ def build_tags(row: Mapping[str, Any], params: Mapping[str, Any], artist: str, a
     if lyrics:
         tags["lyrics"] = lyrics
     if model in AI_MODELS:
-        label = MODELS[model].label if model in MODELS else model
+        label = MODELS[model].label if model in MODELS else OTHER_LABELS.get(model, model)
         tags["AI_GENERATED"] = "true"
         tags["GENERATOR"] = label
         if row["seed"] is not None:
@@ -195,21 +203,97 @@ def build_tags(row: Mapping[str, Any], params: Mapping[str, Any], artist: str, a
             note += " " + STABLE_AUDIO_LICENSE_NOTE
         elif model == "ace_music":
             note += " " + ACE_MUSIC_LICENSE_NOTE
+        elif model == "speech":
+            note += " " + SPEECH_LICENSE_NOTE
+        elif model == "ace_music_api":
+            note += " Made online with ACE Music (https://acemusic.ai)."
         tags["comment"] = note
     elif model == "editor":
-        tags["comment"] = "Mixed in the Remiqora editor."
+        change = params.get("voice_change")
+        if isinstance(change, Mapping):
+            # the song below the new voice is still the engine's: its terms go with it
+            notes = {"yue2": YUE2_LICENSE_NOTE, "stable_audio": STABLE_AUDIO_LICENSE_NOTE, "ace_music": ACE_MUSIC_LICENSE_NOTE}
+            tags["comment"] = " ".join(filter(None, (f"Voice changed in Remiqora ({change.get('model')}).", notes.get(change.get("source_model")))))
+        else:
+            tags["comment"] = "Mixed in the Remiqora editor."
     return {k: v for k, v in tags.items() if v}
 
 
+# names Windows takes for no file, with or without an extension
+_RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\..*)?", re.I)
+# refused by Windows, control characters, and the marks that turn the direction of text: "song\u202egpm.exe" reads as
+# "songexe.mpg"
+_BAD_IN_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]+')
+
+
+def safe_name(text: str, fallback: str = "track", limit: int = 120) -> str:
+    """`text` as the name of a file without its extension, on every system. Letters of any script stay as they are."""
+    # lone surrogates (a broken string out of JSON) cannot be written in UTF-8
+    text = unicodedata.normalize("NFC", (text or "").encode("utf-8", "replace").decode("utf-8"))
+    name = " ".join(_BAD_IN_NAME.sub("_", text).split())[:limit].strip(" .")
+    if not name.strip("_"):
+        name = fallback
+    return f"_{name}" if _RESERVED.fullmatch(name) else name
+
+
 def download_name(tags: Mapping[str, str], ext: str) -> str:
-    base = f"{tags.get('artist', '')} - {tags.get('title', 'track')}".strip(" -")
-    base = re.sub(r'[\\/:*?"<>|\r\n]+', "_", base)[:120].strip(" .") or "track"
-    return f"{base}.{ext}"
+    return safe_name(f"{tags.get('artist', '')} - {tags.get('title', 'track')}".strip(" -")) + f".{ext}"
 
 
-FORMATS = ("mp3", "flac", "wav")
-MEDIA_TYPES = {"mp3": "audio/mpeg", "flac": "audio/flac", "wav": "audio/wav"}
+# What a track can be downloaded as -> the ffmpeg encoders for it, the first one there is used (none: any ffmpeg writes
+# it). Ogg Vorbis only with libvorbis: ffmpeg's own encoder is an experiment and sounds like one.
+ENCODERS: dict[str, tuple[str, ...]] = {
+    "mp3": ("libmp3lame",), "flac": ("flac",), "wav": (), "m4a": ("aac", "aac_at"), "opus": ("libopus",), "ogg": ("libvorbis",),
+}
+FORMATS = tuple(ENCODERS)
+FORMAT_PATTERN = f"^({'|'.join(FORMATS)})$"
+FORMAT_LABELS = {"mp3": "MP3", "flac": "FLAC", "wav": "WAV", "m4a": "M4A (AAC)", "opus": "Opus", "ogg": "Ogg Vorbis"}
+MEDIA_TYPES = {"mp3": "audio/mpeg", "flac": "audio/flac", "wav": "audio/wav", "m4a": "audio/mp4", "opus": "audio/ogg",
+               "ogg": "audio/ogg"}
+# the muxer and the quality of the lossy ones: transparent, not the smallest
+_LOSSY = {"mp3": ("mp3", ["-b:a", "320k"]), "m4a": ("ipod", ["-b:a", "256k"]), "opus": ("opus", ["-b:a", "192k"]),
+          "ogg": ("ogg", ["-q:a", "8"])}
 COVER_MAX_PX = 1000
+
+_encoders: dict[tuple[str, float], frozenset[str]] = {}
+
+
+def _ffmpeg_encoders(ffmpeg_bin: str) -> frozenset[str]:
+    """The encoders this ffmpeg was built with, asked once for each build. Empty when it does not answer."""
+    try:
+        key = (ffmpeg_bin, os.path.getmtime(ffmpeg_bin))
+        if key not in _encoders:
+            out = subprocess.run([ffmpeg_bin, "-hide_banner", "-encoders"], capture_output=True, check=True, timeout=PROBE_TIMEOUT_S,
+                                 stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            _encoders[key] = frozenset(re.findall(r"(?m)^ A\S{5} (\w+)", out.decode("utf-8", "replace")))
+        return _encoders[key]
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+
+
+def encoder_for(fmt: str) -> Optional[str]:
+    """The encoder the ffmpeg here has for a format ("" for one that needs none); None: it cannot be written here."""
+    ffmpeg_bin = get_ffmpeg_bin()
+    if not ffmpeg_bin:
+        return None
+    if not ENCODERS[fmt]:
+        return ""
+    have = _ffmpeg_encoders(ffmpeg_bin)
+    return next((e for e in ENCODERS[fmt] if e in have), None)
+
+
+def export_formats() -> list[str]:
+    """The formats a track can be converted to here. (It can always be downloaded in its own.)"""
+    return [f for f in FORMATS if encoder_for(f) is not None]
+
+
+def format_problem(fmt: str) -> Optional[str]:
+    """Why nothing can be converted to `fmt` here; None when it can."""
+    if encoder_for(fmt) is not None:
+        return None
+    if not get_ffmpeg_bin():
+        return f"ffmpeg was not found, so nothing can be converted to {FORMAT_LABELS[fmt]}"
+    return f"the ffmpeg on this computer was built without an encoder for {FORMAT_LABELS[fmt]}"
 
 
 # Tagged / converted download copies live here, not in the system temp folder: a copy whose response never ended
@@ -296,52 +380,101 @@ async def probe_audio(ffmpeg_bin: str, src: Path) -> tuple[int, int]:
     return rate, depth
 
 
+def _temp(ext: str) -> str:
+    DOWNLOAD_TMP_DIR.mkdir(parents=True, exist_ok=True)
+    fd, path = tempfile.mkstemp(suffix=f".{ext}", dir=str(DOWNLOAD_TMP_DIR))
+    os.close(fd)
+    return path
+
+
+_COVER_SCALE = f"scale='if(gt(iw,{COVER_MAX_PX}),{COVER_MAX_PX},iw)':-2,format=yuvj420p"
+
+
+async def _picture_metadata(ffmpeg_bin: str, cover: Path) -> Optional[str]:
+    """The cover as an ffmpeg metadata file (the caller deletes it) with the one tag Opus and Ogg keep a picture in:
+    their containers have no place for it as a stream. A file, not an argument: a command line on Windows ends at 32 KB.
+    None when the picture cannot be made: the track goes without."""
+    from .covers import jpeg_size  # imports the database
+
+    jpeg = _temp("jpg")
+    try:
+        if not await _run_ffmpeg([ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y", "-i", str(cover), "-frames:v", "1",
+                                  "-c:v", "mjpeg", "-q:v", "2", "-vf", _COVER_SCALE, "-f", "image2", "-update", "1", jpeg], jpeg):
+            return None
+        data = Path(jpeg).read_bytes()
+    finally:
+        _unlink_quietly(jpeg)
+    width, height = jpeg_size(data) or (0, 0)
+    mime = b"image/jpeg"
+    # FLAC's picture block (type 3: the front cover)
+    block = (struct.pack(">II", 3, len(mime)) + mime + struct.pack(">I", 0)
+             + struct.pack(">5I", width, height, 24, 0, len(data)) + data)
+    path = _temp("txt")
+    value = base64.b64encode(block).decode("ascii").replace("=", "\\=")
+    Path(path).write_text(f";FFMETADATA1\nMETADATA_BLOCK_PICTURE={value}\n", encoding="ascii", newline="\n")
+    return path
+
+
 async def write_tagged_copy(src: Path, tags: Mapping[str, str], cover: Optional[Path] = None, fmt: Optional[str] = None) -> Optional[Path]:
     """A tagged copy of `src` in a temp file (the caller deletes it), or None when ffmpeg is missing
-    or fails. With `fmt` (mp3 | flac | wav) different from the source format the audio is transcoded in
-    the same single pass (mp3 CBR 320k, flac level 5, wav PCM; the source's sample rate and bit depth are
-    kept, mp3 caps at 48 kHz) and the cover, if any, is scaled to a JPEG of at most 1000 px; the caller then
-    must not serve the original. Same format as the source: stream copy."""
+    or fails. With `fmt` (one of FORMATS) different from the source format the audio is transcoded in
+    the same single pass (mp3 CBR 320k, m4a AAC 256k, opus 192k, ogg quality 8, flac level 5, wav PCM; the source's
+    sample rate and bit depth are kept, the lossy ones cap at 48 kHz and opus is always that) and the cover, if any, is
+    scaled to a JPEG of at most 1000 px; the caller then must not serve the original. Same format as the source: stream
+    copy."""
     ffmpeg_bin = get_ffmpeg_bin()
     if not ffmpeg_bin:
         return None
     src_ext = src.suffix.lower().lstrip(".")
     ext = src_ext
     transcode = bool(fmt) and fmt != src_ext
+    encoder: Optional[str] = None
     if transcode:
         ext = fmt
-    with_cover = cover is not None and cover.is_file() and ext in {"mp3", "flac"}
-    cmd = [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src)]
-    if with_cover:
-        cmd += ["-i", str(cover), "-map", "0:a", "-map", "1:v", "-disposition:v", "attached_pic",
-                "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
-    else:
-        cmd += ["-map", "0:a"]
-    if transcode:
-        rate, depth = await probe_audio(ffmpeg_bin, src)
-        if ext == "mp3":
-            cmd += ["-c:a", "libmp3lame", "-b:a", "320k"]
-            if rate > 48000:
-                cmd += ["-ar", "48000"]
-        elif ext == "flac":
-            cmd += ["-c:a", "flac", "-compression_level", "5"]
-            cmd += ["-sample_fmt", "s32", "-bits_per_raw_sample", "24"] if depth == 24 else ["-sample_fmt", "s16"]
-        else:
-            cmd += ["-c:a", "pcm_s24le" if depth == 24 else "pcm_s16le"]
+        encoder = await asyncio.to_thread(encoder_for, fmt)
+        if encoder is None:
+            return None
+    has_cover = cover is not None and cover.is_file()
+    with_cover = has_cover and ext in {"mp3", "flac", "m4a"}
+    picture: Optional[str] = None
+    try:
+        cmd = [ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src)]
         if with_cover:
-            vf = f"scale='if(gt(iw,{COVER_MAX_PX}),{COVER_MAX_PX},iw)':-2,format=yuvj420p"
-            cmd += ["-c:v", "mjpeg", "-q:v", "2", "-vf", vf]
-        cmd += ["-map_metadata", "-1"]
-    else:
-        cmd += ["-c", "copy", "-map_metadata", "-1"]
-    if ext == "mp3":
-        cmd += ["-id3v2_version", "3"]
-    for key, value in tags.items():
-        cmd += ["-metadata", f"{key}={value}"]
-    DOWNLOAD_TMP_DIR.mkdir(parents=True, exist_ok=True)
-    fd, out = tempfile.mkstemp(suffix=f".{ext}", dir=str(DOWNLOAD_TMP_DIR))
-    os.close(fd)
-    cmd.append(out)
-    if not await _run_ffmpeg(cmd, out):
-        return None
-    return Path(out)
+            cmd += ["-i", str(cover), "-map", "0:a", "-map", "1:v", "-disposition:v", "attached_pic",
+                    "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)"]
+        else:
+            if has_cover and ext in {"opus", "ogg"}:
+                picture = await _picture_metadata(ffmpeg_bin, cover)
+                if picture:
+                    cmd += ["-f", "ffmetadata", "-i", picture]
+            cmd += ["-map", "0:a"]
+        if transcode:
+            rate, depth = await probe_audio(ffmpeg_bin, src)
+            if ext in _LOSSY:
+                muxer, quality = _LOSSY[ext]
+                cmd += ["-c:a", encoder, *quality, "-f", muxer]
+                if rate > 48000 or ext == "opus":
+                    cmd += ["-ar", "48000"]
+            elif ext == "flac":
+                cmd += ["-c:a", "flac", "-compression_level", "5"]
+                cmd += ["-sample_fmt", "s32", "-bits_per_raw_sample", "24"] if depth == 24 else ["-sample_fmt", "s16"]
+            else:
+                cmd += ["-c:a", "pcm_s24le" if depth == 24 else "pcm_s16le"]
+            if with_cover:
+                cmd += ["-c:v", "mjpeg", "-q:v", "2", "-vf", _COVER_SCALE]
+        else:
+            cmd += ["-c", "copy"]
+        cmd += ["-map_metadata", "1" if picture else "-1"]
+        if ext == "mp3":
+            cmd += ["-id3v2_version", "3"]
+        elif ext == "m4a":
+            cmd += ["-movflags", "+faststart"]
+        for key, value in tags.items():
+            # MP4 has its own name for the tempo, and no place for what is not in its list
+            cmd += ["-metadata", f"{'tmpo' if ext == 'm4a' and key == 'TBPM' else key}={value}"]
+        out = _temp(ext)
+        cmd.append(out)
+        return Path(out) if await _run_ffmpeg(cmd, out) else None
+    finally:
+        if picture:
+            _unlink_quietly(picture)

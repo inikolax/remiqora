@@ -28,6 +28,8 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import covers, db, features, gen_queue  # noqa: E402
+from app.api.routes_ace_music_studio import router as ace_music_studio_router  # noqa: E402
+from app.api.routes_ace_music_voice import router as ace_music_voice_router  # noqa: E402
 from app.api.routes_covers import router as covers_router  # noqa: E402
 from app.api.routes_jobs import router as jobs_router  # noqa: E402
 from app.api.routes_settings import router as settings_router  # noqa: E402
@@ -51,7 +53,7 @@ def png_bytes(w: int = 8, h: int = 8) -> bytes:
 
 def make_app() -> FastAPI:
     app = FastAPI()
-    for r in (tracks_router, jobs_router, covers_router, settings_router):
+    for r in (tracks_router, jobs_router, covers_router, settings_router, ace_music_voice_router, ace_music_studio_router):
         app.include_router(r)
     return app
 
@@ -60,6 +62,7 @@ def make_app() -> FastAPI:
 def fresh_db(tmp_path, monkeypatch):
     if db._db is not None:
         db._db.close()
+        db._db = None  # else monkeypatch puts the closed connection back, for the next test without this fixture
     monkeypatch.setattr(db, "_db", None)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(db, "FILES_DIR", tmp_path / "files")

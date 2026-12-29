@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import features
+from .. import ace_music_voice, features, yue2_memory
 from ..config import ALLOW_CONCURRENT_MODELS, YUE2_INSTRUMENTAL_LORA_PATH, yue2_specs
 from ..gen_queue import queue as gen_queue
 from ..orchestrator.manager import manager
@@ -17,7 +17,8 @@ class SwitchRequest(BaseModel):
 
 
 @router.get("/config")
-async def get_config():
+def get_config():
+    # not async: the card's memory may be read with nvidia-smi
     return {
         "yue2_specs": yue2_specs(),
         # the instrumental adapter: the page loads YuE2 with it the way the queue does (gen_queue.yue2_session_options)
@@ -25,6 +26,8 @@ async def get_config():
             "installed": features.has_yue2_instrumental(),
             "path": str(YUE2_INSTRUMENTAL_LORA_PATH).replace("\\", "/"),
         },
+        # the options the queue adds on a small card: a page that loads YuE2 itself adds the same ones
+        "yue2_memory": {"saving": yue2_memory.saving(), "session_options": yue2_memory.session_options()},
     }
 
 
@@ -49,7 +52,7 @@ async def switch(req: SwitchRequest):
     # engine changes nothing (while the queue is still starting it, switch_to waits for that start under the
     # manager's lock and returns), and with every engine on its own device nothing is stopped either.
     if gen_queue.gpu_borrowed():
-        raise HTTPException(status_code=409, detail=BORROWED)
+        raise HTTPException(status_code=409, detail=ace_music_voice.busy_text() or BORROWED)
     busy = gen_queue.running_engine()
     if busy is not None and not ALLOW_CONCURRENT_MODELS and req.model != busy:
         raise HTTPException(status_code=409, detail=BUSY)
@@ -84,7 +87,7 @@ async def switch(req: SwitchRequest):
 @router.post("/stop")
 async def stop():
     if gen_queue.gpu_borrowed():
-        raise HTTPException(status_code=409, detail=BORROWED)
+        raise HTTPException(status_code=409, detail=ace_music_voice.busy_text() or BORROWED)
     if gen_queue.running_engine() is not None:
         raise HTTPException(status_code=409, detail=BUSY)
     try:

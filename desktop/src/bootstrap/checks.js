@@ -68,14 +68,19 @@ async function freeBytes(dir) {
   }
 }
 
-/** Any HTTP answer counts as "online"; only a network failure does not. */
-async function isOnline(fetchImpl = fetch) {
-  try {
-    await fetchImpl('https://github.com', { method: 'HEAD', signal: AbortSignal.timeout(6000) });
-    return true;
-  } catch {
-    return false;
-  }
+const OFFICIAL = ['https://github.com', 'https://huggingface.co'];
+
+/**
+ * Any HTTP answer from any of the download sources counts as "online": where GitHub and Hugging Face are blocked, a
+ * mirror may still work, and the setup must not stop on the first screen. The mirrors are asked only when neither
+ * official site answers, and never with "official sites only". `downloads`: source.js downloadOptions().
+ */
+async function isOnline(fetchImpl = fetch, { source = 'auto', mirrors = {} } = {}) {
+  const answers = (urls) => Promise.any(urls.map((url) => fetchImpl(url, { method: 'HEAD', signal: AbortSignal.timeout(6000) })))
+    .then(() => true, () => false);
+  if (await answers(OFFICIAL)) return true;
+  if (source === 'official') return false;
+  return answers([...new Set(OFFICIAL.flatMap((site) => mirrors[`${site}/`] || []).map((url) => new URL(url).origin))]);
 }
 
 /**
@@ -83,7 +88,7 @@ async function isOnline(fetchImpl = fetch) {
  * `blocking` is the first problem that stops the setup (or null). `requiredBytes`: the free space the chosen parts
  * need (main.js derives it from the plan); the manifest's figure is for everything.
  */
-async function runChecks({ platform, dataRoot, manifest, requiredBytes, fetchImpl = fetch }) {
+async function runChecks({ platform, dataRoot, manifest, requiredBytes, fetchImpl = fetch, downloads }) {
   const req = manifest.requirements;
   const needBytes = requiredBytes ?? req.minFreeBytes;
   const items = [];
@@ -100,7 +105,7 @@ async function runChecks({ platform, dataRoot, manifest, requiredBytes, fetchImp
   const [gpu, free, online] = await Promise.all([
     platform === 'win32-x64' ? detectNvidiaGpu() : Promise.resolve(null),
     freeBytes(dataRoot),
-    isOnline(fetchImpl),
+    isOnline(fetchImpl, downloads),
   ]);
 
   if (platform === 'win32-x64') {

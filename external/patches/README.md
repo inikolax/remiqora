@@ -52,18 +52,13 @@ git diff <base-commit> HEAD -- . ':(exclude)web-ui' > external/patches/<name>.pa
 ## ace-music.patch
 
 - Upstream: https://github.com/ACE-Music/ACE-Music-V1-Flash
-- Base: tag `v0.1.1` (commit `bcd16f8`); the desktop installer fetches that commit's source archive
+- Base: tag `v0.4.3` (commit `d97b850`); the desktop installer fetches that commit's source archive
   (`desktop/manifest.json`, `aceMusic`) and applies this patch with its own patcher, as for ACE-Step.
 - Code license: Apache-2.0 (the weights have their own ACE Music v1 Flash Community License)
-- Fixes, four files:
-  - `acemusic/backend/pytorch/lm_transformers.py`: the portable Transformers language model (`--lm-backend
-    transformers`, the one Remiqora falls back to without vLLM) passed its cache as `cache=`; Transformers 5.20 (the
-    version in upstream's `uv.lock`) takes `past_key_values=` and silently ignores the unknown keyword, so every decode
-    step saw one token without context and the plan came out as noise ("CoT is not valid YAML" / "did not close the
-    plan", warm-up failed). With the fix the plan, the music tokens and the warm-up are correct.
-  - `acemusic/lm/contract.py`: music tokens the model leaks into a text stage are stripped before the plan's YAML is
-    read (the fix of upstream PR #35).
-  - `acemusic/lm/stages.py`, `acemusic/options.py`: a `lock_caption` option (upstream issue #38) that keeps the user's
-    caption as the plan's caption and conditions the DiT on it.
+- One fix, `acemusic/lm/contract.py`: music tokens the model leaks into a text stage are stripped before the plan's YAML
+  is read or changed (the fix of upstream PR #35, not in 0.4.3).
+- Two earlier fixes are gone, upstream has them: the Transformers language model picks the cache argument its version
+  takes, and `plan_caption` keeps the user's caption in the plan (it replaced our `lock_caption`; the backend sends
+  whichever the engine's version knows, `backend/app/gen_queue.py`).
 - Regenerate it from a patched checkout with `git -C <checkout> diff > external/patches/ace-music.patch`;
   `ACE_MUSIC_SRC=<checkout> npm test` in `desktop/` checks that it applies to the pinned commit.

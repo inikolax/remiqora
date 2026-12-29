@@ -29,9 +29,19 @@ import { confirmTrackDeletion } from '../../composables/useTrackUsage'
 import { songName } from '../../utils/trackTitle'
 import { takePercent, takeProgressText, takeStageText } from './takeStage'
 import { trackBpm } from '../../utils/bpmFromText'
+import { singerFromParams } from '../../utils/singer'
+import { spanOf } from '../../utils/songChange'
+import { useSongChangeStore } from '../../stores/songChange'
+import type { ChangeSong } from '../../stores/songChange'
+import { useStudioStore } from '../../stores/studio'
+import { useVoiceChangeStore } from '../../stores/voiceChange'
+import { useDownloadDialogStore } from '../../stores/downloadDialog'
+import { studioBlock, wordsLanguage, wordsVerdict } from '../../utils/studio'
+import { useAceRemix } from '../../composables/useAceRemix'
 import FavoriteStar from '../../components/shared/FavoriteStar.vue'
 import MiniWave from '../../components/shared/MiniWave.vue'
 import StemsPanel from '../../components/shared/StemsPanel.vue'
+import WordsPanel from '../../components/shared/WordsPanel.vue'
 import MidiPanel from '../../components/shared/MidiPanel.vue'
 import PlayIcon from '../../components/shared/icons/PlayIcon.vue'
 import PauseIcon from '../../components/shared/icons/PauseIcon.vue'
@@ -96,12 +106,15 @@ const stageLabel = computed(() => {
   const said = takeStageText(props.take, t)
   return listening.value ? `${said} · ${t('aceMusic.live.on')}` : said
 })
+const singer = computed(() => (props.take.engine === 'ace_music' ? singerFromParams(props.take.params) : null))
 /** The quiet line under the bar: while the engine starts or loads, that this is normal; then, when a finished take of
  *  the same engine kept its time, how long that one took. Nothing made up when there is no such take. */
 const subLine = computed(() => {
   const x = props.take
   if (x.status !== 'running') return ''
   if (x.stage === 'starting engine' || x.stage === 'loading model' || x.stage === 'loading models') return t('create.stage.firstStart')
+  // whose voice it is made with (ACE Music's singer by reference)
+  if (singer.value?.title) return t('aceMusic.singer.takeLine', { title: singer.value.title })
   const prev = previousTime(x)
   return prev != null ? t('create.stage.lastTook', { time: formatClock(prev) }) : ''
 })
@@ -126,7 +139,8 @@ const listening = computed(() => {
   if (!k) return false
   return k === props.take.key || (!!amJob.value && k === `ace_music:${am.madeIn[amJob.value.id] ?? ''}`)
 })
-const canListen = computed(() => amRunning.value && !!amJob.value?.engineTaskId)
+// (a song with a singer or a sound from a track is heard only when it is whole)
+const canListen = computed(() => amRunning.value && !singer.value && !props.take.params.style_ref && !!amJob.value?.engineTaskId)
 function toggleListen(): void {
   const id = amJob.value?.engineTaskId
   if (listening.value) live.stop()
@@ -181,17 +195,72 @@ function askStop(): void {
 }
 onBeforeUnmount(() => { if (stopTimer) clearTimeout(stopTimer) })
 
-/** A tool opened from the menu, under the row: stems, MIDI or ACE Music's "Regenerate from a point". */
-const tool = ref<'stems' | 'midi' | 'retake' | null>(null)
+/** A tool opened from the menu, under the row: stems, MIDI, the words. */
+const tool = ref<'stems' | 'midi' | 'words' | null>(null)
 
+// ---- the words: the mark on the row, and the panel under it ----
+const studio = useStudioStore()
+const canVoice = computed(() => studioBlock(features.features, 'voice_change') !== 'absent')
+const canWords = computed(() => studioBlock(features.features, 'words') !== 'absent')
+const wordsAgain = ref(false)
+/** Opened by hand, or from the menu to be checked. */
+const wordsAuto = ref(false)
+/** Every opening from the menu is a new panel: it starts what it was opened for. */
+const wordsTurn = ref(0)
+const wordsMark = computed<{ text: string; warn: boolean } | null>(() => {
+  const id = props.take.dbId
+  if (id == null) return null
+  if (studio.going('words', id)) return { text: t('words.mark.going'), warn: false }
+  const found = studio.words[id]
+  if (found) {
+    const languages = studio.info?.languages ?? {}
+    const v = wordsVerdict(found, wordsLanguage(props.take.params, props.take.lyrics, languages), languages)
+    if (v === 'silent') return null
+    if (v === 'language') return { text: t('words.mark.language'), warn: true }
+    if (v === 'other') return { text: t(found.lyrics ? 'words.mark.other' : 'words.mark.heard'), warn: !!found.lyrics }
+  }
+  const n = studio.counts[id]
+  if (!n || !n.total) return null
+  return n.bad ? { text: t('words.bad', { n: n.bad }, n.bad), warn: true } : { text: t('words.mark.clear'), warn: false }
+})
+function openWords(again = false): void {
+  wordsAgain.value = again
+  wordsAuto.value = true
+  wordsTurn.value++
+  tool.value = 'words'
+}
+function toggleWords(): void {
+  if (tool.value === 'words') { tool.value = null; return }
+  wordsAgain.value = false
+  wordsAuto.value = false
+  tool.value = 'words'
+}
+const wordsBtn = ref<HTMLElement | null>(null)
+function closeTool(): void {
+  const back = tool.value === 'words' && wordsBtn.value ? wordsBtn.value : menuBtn.value
+  tool.value = null
+  back?.focus()
+}
+
+/** The song's name as the header shows it, with the take's number when the song has several takes. */
+function fileTitle(): string {
+  const x = props.take
+  const song = props.songTitle || songName(x.title, x.style, x.lyrics).name || t('create.untitled')
+  return props.several ? t('create.takeTitle', { title: song, n: props.n }) : song
+}
+/** "Other…": everything else the take can be saved as. The window gives the focus back to ⋯. */
+function downloadOther(): void {
+  const x = props.take
+  if (x.dbId == null) return
+  menuBtn.value?.focus()
+  downloads.open([{ id: x.dbId, title: fileTitle(), origin: x.voiced ? 'editor' : x.engine, durationSec: x.durationSec }])
+}
 /** A saved take through the server (the remembered format, or the one picked in the menu, which is then
  *  remembered); an unsaved one as its raw file. */
 function download(format?: DownloadFormat): void {
   const x = props.take
   if (!x.audioUrl) return
-  // the song's name as the header shows it, with the take's number when the song has several takes
-  const song = props.songTitle || songName(x.title, x.style, x.lyrics).name || t('create.untitled')
-  const title = props.several ? t('create.takeTitle', { title: song, n: props.n }) : song
+  const title = fileTitle()
   if (x.dbId != null) {
     if (format) setDownloadFormat(format)
     void downloadSavedTrack(x.dbId, title)
@@ -379,36 +448,53 @@ async function coverTake(): Promise<void> {
   document.getElementById('create-panel-ace_music')?.focus()
 }
 
-// ---- ACE Music's "Regenerate from a point": keep the take up to a second, write the rest again ----
-const retakeSec = ref<number | null>(null)
-const retakeSeed = ref<number | null>(null)
-const retakeState = ref('')
-function openRetake(): void {
+// ---- "Change the song", its comparison with the original and "Remix" (views/ace-music/SongChangeDialog) ----
+const change = useSongChangeStore()
+const voice = useVoiceChangeStore()
+const downloads = useDownloadDialogStore()
+const { remix } = useAceRemix()
+function changeSong(): ChangeSong {
   const x = props.take
-  const at = isCurrent.value && player.time > 0 ? player.time : (x.durationSec ?? 0) / 2
-  retakeSec.value = Math.round(at * 10) / 10
-  retakeSeed.value = null
-  retakeState.value = ''
-  tool.value = 'retake'
-}
-async function submitRetake(): Promise<void> {
-  const x = props.take
-  const sec = Number(retakeSec.value)
-  const max = x.durationSec ?? Infinity
-  if (!Number.isFinite(sec) || sec <= 0 || sec >= max) { retakeState.value = t('aceMusic.retake.badPoint'); return }
-  const seed = (retakeSeed.value as unknown) === '' || retakeSeed.value == null ? null : Math.max(0, Math.floor(Number(retakeSeed.value)))
-  retakeState.value = '…'
-  try {
-    await am.retake(x.job as AmJob, { seconds: sec }, seed)
-    retakeState.value = t('aceMusic.retake.sent')
-  } catch (e) {
-    retakeState.value = e instanceof Error ? e.message : String(e)
+  return {
+    trackId: x.dbId as number, title: x.title, name: props.songTitle || songName(x.title, x.style, x.lyrics).name || t('create.untitled'), n: props.n,
+    // (with another voice it is a file to ACE Music, whichever engine made the song)
+    origin: x.voiced ? 'editor' : x.engine, durationSec: x.durationSec, hasNotes: hasScore.value, lyrics: x.lyrics, caption: x.style, params: x.params,
   }
 }
+function openChange(what: 'change' | 'compare' | 'remix'): void {
+  if (props.take.dbId == null) return
+  // the menu's item is gone: the window gives the focus back to ⋯
+  menuBtn.value?.focus()
+  if (what === 'compare' && props.take.voiced) void voice.openCompare(changeSong())
+  else if (what === 'remix') void remix(changeSong())
+  else if (what === 'compare') void change.openCompare(changeSong())
+  // a take that is playing: the passage starts where it is
+  else void change.openFor(changeSong(), { at: isCurrent.value && player.time > 0 ? player.time : null })
+}
+/** What the take was made of another one by: a changed part, a new end, another version, a remix. */
+const madeBy = computed<{ text: string; tip: string } | null>(() => {
+  const x = props.take
+  if (x.voiced) { const text = t('aceMusic.voice.mark', { title: x.voiced.title || t('aceMusic.singer.someSong') }); return { text, tip: text } }
+  if (x.engine !== 'ace_music') return null
+  const p = x.params as { remix_of?: unknown; remix_title?: unknown }
+  if (p.remix_of != null) {
+    const text = t('aceMusic.change.mark.remix')
+    return { text, tip: typeof p.remix_title === 'string' && p.remix_title ? `${t('aceMusic.change.factRemix')}: ${p.remix_title}` : text }
+  }
+  const span = spanOf(x.params)
+  if (!span) return null
+  const text = t(`aceMusic.change.mark.${span.kind}`)
+  if (span.kind === 'variation' || span.kind === 'bars') return { text, tip: text }
+  const to = span.kind === 'insert' ? span.newTo : span.oldTo
+  return { text, tip: t('aceMusic.change.markOf', { what: text, where: `${formatClock(span.from)}${to != null ? `–${formatClock(to)}` : ''}` }) }
+})
 
 function act(what: TakeAction, format?: DownloadFormat | ScoreFormat | SingEngine): void {
   menuOpen.value = false
-  if (what === 'retake') openRetake()
+  if (what === 'change' || what === 'compare' || what === 'remix') openChange(what)
+  else if (what === 'voice') { menuBtn.value?.focus(); if (props.take.dbId != null) voice.openFor(changeSong()) }
+  else if (what === 'words' || what === 'wordsAgain') { openWords(what === 'wordsAgain'); void nextTick(() => menuBtn.value?.focus()) }
+  else if (what === 'other') downloadOther()
   else if (what === 'cover') void coverTake()
   else if (what === 'sing') void singTake(format === 'ace_music' ? 'ace_music' : 'yue2')
   else if (what === 'score') { void saveScore((format as ScoreFormat) || 'abc'); void nextTick(() => menuBtn.value?.focus()) }
@@ -420,7 +506,7 @@ function act(what: TakeAction, format?: DownloadFormat | ScoreFormat | SingEngin
   else {
     // the item that had the focus is gone with the menu: ⋯ gets it back (reuse moves it to the form)
     if (what === 'download') download(format as DownloadFormat | undefined)
-    else tool.value = what
+    else if (what === 'stems' || what === 'midi') tool.value = what
     void nextTick(() => menuBtn.value?.focus())
   }
 }
@@ -461,13 +547,19 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
            only the track's name truncates, its words («по нотам», «по вашим нотам») stay whole -->
       <div
         class="flex min-w-0 items-center gap-2.5"
-        :class="[playable ? 'flex-1 @[34rem]:flex-initial @[34rem]:max-w-[40%] @2xl:min-w-48' : 'max-w-[40%] shrink @2xl:min-w-48', dead ? 'self-start pt-1.5' : '']"
+        :class="[playable ? `flex-1 @[34rem]:flex-initial @2xl:min-w-48 ${wordsMark && (madeBy || sungFrom) ? '@[34rem]:max-w-[56%]' : '@[34rem]:max-w-[40%]'}` : 'max-w-[40%] shrink @2xl:min-w-48', dead ? 'self-start pt-1.5' : '']"
       >
         <span class="shrink-0 whitespace-nowrap text-[13px] font-medium text-text">{{ takeLabel }}</span>
         <span v-if="sungFrom" :class="[BADGE_OWN_FIT, playable ? '' : 'hidden @md:inline-flex']" :title="sungFromTip">
           <span class="shrink-0">{{ sungFromParts.pre }}</span><template v-if="sungFromParts.name"><span dir="auto" class="min-w-0 truncate">{{ sungFromParts.name }}</span><span class="shrink-0">{{ sungFromParts.post }}</span></template>
         </span>
         <span v-else-if="notesOf === 'yue'" :class="BADGE_YUE" :title="t('create.notes.byYueTip')">{{ t('create.notes.byYue') }}</span>
+        <span v-if="madeBy" class="min-w-0 truncate rounded-md px-1 py-px text-xs text-text-dim" :class="!playable ? 'hidden @md:inline' : wordsMark ? 'hidden @[34rem]:inline' : ''" :title="madeBy.tip">{{ madeBy.text }}</span>
+        <!-- what the check of its words said; a press shows the lines under the row -->
+        <button
+          v-if="playable && wordsMark" ref="wordsBtn" type="button" class="inline-flex min-h-6 min-w-0 items-center rounded-md px-1.5 text-xs hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-accent1"
+          :class="wordsMark.warn ? 'bg-status-queued/10 text-status-queued' : 'text-text-dim'" :aria-expanded="tool === 'words'" :title="wordsMark.text" @click="toggleWords"
+        ><span class="min-w-0 truncate">{{ wordsMark.text }}</span></button>
       </div>
 
       <!-- ===== a playable take ===== -->
@@ -589,7 +681,7 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
         <TakeMenu
           v-if="menuOpen" :take="take" :n="n" :has-score="hasScore"
           :can-midi="take.engine !== 'stable_audio'" :can-continue="canContinue(take)" :sing-engines="singEngines" :notes-head="notesHead"
-          :can-retake="take.engine === 'ace_music' && take.dbId != null" :can-cover="features.has('aceMusic')" @act="act"
+          :can-cover="features.has('aceMusic')" :changed="spanOf(take.params) != null || !!take.voiced" :can-voice="canVoice" :can-words="canWords" :checked="take.dbId != null && !!(studio.counts[take.dbId] || studio.words[take.dbId])" @act="act"
         />
         <div v-if="peekOpen" ref="peekBox" class="absolute end-0 top-full z-30 mt-1">
           <StylePeek :style-text="take.style" :lyrics="take.lyrics" />
@@ -600,24 +692,10 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
     <p v-if="noNotes" class="px-1.5 pb-2 ps-11 text-xs text-text-dim" role="status">{{ t('create.menu.noNotes') }}</p>
 
     <div v-if="tool && take.dbId != null" class="relative mb-2.5 mt-1">
-      <button type="button" class="absolute end-2 top-2 z-10 rounded-md px-1.5 text-text-dim hover:text-text" :aria-label="t('create.closeTool')" :title="t('create.closeTool')" @click="tool = null">✕</button>
-      <StemsPanel v-if="tool === 'stems'" :track-id="take.dbId" :title="take.title" :lyrics="take.lyrics" :model="take.engine" :bpm="trackBpm(take.params, take.style, take.title)" />
+      <button type="button" class="absolute end-2 top-2 z-10 rounded-md px-1.5 text-text-dim hover:text-text" :aria-label="t('create.closeTool')" :title="t('create.closeTool')" @click="closeTool">✕</button>
+      <WordsPanel v-if="tool === 'words'" :key="`${take.dbId}-${wordsTurn}`" :song="changeSong()" :auto="wordsAuto" :again="wordsAgain" class="pe-9" @close="closeTool" />
+      <StemsPanel v-else-if="tool === 'stems'" :track-id="take.dbId" :title="take.title" :lyrics="take.lyrics" :model="take.engine" :bpm="trackBpm(take.params, take.style, take.title)" />
       <MidiPanel v-else-if="tool === 'midi'" :track-id="take.dbId" :bpm="trackBpm(take.params, take.style, take.title)" />
-      <!-- ACE Music: a new take that keeps this one up to a second and writes the rest again -->
-      <form v-else-if="tool === 'retake'" class="space-y-2 rounded-lg border border-border bg-panel-2/50 p-3 pe-9 text-xs" @submit.prevent="submitRetake">
-        <p class="text-[13px] font-medium text-text">{{ t('aceMusic.retake.title') }}</p>
-        <div class="flex flex-wrap items-end gap-3">
-          <label class="flex flex-col gap-1 text-text-dim">{{ t('aceMusic.retake.from') }}
-            <input v-model.number="retakeSec" type="number" min="0.1" :max="take.durationSec ?? undefined" step="0.1" class="w-28 rounded-lg border border-border bg-panel-2 px-2 py-1.5 tabular-nums text-text" />
-          </label>
-          <label class="flex flex-col gap-1 text-text-dim">{{ t('aceMusic.retake.seed') }}
-            <input v-model.number="retakeSeed" type="number" min="0" step="1" :placeholder="t('aceMusic.seedPlaceholder')" class="w-32 rounded-lg border border-border bg-panel-2 px-2 py-1.5 tabular-nums text-text" />
-          </label>
-          <button type="submit" class="accent-gradient rounded-lg px-3 py-1.5 font-semibold text-white">{{ t('aceMusic.retake.go') }}</button>
-        </div>
-        <p class="text-text-dim">{{ t('aceMusic.retake.hint', { length: formatClock(take.durationSec) }) }}</p>
-        <p v-if="retakeState" role="status" class="text-text">{{ retakeState }}</p>
-      </form>
     </div>
   </div>
 </template>

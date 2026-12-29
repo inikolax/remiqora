@@ -1,5 +1,6 @@
 import type { SavedTrack } from '../../api/tracks'
 import type { ModelId, TrackOrigin } from '../../types'
+import { songRoot } from '../../utils/studio'
 import { songName, withoutServiceTags } from '../../utils/trackTitle'
 
 /** A saved track as the library shows it, whatever made it: an engine, the editor or an upload. */
@@ -61,9 +62,13 @@ export function subtitleOf(track: LibTrack): string {
 
 export function groupSongs(tracks: LibTrack[]): LibSong[] {
   const map = new Map<string, LibSong>()
+  // a take changed from another one stays with its song, whatever its words are now
+  const byId = new Map(tracks.map((x) => [x.id, x]))
   for (const track of tracks) {
-    // an AI part or an upload stands alone; generated takes of the same text are one song
-    const key = isEngine(track.origin) ? `${track.origin}|${track.title.trim().toLowerCase()}|${(track.lyrics || track.style).trim().toLowerCase()}` : `id:${track.id}`
+    // (with another voice it is saved as the editor's own)
+    const root = songRoot(track, (id) => byId.get(id), (a, b) => a.origin === b.origin)
+    // an AI part or an upload stands alone; generated takes of the same text are one song (several ordered online too)
+    const key = isEngine(root.origin) || root.origin === 'ace_music_api' ? `${root.origin}|${root.title.trim().toLowerCase()}|${(root.lyrics || root.style).trim().toLowerCase()}` : `id:${root.id}`
     const song = map.get(key)
     if (song) song.takes.push(track)
     else map.set(key, { key, takes: [track], lead: track, latest: track.createdAt })

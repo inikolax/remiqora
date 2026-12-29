@@ -3,10 +3,13 @@ import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ChevronIcon from './icons/ChevronIcon.vue'
 import StarIcon from './icons/StarIcon.vue'
+import UploadIcon from './icons/UploadIcon.vue'
+import { useRecipeStore } from '../../stores/recipe'
 
 /**
  * A form's presets as a menu in the row of its tabs: pick one to apply it, save the form as it is under a
- * name, delete one. The form keeps the presets; this only shows them.
+ * name, delete one. The form keeps the presets; this only shows them. Below them, the settings of a song from another
+ * computer (a file): the window that reads it fills the form of the engine the song was made with.
  */
 const props = defineProps<{
   presets: { name: string }[]
@@ -55,6 +58,18 @@ function save(): void {
   emit('save', name)
   newName.value = ''
   close(true)
+}
+
+const fileInput = ref<HTMLInputElement | null>(null)
+function openFile(): void {
+  close(true)
+  fileInput.value?.click()
+}
+function onFile(e: Event): void {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) void useRecipeStore().openFile(file)
 }
 
 /** Deleting takes two clicks on the same ✕ (as the bin of a take): the first arms it for a few seconds. */
@@ -153,6 +168,14 @@ onBeforeUnmount(() => {
         />
         <button type="submit" class="shrink-0 rounded-lg border border-border px-2 py-1.5 text-xs text-text hover:bg-panel-2 disabled:opacity-40" :disabled="!newName.trim()" :title="t('presets.saveCurrent')">{{ t('aceGen.save') }}</button>
       </form>
+      <button
+        type="button" data-preset-item="" class="mt-2 flex w-full items-start gap-2 rounded-lg border-t border-border px-2 py-2 text-start hover:bg-panel-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent1"
+        @click="openFile"
+      >
+        <UploadIcon class="mt-0.5 h-4 w-4 shrink-0 text-text-dim" />
+        <span class="min-w-0"><span class="block text-sm text-text">{{ t('presets.openFile') }}</span><span class="block text-xs text-text-dim">{{ t('presets.openFileSub') }}</span></span>
+      </button>
     </div>
+    <input ref="fileInput" type="file" accept=".json,application/json" class="hidden" tabindex="-1" aria-hidden="true" @change="onFile" />
   </div>
 </template>

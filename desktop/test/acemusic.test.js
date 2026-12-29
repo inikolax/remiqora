@@ -260,3 +260,57 @@ test('Apple silicon: uv sync takes the pinned lock with the mlx extra alone, on 
     assert.equal(dl[dl.indexOf('--revision') + 1], manifest.aceMusic.hf.revision);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('ACE Music\'s audio.cpp: whole in its own folder, the CUDA libraries linked from the YuE2 engine or downloaded', { skip: !IS_WINDOWS }, async () => {
+  const { execFileSync } = require('node:child_process');
+  const { tarBinary } = require('../src/bootstrap/extract');
+  const { createServer } = require('node:http');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'remiqora-amcpp-'));
+  const file = (rel, text) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  for (const rel of ['audiocpp_server.exe', 'ggml-cuda.dll', 'model_specs/htdemucs.json', 'tools/x.py']) file(`bin/${rel}`, rel);
+  file('rt/cublas64_13.dll', 'blas');
+  execFileSync(tarBinary(), ['-a', '-cf', path.join(root, 'bin.zip'), '-C', path.join(root, 'bin'), '.']);
+  execFileSync(tarBinary(), ['-a', '-cf', path.join(root, 'rt.zip'), '-C', path.join(root, 'rt'), '.']);
+  file('silero_vad_16k.safetensors', 'vad');
+  const asked = [];
+  const server = createServer((req, res) => { asked.push(req.url); res.end(fs.readFileSync(path.join(root, req.url))); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const pin = (name) => { const b = fs.readFileSync(path.join(root, name)); return { url: `http://127.0.0.1:${server.address().port}/${name}`, bytes: b.length, sha256: crypto.createHash('sha256').update(b).digest('hex') }; };
+  const small = { ...manifest, aceMusic: { ...manifest.aceMusic, audiocpp: { tag: 'v1', commit: 'abc', vad: pin('silero_vad_16k.safetensors'),
+    assets: { 'win32-x64': { backend: 'cuda', ...pin('bin.zip'), runtime: { ...pin('rt.zip'), dlls: { 'cublas64_13.dll': 4 } } } } } } };
+  const L = layout(path.join(root, 'app'), 'win32-x64', small);
+  fs.mkdirSync(L.downloads, { recursive: true });
+  const step = (yue2 = false) => buildComponents({ L, manifest: small, platform: 'win32-x64', resources: { acePatch: 'x', aceMusicPatch: 'x', backend: 'x' },
+    selection: { yue2, yue2Precisions: ['q8_0'], aceMusic: true, aceMusicLms: ['int4'] } }).find((c) => c.id === 'ace-music-audiocpp');
+  const dir = path.join(L.aceMusic, 'audiocpp');
+  const has = (rel) => fs.existsSync(path.join(dir, rel));
+  const { bytes, runtime } = small.aceMusic.audiocpp.assets['win32-x64'];
+  try {
+    assert.equal(await step().verify(), false);
+    assert.equal(step().weight, bytes + 3 + runtime.bytes);
+    assert.equal(step(true).weight, bytes + 3);
+    await step().install({ L, manifest: small }, () => {});
+    assert.equal(await step().verify(), true);
+    for (const rel of ['audiocpp_server.exe', 'ggml-cuda.dll', 'cublas64_13.dll', 'model_specs/htdemucs.json', 'silero_vad/silero_vad_16k.safetensors']) assert.ok(has(rel), rel);
+    assert.ok(!has('tools'));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'build.json'), 'utf8')), { revision: 'abc', backend: 'cuda' });
+    assert.ok(asked.includes('/rt.zip'));
+    // an antivirus took a library away: the step runs again, and now the YuE2 engine has it
+    fs.rmSync(path.join(dir, 'cublas64_13.dll'));
+    assert.equal(await step().verify(), false);
+    fs.mkdirSync(L.yue2Bin, { recursive: true });
+    fs.writeFileSync(path.join(L.yue2Bin, 'cublas64_13.dll'), 'blas');
+    asked.length = 0;
+    await step().install({ L, manifest: small }, () => {});
+    assert.equal(await step().verify(), true);
+    assert.ok(!asked.includes('/rt.zip'));
+    assert.deepEqual(fs.readdirSync(L.downloads), []);
+    // it stays when the YuE2 engine goes
+    fs.rmSync(L.yue2, { recursive: true });
+    assert.equal(await step().verify(), true);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

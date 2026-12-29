@@ -20,7 +20,7 @@ window.STRINGS['he'] = {
   'comp.demucs': 'הפרדה לסטמים: סביבת Demucs', 'comp.weights': 'מודלים של YuE2,‏ SheetSage2 ו-MuScriptor',
   'comp.stable-audio': 'Stable Audio 3: סביבת Python', 'comp.sa3-models': 'Stable Audio 3: מודלים', 'comp.prompt-assistant': 'עוזר הפרומפטים: סביבת Python',
   'comp.cover-server': 'עטיפות אלבום: מנוע התמונות (stable-diffusion.cpp)', 'comp.cover-models': 'עטיפות אלבום: המודל Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: שירות', 'comp.ace-music-env': 'ACE Music: קוד מקור וסביבת Python', 'comp.ace-music-models': 'ACE Music: מודלים',
+  'comp.ace-music-bin': 'ACE Music: שירות', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: קוד מקור וסביבת Python', 'comp.ace-music-models': 'ACE Music: מודלים',
   'status.done': 'הושלם', 'status.queued': 'בתור', 'status.skipped': 'דולג', 'status.working': 'בביצוע', 'status.error': 'שגיאה',
   'done.title': 'הכול מוכן',
   'done.lead': 'אפשר ליצור מוזיקה, לפצל רצועות לסטמים ולמקס אותם בעורך.',

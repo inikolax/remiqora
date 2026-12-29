@@ -42,6 +42,19 @@ import { useNotesView } from '../../composables/useNotesView'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import DownloadIcon from '../../components/shared/icons/DownloadIcon.vue'
 import { useAceMusicStore } from '../../stores/aceMusic'
+import { useSongChangeStore } from '../../stores/songChange'
+import type { ChangeSong } from '../../stores/songChange'
+import { useAceRemix } from '../../composables/useAceRemix'
+import { spanOf } from '../../utils/songChange'
+import { studioBlock, voiceChangeOf } from '../../utils/studio'
+import { useVoiceChangeStore } from '../../stores/voiceChange'
+import { useDownloadDialogStore } from '../../stores/downloadDialog'
+import WordsPanel from '../../components/shared/WordsPanel.vue'
+import MicIcon from '../../components/shared/icons/MicIcon.vue'
+import MoreIcon from '../../components/shared/icons/MoreIcon.vue'
+import WaveIcon from '../../components/shared/icons/WaveIcon.vue'
+import PencilIcon from '../../components/shared/icons/PencilIcon.vue'
+import RedoIcon from '../../components/shared/icons/RedoIcon.vue'
 import { useSingFromNotes } from '../../composables/useSingFromNotes'
 import type { SingEngine } from '../../composables/useSingFromNotes'
 import { SCORE_FORMATS, SCORE_FORMAT_LABEL, downloadScore as saveScoreFile } from '../../utils/scoreExport'
@@ -49,8 +62,8 @@ import type { ScoreFormat } from '../../utils/scoreExport'
 
 /**
  * The chosen track. The head: its cover (small; a click opens the cover studio) with play on it, the title, what made
- * it and when, and its collections and tags. Under it the actions: Repeat with these settings, Download, Open in the
- * editor, and Delete as a quiet icon. Then three tabs - about it, its text, its stems and notes. A track in the trash has Restore and Delete
+ * it and when, and its collections and tags. Under it the actions: change the song, change its voice, Download, the rest
+ * behind More, and Delete as a quiet icon. Then three tabs - about it, its text, its stems and notes. A track in the trash has Restore and Delete
  * for good in place of the form and Delete, and no marks to edit.
  */
 const props = defineProps<{ track: LibTrack; originLabel: string; takeLabel: string; canReuse: boolean; canContinue?: boolean }>()
@@ -82,8 +95,6 @@ onMounted(() => {
 onBeforeUnmount(() => ro?.disconnect())
 const narrow = computed(() => width.value <= 400)
 const tiny = computed(() => width.value <= 360)
-/** Open in the editor is an icon until the panel has room for its words beside the other two. */
-const editorIcon = computed(() => width.value <= 520)
 
 const current = computed(() => player.isCurrent(playerKey(props.track.id)))
 const playing = computed(() => current.value && player.playing)
@@ -108,6 +119,7 @@ const facts = computed(() => {
   if (typeof p.cot === 'string' && p.cot !== 'off') rows.push({ label: t('libraryPage.facts.melody'), value: t(`libraryPage.cot.${p.cot === 'full' ? 'full' : 'melody'}`) })
   const bpm = trackBpm(p, tr.style, tr.title)
   if (bpm) rows.push({ label: 'BPM', value: String(bpm) })
+  if (madeBy.value) rows.push(madeBy.value)
   if (tr.seed != null) rows.push({ label: t('aceGen.seed'), value: String(tr.seed), copy: true })
   if (tr.wallSec) rows.push({ label: t('libraryPage.facts.madeIn'), value: `${tr.wallSec.toFixed(1)} ${t('trackCard.secondsShort')}` })
   return rows
@@ -132,6 +144,44 @@ function download(format: DownloadFormat): void {
   // saved under the name the page shows (the title, with "take N" when the song has several)
   void downloadSavedTrack(props.track.id, title.value, format)
 }
+
+/** "Other…": everything else the track can be saved as (the download window). */
+const downloads = useDownloadDialogStore()
+function downloadOther(): void {
+  const tr = props.track
+  downloads.open([{ id: tr.id, title: title.value, origin: tr.origin, durationSec: tr.durationSec }])
+}
+
+// ---- More: what is done less often ----
+const moreOpen = ref(false)
+const moreBtn = ref<HTMLButtonElement | null>(null)
+const morePanel = ref<HTMLElement | null>(null)
+const moreEnd = ref(false)
+useDismiss(moreOpen, () => [moreBtn.value, morePanel.value], () => { moreOpen.value = false }, { returnTo: () => moreBtn.value })
+async function toggleMore(): Promise<void> {
+  if (moreOpen.value) { moreOpen.value = false; return }
+  const tr = moreBtn.value?.getBoundingClientRect()
+  const box = root.value?.getBoundingClientRect()
+  if (tr && box) moreEnd.value = (getComputedStyle(root.value!).direction === 'rtl' ? tr.right - box.left : box.right - tr.left) < 272
+  moreOpen.value = true
+  await nextTick()
+  morePanel.value?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
+}
+function onMoreKey(e: KeyboardEvent): void {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || !morePanel.value) return
+  const items = [...morePanel.value.querySelectorAll<HTMLElement>('[role=menuitem]')]
+  if (!items.length) return
+  e.preventDefault()
+  const i = items.indexOf(document.activeElement as HTMLElement)
+  items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+}
+/** The item goes with the menu: a window opened by it gives the focus back to the button. */
+function more(act: () => unknown): void {
+  moreOpen.value = false
+  moreBtn.value?.focus()
+  void act()
+}
+watch(() => props.track.id, () => { moreOpen.value = false })
 
 // Delete moves the track to the trash at once (the page offers an undo). Deleting for good, from the trash, takes
 // two clicks on the same button: the first one arms it for a few seconds.
@@ -298,6 +348,39 @@ async function coverWithAceMusic(): Promise<void> {
   try { localStorage.setItem('remiqora_create_engine', 'ace_music') } catch { /* private window */ }
   await router.push({ name: 'create', query: { engine: 'ace_music' } })
 }
+/** "Change the song" and "Remix": as in a take's menu. */
+const change = useSongChangeStore()
+const { remix } = useAceRemix()
+function changeSong(): ChangeSong {
+  const tr = props.track
+  return {
+    trackId: tr.id, title: tr.title, name: title.value, n: null, origin: tr.origin, durationSec: tr.durationSec, hasNotes: tr.hasScore,
+    lyrics: tr.lyrics, caption: tr.style || tr.title, params: tr.params,
+  }
+}
+function openChange(): void {
+  void change.openFor(changeSong(), { at: current.value && player.time > 0 ? player.time : null })
+}
+const voice = useVoiceChangeStore()
+const canVoice = computed(() => studioBlock(features.features, 'voice_change') !== 'absent')
+const canWords = computed(() => studioBlock(features.features, 'words') !== 'absent')
+const voiced = computed(() => voiceChangeOf(props.track.params))
+function compareWithOriginal(): void {
+  if (voiced.value) void voice.openCompare(changeSong())
+  else void change.openCompare(changeSong())
+}
+/** What the track was made of another one by. */
+const madeBy = computed(() => {
+  const p = props.track.params
+  if (voiced.value) return { label: t('aceMusic.voice.fact'), value: voiced.value.title || t('aceMusic.singer.someSong') }
+  if (p.remix_of != null) return { label: t('aceMusic.change.factRemix'), value: String(p.remix_title || p.remix_of) }
+  const span = spanOf(p)
+  if (!span) return null
+  const what = t(`aceMusic.change.mark.${span.kind}`)
+  if (span.kind === 'variation' || span.kind === 'bars') return { label: t('aceMusic.change.fact'), value: what }
+  const to = span.kind === 'insert' ? span.newTo : span.oldTo
+  return { label: t('aceMusic.change.fact'), value: t('aceMusic.change.markOf', { what, where: `${formatClock(span.from)}${to != null ? `–${formatClock(to)}` : ''}` }) }
+})
 /** "Sing to these notes ▸ YuE2 · ACE": the track's notes, words and style go into that engine's form (undoable). */
 const singEngines = computed<SingEngine[]>(() => (['yue2', 'ace_music'] as SingEngine[]).filter((e) => features.has(e === 'yue2' ? 'yue2' : 'aceMusic')))
 async function singScore(engine: SingEngine): Promise<void> {
@@ -475,7 +558,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
       <!-- the actions: the main one, Download, and Delete as a quiet icon at the end -->
       <div v-if="trashed" class="flex items-center gap-2">
         <button type="button" :class="[BTN, 'accent-gradient text-white']" @click="emit('restore')"><ReuseIcon class="h-4 w-4 shrink-0" /><span class="truncate">{{ t('libraryPage.trash.restore') }}</span></button>
-        <DownloadSplit :icon="tiny" :yue2="track.origin === 'yue2'" :ace-music="track.origin === 'ace_music'" @download="download" />
+        <DownloadSplit :icon="tiny" :yue2="track.origin === 'yue2'" :ace-music="track.origin === 'ace_music'" @download="download" @other="downloadOther" />
         <button
           type="button" :class="deleteArmed ? `ms-auto inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-status-failed/60 bg-status-failed/10 px-3 text-[13px] font-medium text-status-failed ${FOCUS}` : QUIET"
           :aria-label="deleteArmed ? t('libraryPage.trash.confirmPurge') : t('libraryPage.trash.purge')" :title="t('libraryPage.trash.purge')"
@@ -483,21 +566,24 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
         ><TrashIcon class="h-4 w-4 shrink-0" /><span v-if="deleteArmed">{{ t('libraryPage.trash.confirmPurge') }}</span></button>
       </div>
       <div v-else class="flex flex-wrap items-center gap-2">
-        <button v-if="canReuse" type="button" :class="[BTN, 'accent-gradient text-white']" :title="t('libraryPage.reuseHint')" @click="emit('reuse')">
-          <ReuseIcon class="h-4 w-4 shrink-0" /><span class="truncate">{{ t('create.reuse') }}</span>
+        <button type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2']" :title="t('aceMusic.change.tip')" @click="openChange">
+          <PencilIcon class="h-4 w-4 shrink-0" /><span class="truncate">{{ t('aceMusic.change.short') }}</span>
         </button>
-        <button v-if="canReuse && canContinue" type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2']" @click="emit('continue')">
-          <ContinueIcon class="h-4 w-4 shrink-0" /><span class="truncate">{{ t('create.continueSong') }}</span>
+        <button v-if="canVoice" type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2']" @click="voice.openFor(changeSong())">
+          <MicIcon class="h-4 w-4 shrink-0" /><span class="truncate">{{ t('aceMusic.voice.title') }}</span>
         </button>
-        <DownloadSplit :icon="tiny" :yue2="track.origin === 'yue2'" :ace-music="track.origin === 'ace_music'" @download="download" />
-        <button
-          type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2 disabled:opacity-60', editorIcon ? 'w-9 !px-0' : '']" :disabled="openingEditor"
-          :title="t('libraryPage.openEditorHint')" :aria-label="t('libraryPage.openEditor')" @click="openInEditor"
-        ><SlidersIcon class="h-4 w-4 shrink-0" /><span v-if="!editorIcon" class="truncate">{{ openingEditor ? '…' : t('libraryPage.openEditor') }}</span></button>
-        <button
-          v-if="features.has('aceMusic')" type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2', editorIcon ? 'w-9 !px-0' : '']"
-          :title="t('aceMusic.cover.tip')" :aria-label="t('aceMusic.cover.menu')" @click="coverWithAceMusic"
-        ><SparklesIcon class="h-4 w-4 shrink-0" /><span v-if="!editorIcon" class="truncate">{{ t('aceMusic.cover.short') }}</span></button>
+        <DownloadSplit :icon="tiny" :yue2="track.origin === 'yue2'" :ace-music="track.origin === 'ace_music'" @download="download" @other="downloadOther" />
+        <div class="relative">
+          <button ref="moreBtn" type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2', moreOpen ? 'bg-panel-2' : '']" aria-haspopup="menu" :aria-expanded="moreOpen" @click="toggleMore"><MoreIcon class="h-4 w-4 shrink-0" />{{ t('libraryPage.more') }}</button>
+          <div v-if="moreOpen" ref="morePanel" role="menu" :aria-label="t('libraryPage.more')" class="absolute top-full z-30 mt-1 w-64 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/40" :class="moreEnd ? 'end-0' : 'start-0'" @keydown="onMoreKey">
+            <button v-if="canReuse" type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('libraryPage.reuseHint')" @click="more(() => emit('reuse'))"><ReuseIcon class="h-4 w-4 shrink-0 text-text-dim" /><span class="truncate">{{ t('create.reuse') }}</span></button>
+            <button v-if="canReuse && canContinue" type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="more(() => emit('continue'))"><ContinueIcon class="h-4 w-4 shrink-0 text-text-dim" /><span class="truncate">{{ t('create.continueSong') }}</span></button>
+            <button v-if="spanOf(track.params) || voiced" type="button" role="menuitem" tabindex="-1" :class="ITEM" @click="more(compareWithOriginal)"><WaveIcon class="h-4 w-4 shrink-0 text-text-dim" /><span class="truncate">{{ t('aceMusic.change.compare.menu') }}</span></button>
+            <button v-if="features.has('aceMusic')" type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('aceMusic.remix.tip')" @click="more(() => remix(changeSong()))"><RedoIcon class="h-4 w-4 shrink-0 text-text-dim" /><span class="truncate">{{ t('aceMusic.remix.menu') }}</span></button>
+            <button v-if="features.has('aceMusic')" type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('aceMusic.cover.tip')" @click="more(coverWithAceMusic)"><SparklesIcon class="h-4 w-4 shrink-0 text-text-dim" /><span class="truncate">{{ t('aceMusic.cover.menu') }}</span></button>
+            <button type="button" role="menuitem" tabindex="-1" :class="ITEM" :title="t('libraryPage.openEditorHint')" :disabled="openingEditor" @click="more(openInEditor)"><SlidersIcon class="h-4 w-4 shrink-0 text-text-dim" /><span class="truncate">{{ t('libraryPage.openEditor') }}</span></button>
+          </div>
+        </div>
         <button type="button" :class="QUIET" :aria-label="t('libraryPage.delete')" :title="t('libraryPage.trash.moveHint')" @click="emit('remove')"><TrashIcon class="h-4 w-4" /></button>
       </div>
       <p v-if="track.origin === 'yue2'" class="-mt-1 text-[11px] leading-snug text-text-dim" :title="t('libraryPage.yueLicenceHint')">{{ t('libraryPage.yueLicence') }}</p>
@@ -552,7 +638,10 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
         </div>
         <p class="sr-only" role="status" aria-live="polite">{{ copied ? t('trackDetails.copied') : '' }}</p>
       </div>
-      <TrackDetails v-else-if="tab === 'lyrics'" :lyrics="track.lyrics" />
+      <div v-else-if="tab === 'lyrics'" class="space-y-3">
+        <WordsPanel v-if="canWords && !trashed" :key="`w${track.id}`" :song="changeSong()" />
+        <TrackDetails :lyrics="track.lyrics" />
+      </div>
       <div v-else class="space-y-1.5">
         <!-- the notes YuE2 sang it from: a copy into Create's notes workspace, or the .abc file -->
         <section v-if="track.hasScore" class="rounded-lg border border-border bg-panel-2 px-3 py-2.5" :aria-labelledby="`${uid}-score`">

@@ -33,6 +33,16 @@ test('checks refuse unsupported platforms and report free space', async () => {
   const roomy = { ...manifest, requirements: { ...manifest.requirements, minFreeBytes: 1 } };
   const offline = await runChecks({ platform: 'darwin-arm64', dataRoot: dir, manifest: roomy, fetchImpl: async () => { throw new Error('down'); } });
   assert.equal(offline.blocking.code, 'offline');
+  // both official sites blocked: a mirror that answers is enough, unless mirrors are switched off
+  const mirrors = { 'https://github.com/': ['https://gh.example/https://github.com/'], 'https://huggingface.co/': ['https://hf.example/'] };
+  const behindMirror = async (source) => {
+    const asked = [];
+    const fetchImpl = async (url) => { asked.push(url); if (url !== 'https://hf.example') throw new Error('blocked'); return { status: 200 }; };
+    const { blocking } = await runChecks({ platform: 'darwin-arm64', dataRoot: dir, manifest: roomy, fetchImpl, downloads: { source, mirrors } });
+    return [blocking && blocking.code, asked.length];
+  };
+  assert.deepEqual(await behindMirror('auto'), [null, 4]);
+  assert.deepEqual(await behindMirror('official'), ['offline', 2]);
   const online = await runChecks({ platform: 'darwin-arm64', dataRoot: dir, manifest: roomy, fetchImpl: async () => ({ status: 200 }) });
   assert.equal(online.blocking, null);
   const full = await runChecks({ platform: 'darwin-arm64', dataRoot: dir, manifest: { ...manifest, requirements: { ...manifest.requirements, minFreeBytes: Number.MAX_SAFE_INTEGER } }, fetchImpl: async () => ({ status: 200 }) });

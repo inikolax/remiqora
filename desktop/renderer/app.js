@@ -102,6 +102,16 @@
     return `<li>${icon(ok ? 'ok' : 'err')}<span class="name">${esc(t('row.' + item.id))}</span><span class="state">${esc(detail)}</span></li>`;
   }
 
+  // Where downloads may come from; on the first screen and again when a download failed.
+  function sourceBlock() {
+    const { source, choices } = ctx.downloadSource;
+    return `<div class="folder"><label class="lbl" for="source">${esc(t('source.label'))}</label><select id="source">${choices.map((c) => `<option value="${c}"${c === source ? ' selected' : ''}>${esc(t('source.' + c))}</option>`).join('')}</select></div>`;
+  }
+  function bindSource() {
+    const el = $('#source');
+    if (el) el.addEventListener('change', () => { ctx.downloadSource.source = el.value; api.setDownloadSource(el.value); });
+  }
+
   function folderBlock() {
     return `<div class="folder"><span class="lbl">${esc(t('folder.label'))}</span><span class="path" id="path">${esc(ctx.dataRoot)}</span><button type="button" class="btn quiet" id="change">${esc(t('folder.change'))}</button></div>`;
   }
@@ -329,6 +339,7 @@
       <ul class="rows">${checkResult.items.map((i) => checkRow(i)).join('')}</ul>
       ${pickBlock()}
       ${adding ? '' : folderBlock()}
+      ${sourceBlock()}
       <p class="note">${esc(nothing ? t('pick.nothing') : t(adding ? 'add.note' : 'check.note', { size: fmtBytes(pendingBytes()) }))}</p>
       ${diskOk() ? '' : `<p class="note bad" role="alert">${esc(t('pick.noDisk', { need: fmtBytes(ctx.neededBytes) }))}</p>`}
       ${hfReady() ? '' : `<p class="note bad">${esc(t('hf.needed'))}</p>`}
@@ -338,6 +349,7 @@
       </div>`, title);
     bind('#start', startDownload);
     bind('#change', chooseFolder);
+    bindSource();
     bind('#back', () => api.launch());
     bind('#hf-check', () => onHf('token'));
     bind('#hf-signin', () => onHf('browser'));
@@ -501,7 +513,9 @@
       <h1>${esc(t('error.title'))}</h1>
       <p class="lead">${esc(t('error.lead', { comp }))}</p>
       <details open><summary>${esc(t('error.details'))}</summary><pre>${esc(message)}</pre></details>
+      ${sourceBlock()}
       <div class="actions"><button type="button" class="btn primary" id="retry">${esc(t('btn.retry'))}</button><button type="button" class="btn" id="logs">${esc(t('btn.logs'))}</button><button type="button" class="btn quiet" id="report">${esc(t('btn.report'))}</button></div>`, t('error.title'));
+    bindSource();
     bind('#retry', startDownload);
     bind('#logs', () => api.openLogs());
     bind('#report', () => api.openExternal('issues'));

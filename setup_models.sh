@@ -60,6 +60,11 @@ done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTERNAL_DIR="$ROOT/external"
+# Resumed and checked downloads, from a mirror when the official site cannot
+# be reached. REMIQORA_DOWNLOAD_SOURCE: auto (default), official (never a
+# mirror) or mirror (mirrors first); the mirrors themselves are listed in
+# backend/app/download_mirrors.json.
+FETCHER="$ROOT/backend/app/fetcher.py"
 PATCHES_DIR="$EXTERNAL_DIR/patches"
 
 # Homebrew's python@3.12 is keg-only - it lands on PATH as "python3.12", not
@@ -67,6 +72,9 @@ PATCHES_DIR="$EXTERNAL_DIR/patches"
 # e.g. Apple's own 3.9). Prefer the Homebrew one when present.
 PYTHON_BIN="python3"
 command -v python3.12 >/dev/null 2>&1 && PYTHON_BIN="python3.12"
+
+# A Python new enough for the downloader (Apple's own is 3.9).
+have_python() { "$PYTHON_BIN" -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; }
 
 step() { echo ""; echo "== $1 =="; }
 
@@ -192,7 +200,14 @@ install_prebuilt_yue2() {
     trap "rm -rf '$tmp_dir'" RETURN
 
     echo "Downloading $AUDIOCPP_RELEASE_ASSET (no compiler needed - see --from-source to build instead) ..."
-    curl -fL -o "$tmp_dir/audiocpp.tar.gz" "$AUDIOCPP_RELEASE_URL"
+    if have_python; then
+        # kept outside tmp_dir until it is whole, so that the next run goes on from there
+        "$PYTHON_BIN" -I "$FETCHER" file --url "$AUDIOCPP_RELEASE_URL" --out "$AUDIOCPP_DIR/$AUDIOCPP_RELEASE_ASSET" \
+            --sha256 "$AUDIOCPP_RELEASE_SHA256" || return 1
+        mv "$AUDIOCPP_DIR/$AUDIOCPP_RELEASE_ASSET" "$tmp_dir/audiocpp.tar.gz" || return 1
+    else
+        curl -fL -o "$tmp_dir/audiocpp.tar.gz" "$AUDIOCPP_RELEASE_URL" || return 1
+    fi
 
     local actual_sha256
     actual_sha256=$(shasum -a 256 "$tmp_dir/audiocpp.tar.gz" | awk '{print $1}')
@@ -231,10 +246,10 @@ build_from_source_yue2() {
     if [[ "$have_cmake" == "1" && "$have_metal" == "1" ]]; then
         (
             cd "$AUDIOCPP_DIR"
-            echo "Building audiocpp_server (Metal release, yue2+sheetsage2+muscriptor) ..."
+            echo "Building audiocpp_server (Metal release, yue2+sheetsage2+muscriptor+supertonic) ..."
             chmod +x scripts/build_metal.sh
             ./scripts/build_metal.sh \
-                --model-set custom --models "yue2,sheetsage2,muscriptor" \
+                --model-set custom --models "yue2,sheetsage2,muscriptor,supertonic" \
                 --native-model-manager \
                 --target audiocpp_server
         )
@@ -261,7 +276,8 @@ elif assert_command "$PYTHON_BIN" "Install Python 3 and put it on PATH."; then
         cd "$AUDIOCPP_DIR"
         for pkg in yue2_main_q8_0 yue2_main_q4_0 yue2_vae_f16 sheetsage2_orig muscriptor_small_f32; do
             echo "Installing $pkg ..."
-            "$PYTHON_BIN" tools/model_manager_v2.py install "$pkg"
+            # the engine's model manager with a download that is resumed
+            "$PYTHON_BIN" -I "$FETCHER" yue2 "$pkg"
         done
     )
 else
@@ -376,13 +392,18 @@ SDCPP_DIR="$EXTERNAL_DIR/sdcpp"
 
 file_bytes() { if [[ -f "$1" ]]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
 
-# fetch_pinned url path bytes sha256: curl with retries, resuming a half
-# download (-C -), then the sha256; a file that does not match is removed.
+# fetch_pinned url path bytes sha256: backend/app/fetcher.py, or without
+# Python curl with retries, resuming a half download (-C -), then the sha256;
+# a file that does not match is removed.
 fetch_pinned() {
     local url="$1" path="$2" bytes="$3" sha256="$4" actual
     if [[ "$(file_bytes "$path")" != "$bytes" ]]; then
         echo "Downloading $(basename "$path") ($(( bytes / 1000000 )) MB) ..."
-        if ! curl -fL --retry 3 --retry-delay 5 -C - -o "$path" "$url"; then
+        if have_python; then
+            # what an earlier run of this script left half way
+            if [[ -f "$path" && ! -f "$path.part" ]] && (( $(file_bytes "$path") < bytes )); then mv "$path" "$path.part"; fi
+            "$PYTHON_BIN" -I "$FETCHER" file --url "$url" --out "$path" --bytes "$bytes" --sha256 "$sha256" || return 1
+        elif ! curl -fL --retry 3 --retry-delay 5 -C - -o "$path" "$url"; then
             echo "[WARN] Could not download $(basename "$path")."
             return 1
         fi
@@ -462,14 +483,24 @@ step "ACE Music V1 Flash (~12 GB)"
 # Apple Silicon. The same release, files, sha256 and revision as desktop/manifest.json ("aceMusic", its darwin-arm64
 # asset and "mlx") and backend/app/engine_parts.py (ACE_MUSIC_REVISION): bump them together
 # (desktop/test/scripts.test.js checks that they match). A failure only warns, the rest of the install goes on.
-AM_TAG="v0.1.1"
-AM_COMMIT="bcd16f844619e1e64dbceabc0e8018a17cb61d8d"
+AM_TAG="v0.4.3"
+AM_COMMIT="d97b8501184b23875ed4c2020cc124cb450aef24"
 AM_SOURCE_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/$AM_COMMIT.tar.gz"
-AM_SOURCE_BYTES=4673803
-AM_SOURCE_SHA256="9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2"
+AM_SOURCE_BYTES=20903752
+AM_SOURCE_SHA256="1ec19a48b397b60cb7c3ae79042dbd30513aec205089592c4a88442e2694fd3d"
 AM_BIN_URL="https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/$AM_TAG/acemusic-darwin-arm64.tar.gz"
-AM_BIN_BYTES=4320208
-AM_BIN_SHA256="4487381a2b38846e313546bfa2281cca8334569335a73bd4c3c4e43eb9e0cd54"
+AM_BIN_BYTES=8570311
+AM_BIN_SHA256="a46b3ac190ee95e6fbea0603e7ae47f4f08344db8052eceeb89419b521c96622"
+# audiocpp/: the audio.cpp release ACE Music runs its tools in (vocal split, words, voice change) and Silero VAD
+# (desktop/manifest.json "aceMusic.audiocpp"); apart from the YuE2 engine, which stays at its own version
+AM_CPP_TAG="v0.9.9"
+AM_CPP_COMMIT="488cdc6f4b2e16ce01f000c5d93e717e70c0ff76"
+AM_CPP_URL="https://github.com/0xShug0/audio.cpp/releases/download/$AM_CPP_TAG/audio-$AM_CPP_TAG-bin-macos-arm64-metal.tar.gz"
+AM_CPP_BYTES=46786811
+AM_CPP_SHA256="bf02f66333e74a22cf30423e9780e4a00f6de9c61ca3236073895c3ef4098e25"
+AM_VAD_URL="https://raw.githubusercontent.com/0xShug0/audio.cpp/$AM_CPP_COMMIT/assets/framework/models/silero_vad/silero_vad_16k.safetensors"
+AM_VAD_BYTES=1239740
+AM_VAD_SHA256="d7fb67a5b4de0414a0178270ee81439b9e3067c883c304aa758c247d50ffd79d"
 AM_REPO="ACE-Music/ACE-Music-V1-Flash"
 AM_REVISION="24af681c6be59f85cca8213a898de2e0b854ea04"
 AM_COMMON_BYTES=6623209241
@@ -506,7 +537,7 @@ am_sync() {
 
 install_ace_music() {
     local src="$AM_DIR/src" models="$AM_DIR/models" dl="$AM_DIR/dl" patch="$PATCHES_DIR/ace-music.patch"
-    local wanted patched=0 source_changed=0 missing=0 free f complete=1
+    local wanted patched=0 source_changed=0 missing=0 free f complete=1 cpp="$AM_DIR/audiocpp"
     assert_command curl "Install it (should ship with macOS already)." || return 1
     assert_command uv "Install it from https://docs.astral.sh/uv/getting-started/installation/" || return 1
     assert_command git "Install the Command Line Tools (xcode-select --install)." || return 1
@@ -517,6 +548,7 @@ install_ace_music() {
 
     # free space for what is still missing, plus a third for unpacking and caches (as the desktop app asks)
     [[ -f "$AM_DIR/bin/acemusic" && "$(cat "$AM_DIR/bin/.remiqora-tag" 2>/dev/null)" == "$AM_TAG" ]] || missing=$(( missing + AM_BIN_BYTES ))
+    [[ -x "$cpp/audiocpp_server" && "$(cat "$cpp/.remiqora-tag" 2>/dev/null)" == "$AM_CPP_TAG" ]] || missing=$(( missing + AM_CPP_BYTES + AM_VAD_BYTES ))
     (( patched )) || missing=$(( missing + AM_SOURCE_BYTES ))
     [[ -x "$src/.venv/bin/python" ]] || missing=$(( missing + AM_ENV_BYTES ))
     if [[ "$SKIP_WEIGHTS" != 1 ]]; then
@@ -543,6 +575,25 @@ install_ace_music() {
         printf '%s' "$AM_TAG" > "$AM_DIR/bin/.remiqora-tag"
         rm -rf "$dl/bin-extract" "$dl/acemusic-darwin-arm64.tar.gz"
         echo "Installed the acemusic service ($AM_TAG)."
+    fi
+
+    # -- the audio.cpp its tools run in, put together beside its place and moved there whole
+    if [[ -x "$cpp/audiocpp_server" && "$(cat "$cpp/.remiqora-tag" 2>/dev/null)" == "$AM_CPP_TAG" ]]; then
+        echo "ACE Music's audio.cpp is in place ($AM_CPP_TAG)."
+    else
+        fetch_pinned "$AM_CPP_URL" "$dl/audiocpp.tar.gz" "$AM_CPP_BYTES" "$AM_CPP_SHA256" || return 1
+        fetch_pinned "$AM_VAD_URL" "$dl/silero_vad_16k.safetensors" "$AM_VAD_BYTES" "$AM_VAD_SHA256" || return 1
+        rm -rf "$cpp.tmp" && mkdir -p "$cpp.tmp/silero_vad" || return 1
+        tar -xzf "$dl/audiocpp.tar.gz" -C "$cpp.tmp" || return 1
+        [[ -f "$cpp.tmp/audiocpp_server" ]] || { echo "[WARN] The archive has no audiocpp_server."; return 1; }
+        chmod 755 "$cpp.tmp/audiocpp_server" && cp "$dl/silero_vad_16k.safetensors" "$cpp.tmp/silero_vad/" || return 1
+        rm -rf "$cpp.tmp/tools"
+        # tells the backend the device (backend/app/features.py)
+        printf '{"revision": "%s", "backend": "metal"}' "$AM_CPP_COMMIT" > "$cpp.tmp/build.json"
+        printf '%s' "$AM_CPP_TAG" > "$cpp.tmp/.remiqora-tag"
+        rm -rf "$cpp" && mv "$cpp.tmp" "$cpp" || return 1
+        rm -f "$dl/audiocpp.tar.gz" "$dl/silero_vad_16k.safetensors"
+        echo "Installed ACE Music's audio.cpp ($AM_CPP_TAG)."
     fi
 
     # -- the source at the pinned commit, patched. A changed patch (or commit) unpacks it again; the environment stays.
@@ -606,8 +657,12 @@ install_ace_music() {
         mkdir -p "$models" || return 1
         for f in "${folders[@]}"; do include+=(--include "$f/*"); done
         echo "Downloading the models (${folders[*]}) from Hugging Face ..."
-        am_retry env HF_HUB_DISABLE_TELEMETRY=1 "$src/.venv/bin/hf" download "$AM_REPO" --revision "$AM_REVISION" \
-            --local-dir "$models" "${include[@]}" || return 1
+        if [[ "${REMIQORA_DOWNLOAD_SOURCE:-auto}" == mirror ]] || ! am_retry env HF_HUB_DISABLE_TELEMETRY=1 "$src/.venv/bin/hf" download "$AM_REPO" --revision "$AM_REVISION" \
+            --local-dir "$models" "${include[@]}"; then
+            # Hugging Face cannot be reached: file by file, each checked, so from a mirror too
+            [[ "${REMIQORA_DOWNLOAD_SOURCE:-auto}" != official ]] || return 1
+            "$PYTHON_BIN" -I "$FETCHER" ace-music --out "$models" config.json "${folders[@]}" || return 1
+        fi
         for f in "${folders[@]}"; do
             am_folder_ok "$f" || { echo "[WARN] The models did not download completely: $f"; return 1; }
         done

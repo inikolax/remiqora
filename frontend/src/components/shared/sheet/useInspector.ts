@@ -7,8 +7,8 @@ import { formMode, openedByLink } from '../../../composables/useFormMode'
  * inspector column or drawer (CreatePage: `#sheet-insp-<engine>`). It stays mounted when hidden too, so a check
  * or a help fix can find a field in it and open its section at once (reveal).
  */
-export type InspSection = 'melody' | 'length' | 'params' | 'fine'
-const SECTIONS: InspSection[] = ['melody', 'length', 'params', 'fine']
+export type InspSection = 'melody' | 'length' | 'params' | 'lora' | 'fine'
+const SECTIONS: InspSection[] = ['melody', 'length', 'params', 'lora', 'fine']
 
 export function useInspector(engine: string) {
   const KEY = `remiqora.inspector.${engine}`

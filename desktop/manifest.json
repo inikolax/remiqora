@@ -208,31 +208,31 @@
   },
   "aceMusic": {
     "_comment": "ACE Music V1 Flash (ACE-Music/ACE-Music-V1-Flash): the prebuilt service binary from the release (bin/), the source at the release commit with external/patches/ace-music.patch applied and its uv environment (src/, src/.venv), and the weights from Hugging Face at a pinned revision (models/). The same layout the backend reads under ACE_MUSIC_DIR (backend/app/config.py) and the same repository and revision as backend/app/engine_parts.py (ACE_MUSIC_REPO, ACE_MUSIC_REVISION): bump them together. The source archive is commit-addressed; its sha256 was taken when it was pinned. Offered on Windows and on Apple silicon (MLX, see \"mlx\"); Linux untested.",
-    "tag": "v0.1.1",
-    "commit": "bcd16f844619e1e64dbceabc0e8018a17cb61d8d",
+    "tag": "v0.4.3",
+    "commit": "d97b8501184b23875ed4c2020cc124cb450aef24",
     "source": {
-      "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/bcd16f844619e1e64dbceabc0e8018a17cb61d8d.tar.gz",
-      "sha256": "9a6dee96a1c424000ad0c282c851f614aecfaca96dd874c33543bb9e9ae474d2",
-      "bytes": 4673803
+      "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/archive/d97b8501184b23875ed4c2020cc124cb450aef24.tar.gz",
+      "sha256": "1ec19a48b397b60cb7c3ae79042dbd30513aec205089592c4a88442e2694fd3d",
+      "bytes": 20903752
     },
     "offered": ["win32-x64", "darwin-arm64"],
     "assets": {
       "win32-x64": {
-        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.1.1/acemusic-windows-amd64.zip",
-        "sha256": "1e0a8d0fa4d1ea898d297ab88a7daf48e61bb10fc186f991f806470c2fba3eaa",
-        "bytes": 4141684,
+        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.4.3/acemusic-windows-amd64.zip",
+        "sha256": "3b2547638c6df93ab6d3fc51ce461adc59547f9fdfd3b10097b5ebdd902eb898",
+        "bytes": 8508892,
         "bin": "acemusic.exe"
       },
       "darwin-arm64": {
-        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.1.1/acemusic-darwin-arm64.tar.gz",
-        "sha256": "4487381a2b38846e313546bfa2281cca8334569335a73bd4c3c4e43eb9e0cd54",
-        "bytes": 4320208,
+        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.4.3/acemusic-darwin-arm64.tar.gz",
+        "sha256": "a46b3ac190ee95e6fbea0603e7ae47f4f08344db8052eceeb89419b521c96622",
+        "bytes": 8570311,
         "bin": "acemusic"
       },
       "linux-x64": {
-        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.1.1/acemusic-linux-x86_64.tar.gz",
-        "sha256": "9527e3f9fb7be101be0388cdec2b683f138517a66b14c2bb3eb0b5647df1cad0",
-        "bytes": 4598022,
+        "url": "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/v0.4.3/acemusic-linux-x86_64.tar.gz",
+        "sha256": "a6e1418626cd4335e76e587caf1b4168035a6ca1c711968938756d742653d480",
+        "bytes": 8976866,
         "bin": "acemusic"
       }
     },
@@ -243,6 +243,36 @@
       "linux-x64": { "python": "3.13", "extras": ["pytorch", "vllm"], "fallbackExtras": ["pytorch"] },
       "_darwin": "Apple silicon: the mlx extra alone (mlx, mlx-lm, mlx-dspark and Transformers; no PyTorch), Python 3.13, wheels for macOS 14 and newer; about 0.25 GB of wheels, approxBytes is the environment on disk",
       "darwin-arm64": { "python": "3.13", "extras": ["mlx"], "approxBytes": 1000000000 }
+    },
+    "audiocpp": {
+      "_comment": "The audio.cpp build ACE Music runs its tools with (the vocal split, the words, the voice change): audio.cpp's own release, into ACEMusic/audiocpp, apart from the YuE2 engine above, which stays at its version: v0.9.6 cannot change a voice without libsoxr, v0.9.7 and newer can. ACE Music 0.4.3 pins a commit seven before this release. On Windows the CUDA libraries are the same files as the YuE2 engine's (dlls: name and size): they are taken from there when it is installed, else downloaded. vad: Silero VAD (MIT), which the release does not carry as a file and the service looks for beside the server.",
+      "tag": "v0.9.9",
+      "commit": "488cdc6f4b2e16ce01f000c5d93e717e70c0ff76",
+      "vad": {
+        "url": "https://raw.githubusercontent.com/0xShug0/audio.cpp/488cdc6f4b2e16ce01f000c5d93e717e70c0ff76/assets/framework/models/silero_vad/silero_vad_16k.safetensors",
+        "sha256": "d7fb67a5b4de0414a0178270ee81439b9e3067c883c304aa758c247d50ffd79d",
+        "bytes": 1239740
+      },
+      "assets": {
+        "win32-x64": {
+          "backend": "cuda",
+          "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-windows-x64-cuda13.3.zip",
+          "sha256": "fa125a53e4218e71927d7aaa2e879e0c619fa911a4f56adf2c680632992cd3f0",
+          "bytes": 289479192,
+          "runtime": {
+            "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-cudart-windows-x64-cuda13.3.zip",
+            "sha256": "a93baa4b3807e32eac5aa7024fbaff2a7a4091d1b65cfac15b84e91382375c89",
+            "bytes": 575457454,
+            "dlls": { "cublas64_13.dll": 51870320, "cublasLt64_13.dll": 460301424, "cudart64_13.dll": 551024, "cufft64_12.dll": 256092784 }
+          }
+        },
+        "darwin-arm64": {
+          "backend": "metal",
+          "url": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-macos-arm64-metal.tar.gz",
+          "sha256": "bf02f66333e74a22cf30423e9780e4a00f6de9c61ca3236073895c3ef4098e25",
+          "bytes": 46786811
+        }
+      }
     },
     "hf": {
       "repo": "ACE-Music/ACE-Music-V1-Flash",

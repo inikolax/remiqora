@@ -133,6 +133,9 @@ watch(musicianView, (on) => {
 })
 
 /** What the MIDI import dialog settles: the two parts, the singer whose octave the vocal part is moved into, the tempo. */
+/** What a file picker offers for sheet music. */
+export const MUSICXML_ACCEPT = '.musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml'
+
 export interface MidiPick {
   vocal: number | null
   ins: number | null

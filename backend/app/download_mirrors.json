@@ -1,0 +1,18 @@
+{
+  "_comment": "The one list of download mirrors, read by the installer (desktop/src/bootstrap/download.js) and by backend/app/fetcher.py. Official address -> the addresses that serve the same paths, in the order they are tried; remove a line to stop using a mirror. A mirror is asked only for files whose SHA-256 is known from our manifest, a uv.lock or the original source, and it never gets a token.",
+  "https://github.com/": [
+    "https://gh-proxy.com/https://github.com/",
+    "https://ghproxy.net/https://github.com/"
+  ],
+  "https://huggingface.co/": [
+    "https://hf-mirror.com/"
+  ],
+  "https://files.pythonhosted.org/": [
+    "https://pypi.tuna.tsinghua.edu.cn/",
+    "https://mirrors.aliyun.com/pypi/"
+  ],
+  "https://download-r2.pytorch.org/whl/": [
+    "https://mirror.nju.edu.cn/pytorch/whl/",
+    "https://mirrors.aliyun.com/pytorch-wheels/"
+  ]
+}

@@ -15,7 +15,10 @@ import { FONT_KEYS, LAYOUT_IDS } from '../../covers/caption/types'
 import type { CaptionFont, CaptionLayout, CoverCaption } from '../../covers/caption/types'
 import type { LibTrack } from './libraryTracks'
 import type { CheckState } from './useSelection'
+import { archiveOrder } from '../../utils/downloads'
+import { useDownloadDialogStore } from '../../stores/downloadDialog'
 import SelectBox from './SelectBox.vue'
+import DownloadIcon from '../../components/shared/icons/DownloadIcon.vue'
 import StarIcon from '../../components/shared/icons/StarIcon.vue'
 import TrashIcon from '../../components/shared/icons/TrashIcon.vue'
 import ReuseIcon from '../../components/shared/icons/ReuseIcon.vue'
@@ -25,11 +28,11 @@ import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
 import ImageIcon from '../../components/shared/icons/ImageIcon.vue'
 
 /**
- * What can be done to the ticked tracks at once. In the library: the star, a tag, a collection, the trash; in the
+ * What can be done to the ticked tracks at once. In the library: the star, download, a tag, a collection, the trash; in the
  * trash: restore or delete for good. The star, the tags and the collections are done here through the marks
  * store; the trash moves are the page's (it keeps the lists, the player and the undo).
  */
-const props = defineProps<{ ids: number[]; mode: 'library' | 'trash'; allCount: number; allState: CheckState; trackOf?: (id: number) => LibTrack | undefined }>()
+const props = defineProps<{ ids: number[]; mode: 'library' | 'trash'; allCount: number; allState: CheckState; trackOf?: (id: number) => LibTrack | undefined; order?: () => number[] }>()
 const emit = defineEmits<{ clear: []; toggleAll: []; trash: []; restore: []; purge: []; announce: [text: string]; renamed: [] }>()
 const { t } = useI18n()
 const marks = useMarksStore()
@@ -98,6 +101,13 @@ async function makeCovers(): Promise<void> {
 function stopDescribingCovers(): void {
   stopCovers = true
   describer.cancel()
+}
+
+// ---- download: in the order of the list on screen (an album is numbered by it), whatever order they were ticked in ----
+const downloads = useDownloadDialogStore()
+function download(): void {
+  const tracks = archiveOrder(props.ids, props.order?.() ?? []).map((id) => props.trackOf?.(id)).filter((x): x is LibTrack => !!x)
+  if (tracks.length) downloads.open(tracks.map((x) => ({ id: x.id, title: x.shortTitle || t('create.untitled'), origin: x.origin, durationSec: x.durationSec })))
 }
 
 const n = computed(() => props.ids.length)
@@ -368,6 +378,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
       <button type="button" :class="BTN" :disabled="busy" @click="favorite">
         <StarIcon class="h-3.5 w-3.5" :class="allFavorite ? 'text-status-queued' : ''" />{{ allFavorite ? t('favorite.remove') : t('favorite.add') }}
       </button>
+      <button type="button" :class="BTN" @click="download"><DownloadIcon class="h-3.5 w-3.5" />{{ t('create.download') }}</button>
 
       <!-- a tag: type a new one (Enter) or tick the existing ones; the mark says how many of the selection have it -->
       <div class="relative">

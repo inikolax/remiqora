@@ -20,7 +20,7 @@ window.STRINGS['uk'] = {
   'comp.demucs': 'Розділення на стеми: середовище Demucs', 'comp.weights': 'Моделі YuE2, SheetSage2 і MuScriptor',
   'comp.stable-audio': 'Stable Audio 3: середовище Python', 'comp.sa3-models': 'Stable Audio 3: моделі', 'comp.prompt-assistant': 'Помічник промптів: середовище Python',
   'comp.cover-server': 'Обкладинки: рушій зображень (stable-diffusion.cpp)', 'comp.cover-models': 'Обкладинки: модель Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: сервіс', 'comp.ace-music-env': 'ACE Music: вихідний код і середовище Python', 'comp.ace-music-models': 'ACE Music: моделі',
+  'comp.ace-music-bin': 'ACE Music: сервіс', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: вихідний код і середовище Python', 'comp.ace-music-models': 'ACE Music: моделі',
   'status.done': 'готово', 'status.queued': 'у черзі', 'status.skipped': 'пропущено', 'status.working': 'виконується', 'status.error': 'помилка',
   'done.title': 'Усе готово',
   'done.lead': 'Можна генерувати музику, розділяти треки на стеми й зводити їх у редакторі.',

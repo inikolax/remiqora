@@ -1,7 +1,16 @@
 'use strict';
 const fsp = require('node:fs/promises');
-const { buildComponents } = require('./components');
+const { buildComponents, isNetworkOrDiskError } = require('./components');
 const { loadState, saveState } = require('./state');
+
+/** A failure for the screen: when a tool failed on the network or the disk, first what that means and what to do. */
+function explain(error) {
+  const text = String(error.message || error);
+  if (error.plain || !isNetworkOrDiskError(error)) return text;
+  if (/no space|not enough space|os error (?:28|112)\b|ENOSPC/i.test(text)) return `The disk is full. Free some space, then press Retry: what is downloaded is kept.\n\n${text}`;
+  const hosts = [...new Set([...text.matchAll(/https?:\/\/([^/\s"'`)]+)/g)].map((m) => m[1]))].slice(0, 3);
+  return `${hosts.join(', ') || 'The download server'} could not be reached, or the connection was lost. Check the internet connection, and the VPN, proxy or firewall if you use one, then press Retry: what is downloaded is kept.\n\n${text}`;
+}
 
 /** Components that still have to be installed (missing from state.json, other version, or gone from disk). */
 async function pendingComponents(ctx) {
@@ -44,6 +53,7 @@ async function runSetup(ctx, emit = () => {}) {
       await c.install(ctx, (progress) => emit({ type: 'component', id: c.id, status: 'running', ...progress }));
     } catch (error) {
       if (ctx.signal?.aborted) throw error;
+      if (error instanceof Error) error.message = explain(error);
       emit({ type: 'component', id: c.id, status: 'error', error: error.message });
       error.componentId = c.id;
       throw error;
@@ -65,4 +75,4 @@ async function isSetupComplete(ctx, { ignoreSkipped = false } = {}) {
   return all.every((c) => done.has(c.id) || skipped.has(c.id));
 }
 
-module.exports = { describePlan, runSetup, isSetupComplete };
+module.exports = { explain, describePlan, runSetup, isSetupComplete };

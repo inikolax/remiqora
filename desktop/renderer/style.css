@@ -42,6 +42,7 @@ h1 { margin: 0; font-weight: 800; font-size: clamp(1.6rem, 3.4vw, 2.1rem); line-
 
 .folder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 20px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 10px; }
 .folder .path { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .9375rem; word-break: break-all; }
+.folder select { max-width: 100%; padding: 8px 10px; font: inherit; font-size: .9375rem; color: inherit; background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px; }
 .folder .lbl { flex-basis: 100%; color: var(--mute); font-size: .875rem; }
 
 .bigbar { margin-top: 26px; }

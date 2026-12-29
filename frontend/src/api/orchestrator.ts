@@ -19,6 +19,8 @@ export interface OrchestratorConfig {
   }
   /** YuE2's instrumental adapter (an AR LoRA merged at load); absent on an older backend. */
   yue2_instrumental?: { installed: boolean; path: string }
+  /** YuE2 on a small card: the options the queue adds to every load; absent on an older backend. */
+  yue2_memory?: { saving: boolean; session_options: Record<string, string> }
 }
 
 export function getConfig(): Promise<OrchestratorConfig> {

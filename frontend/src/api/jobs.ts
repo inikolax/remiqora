@@ -21,6 +21,10 @@ export interface JobSave {
   prompts?: string[]
   /** ACE-Step: the LoRA to put on the engine before the job (null = none). */
   lora?: JobLora | null
+  /** ACE Music: the LoRA for its audio model (missing = none); the engine is restarted when it changes. */
+  dit_lora?: JobLora | null
+  /** The same for its language model, which writes the melody and the words' delivery. */
+  lm_lora?: JobLora | null
 }
 
 /** One entry of a submit: a job. YuE2 sends one per seed; ACE-Step and Stable Audio exactly one. */

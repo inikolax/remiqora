@@ -20,7 +20,7 @@ window.STRINGS['kk'] = {
   'comp.demucs': 'Стемдерге бөлу: Demucs ортасы', 'comp.weights': 'YuE2, SheetSage2 және MuScriptor модельдері',
   'comp.stable-audio': 'Stable Audio 3: Python ортасы', 'comp.sa3-models': 'Stable Audio 3: модельдер', 'comp.prompt-assistant': 'Промпт көмекшісі: Python ортасы',
   'comp.cover-server': 'Альбом мұқабалары: сурет қозғалтқышы (stable-diffusion.cpp)', 'comp.cover-models': 'Альбом мұқабалары: Z-Image Turbo моделі',
-  'comp.ace-music-bin': 'ACE Music: қызмет', 'comp.ace-music-env': 'ACE Music: бастапқы код және Python ортасы', 'comp.ace-music-models': 'ACE Music: модельдер',
+  'comp.ace-music-bin': 'ACE Music: қызмет', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: бастапқы код және Python ортасы', 'comp.ace-music-models': 'ACE Music: модельдер',
   'status.done': 'дайын', 'status.queued': 'кезекте', 'status.skipped': 'өткізілді', 'status.working': 'орындалуда', 'status.error': 'қате',
   'done.title': 'Бәрі дайын',
   'done.lead': 'Енді музыка генерациялап, тректерді стемдерге бөліп, оларды редакторда араластыра аласыз.',

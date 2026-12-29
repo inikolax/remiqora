@@ -2,6 +2,7 @@
 import KeyScalePicker from '../../components/shared/KeyScalePicker.vue'
 import { aceKeyScale, normalizeKeyScale, withScaleHint } from '../../utils/keyScale'
 import { withMetaHints } from '../../utils/aceHints'
+import { ACE_TOP_P_MAX, aceTopPDefault, clampAceTopP } from '../../utils/aceTopP'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch, watchEffect } from 'vue'
 import { defaultTitle } from '../../utils/songTitle'
 import { useI18n } from 'vue-i18n'
@@ -949,7 +950,7 @@ function setAdv(values: Partial<Record<keyof AdvState, unknown>>) {
     // the default's type decides: a number field also takes null (the engine's default)
     if (def === null ? v === null || typeof v === 'number' : typeof v === typeof def) (adv as Record<string, unknown>)[k] = v
   }
-  if (adv.lmTopP != null) adv.lmTopP = Math.min(0.99, adv.lmTopP)
+  if (adv.lmTopP != null) adv.lmTopP = clampAceTopP(adv.lmTopP)
 }
 
 // ---- The draft: what was typed and picked survives a reload and a visit to another page ----
@@ -1019,8 +1020,8 @@ function advancedFields(): Partial<GenerateMusicRequest> {
     if (adv.lmTemperature != null) f.lm_temperature = adv.lmTemperature
     if (adv.lmCfg != null) f.lm_cfg_scale = adv.lmCfg
     if (adv.lmTopK != null && adv.lmTopK > 0) f.lm_top_k = adv.lmTopK
-    // ACE-Step reads 1.0 as its default 0.9
-    if (adv.lmTopP != null) f.lm_top_p = Math.min(0.99, adv.lmTopP)
+    // ACE-Step reads 1.0 as its default 0.9; left alone, the backend picks it (utils/aceTopP)
+    if (adv.lmTopP != null) f.lm_top_p = clampAceTopP(adv.lmTopP)
     if (adv.lmNegative.trim() && adv.lmNegative !== 'NO USER INPUT') f.lm_negative_prompt = adv.lmNegative
     if (!adv.cotCaption) f.use_cot_caption = false
     // with it on the LM's guess replaces a language picked by hand
@@ -1132,8 +1133,8 @@ const manualGroups = computed<ParamGroupSpec[]>(() => [
         { kind: 'toggle', id: 'thinking', label: t('aceGen.manual.thinking'), tech: 'thinking', value: adv.thinking, def: false, disabled: off, why, set: (v) => { adv.thinking = v } },
         { kind: 'slider', id: 'lmTemp', label: t('yueGen.manual.params.temperature'), tech: 'lm_temperature', value: adv.lmTemperature, def: 0.85, min: 0, max: 2, step: 0.05, disabled: off, why, set: (v) => { adv.lmTemperature = v } },
         { kind: 'slider', id: 'lmCfg', label: t('aceGen.manual.lmCfg'), tech: 'lm_cfg_scale', value: adv.lmCfg, def: 2.5, min: 1, max: 5, step: 0.1, disabled: off, why, set: (v) => { adv.lmCfg = v } },
-        // ACE-Step reads 1.0 as its default 0.9: 0.99 is the most it takes
-        { kind: 'slider', id: 'lmTopP', label: t('yueGen.manual.params.top_p'), tech: 'lm_top_p', value: adv.lmTopP, def: 0.9, min: 0.05, max: 0.99, step: 0.01, disabled: off, why, set: (v) => { adv.lmTopP = v == null ? null : clamp(v, 0.01, 0.99) } },
+        // the default moves with "thinking", as the backend's does; 1.0 is read as "not set", so it stops just under
+        { kind: 'slider', id: 'lmTopP', label: t('yueGen.manual.params.top_p'), tech: 'lm_top_p', value: adv.lmTopP, def: aceTopPDefault(adv.thinking, mode.value === 'simple'), min: 0.05, max: ACE_TOP_P_MAX, step: 0.01, disabled: off, why, set: (v) => { adv.lmTopP = v == null ? null : clampAceTopP(v) } },
         { kind: 'slider', id: 'lmTopK', label: t('yueGen.manual.params.top_k'), tech: 'lm_top_k', value: adv.lmTopK, def: 0, min: 0, max: 200, step: 1, auto: t('aceGen.manual.off'), disabled: off, why, set: (v) => { adv.lmTopK = v } },
         { kind: 'text', id: 'lmNeg', label: t('aceGen.manual.lmNegative'), tech: 'lm_negative_prompt', value: adv.lmNegative, def: 'NO USER INPUT', disabled: off, why, set: (v) => { adv.lmNegative = v || 'NO USER INPUT' } },
         {

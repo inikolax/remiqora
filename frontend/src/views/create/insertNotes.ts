@@ -1,5 +1,5 @@
 // What made a form's last undoable insert, for the slim line under the sheet's header: the assistant (and which fields
-// it filled) or a preset (and its name). Compared with the form's undo snapshot by identity: a later insert of any
+// it filled), a preset (and its name) or a settings file (and its name). Compared with the form's undo snapshot by identity: a later insert of any
 // kind (an example, a reuse, a help example) replaces the snapshot, and the line then says the neutral "The form was
 // changed". Not saved: it lives as long as the tab, as the snapshot does.
 import { shallowReactive } from 'vue'
@@ -10,11 +10,11 @@ export type AssistField = 'style' | 'lyrics' | 'tempo'
 
 export type InsertNote =
   | { snap: object; kind: 'assistant'; fields: AssistField[] }
-  | { snap: object; kind: 'preset'; name: string }
+  | { snap: object; kind: 'preset' | 'file'; name: string }
 
 const notes = shallowReactive<Partial<Record<ModelId, InsertNote>>>({})
 
-type NoteBody = { kind: 'assistant'; fields: AssistField[] } | { kind: 'preset'; name: string }
+type NoteBody = { kind: 'assistant'; fields: AssistField[] } | { kind: 'preset' | 'file'; name: string }
 
 /** Says what made the snapshot `snap` (raw) of `engine`'s form. */
 export function noteInsert(engine: ModelId, snap: object, body: NoteBody): void {

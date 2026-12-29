@@ -51,7 +51,7 @@ onMounted(async () => {
 
 // ---- Search and source filter ----
 type Filter = 'all' | SavedTrack['model'] | 'ai' | 'sfx'
-const FILTERS = ['all', 'ace_step', 'yue2', 'stable_audio', 'ace_music', 'editor', 'ai', 'sfx', 'upload'] as const
+const FILTERS = ['all', 'ace_step', 'yue2', 'stable_audio', 'ace_music', 'ace_music_api', 'speech', 'editor', 'ai', 'sfx', 'upload'] as const
 /** A variant the AI arranger saved: a working file of a project, so it stays out of "All" and "Editor". */
 function isAiVariant(trk: SavedTrack): boolean {
   return trk.model === 'editor' && !!trk.params?.ai_part

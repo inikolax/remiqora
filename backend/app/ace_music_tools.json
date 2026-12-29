@@ -1,0 +1,115 @@
+{
+  "_comment": "The audio.cpp models of ACE Music's tools for finished songs, copied from the engine's own catalog (src/tools/audiocpp/catalog.json, ACE Music 0.4.3): address at a fixed revision, size, SHA-256 and the recipe its install.py writes. Read by engine_parts.py; copy again when the pinned engine changes.",
+  "models": {
+    "soulx-svc": {
+      "url": "https://huggingface.co/audio-cpp/SoulX-Singer-GGUF/resolve/ded36295f789661e590e4bf6ad49a25470cf830d/SoulX-Singer-SVC-GGUF/soulx-singer-svc-q8_0.gguf",
+      "size": 1593903776,
+      "sha256": "1ed47055d338ddaadd7951fd8e19057fb9c367725c91e21b1b3761515db39bbb",
+      "recipe": {
+        "family": "soulx_singer",
+        "kind": "svc",
+        "license": "Apache-2.0"
+      }
+    },
+    "seed-vc": {
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6cfb9fb92f11caa4c99665eff95f9ed44daad818/SeedVC-MLX-GGUF/seed-vc-mlx-q8_0.gguf",
+      "size": 3120809440,
+      "sha256": "17aaccb16e230a5b105187b7bccf3a67ec9899047cddac255c335c73091a88c8",
+      "recipe": {
+        "family": "seed_vc",
+        "kind": "svc",
+        "license": "GPL-3.0"
+      }
+    },
+    "qwen3-asr": {
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/7bf59653219e111a6850422fdbdf27faeb4c3c33/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf",
+      "size": 2473017600,
+      "sha256": "3bc2462eca3a3a8f56abcd860d0943ffdc0546547dde55a9d08589607d6f3936",
+      "aligner": {
+        "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/7bf59653219e111a6850422fdbdf27faeb4c3c33/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf",
+        "size": 1142622368,
+        "sha256": "d37d7be5f34ee71a495fe7f391267f1cab88e91b7b7b257df07061eecdea936e"
+      },
+      "recipe": {
+        "family": "qwen3_asr",
+        "kind": "asr",
+        "license": "Apache-2.0 (Qwen3-ASR and Qwen3-ForcedAligner)"
+      }
+    },
+    "qwen3-asr-small": {
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/7bf59653219e111a6850422fdbdf27faeb4c3c33/Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf",
+      "size": 1151279968,
+      "sha256": "5c53bbb9a6b2ade85c16c290c560658ca18b78a23c323378528f1f945683fcbe",
+      "aligner": {
+        "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/7bf59653219e111a6850422fdbdf27faeb4c3c33/Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf",
+        "size": 1142622368,
+        "sha256": "d37d7be5f34ee71a495fe7f391267f1cab88e91b7b7b257df07061eecdea936e"
+      },
+      "recipe": {
+        "family": "qwen3_asr",
+        "kind": "asr",
+        "license": "Apache-2.0 (Qwen3-ASR and Qwen3-ForcedAligner)"
+      }
+    },
+    "htdemucs": {
+      "recipe": {
+        "family": "htdemucs",
+        "kind": "sep",
+        "license": "MIT (Meta Demucs)"
+      },
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6cfb9fb92f11caa4c99665eff95f9ed44daad818/HTDemucs-GGUF/htdemucs-q8_0.gguf",
+      "sha256": "b0f532ac6e5f373aeb11fa0df73253251e133832d9c8b9942dc58f50bc5b4388",
+      "size": 61940768
+    },
+    "mel-roformer": {
+      "recipe": {
+        "family": "mel_band_roformer",
+        "kind": "sep",
+        "license": "MIT"
+      },
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6cfb9fb92f11caa4c99665eff95f9ed44daad818/Mel-Band-RoFormer-GGUF/mel-band-roformer-q8_0.gguf",
+      "sha256": "2dd898ceb0e3812c18d6125dcd60174d35d3da22c94add76b029fbb21fc238fd",
+      "size": 251748928
+    },
+    "bs-roformer": {
+      "recipe": {
+        "family": "bs_roformer",
+        "kind": "sep",
+        "license": "Apache-2.0 as listed by the GGUF repository; the checkpoint's source is undocumented"
+      },
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6cfb9fb92f11caa4c99665eff95f9ed44daad818/BS-RoFormer-ep368-GGUF/bs-roformer-ep368-q8_0.gguf",
+      "sha256": "c3d3fc0ebf20a21f6dec38df66f919c892efed680dd006de367ec462611200bc",
+      "size": 172533760
+    },
+    "htdemucs-6s": {
+      "recipe": {
+        "family": "htdemucs_6stems",
+        "kind": "sep",
+        "license": "MIT (Meta Demucs)"
+      },
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6cfb9fb92f11caa4c99665eff95f9ed44daad818/HTDemucs-6stems-GGUF/htdemucs-6stems-q8_0.gguf",
+      "sha256": "71f3d65681a25c28fbf6278fee579f810312eae47d3b26eb04bcd77c77934c0d",
+      "size": 42477600
+    },
+    "bs-roformer-sw": {
+      "recipe": {
+        "family": "bs_roformer",
+        "kind": "sep",
+        "license": "Unclear: weight license not stated by the checkpoint's publisher"
+      },
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6cfb9fb92f11caa4c99665eff95f9ed44daad818/BS-RoFormer-SW-GGUF/bs-roformer-sw-q8_0.gguf",
+      "sha256": "eaaa4319db0d486f228beb277849055f02fac20c51338b411d9f2aca97618c1c",
+      "size": 188281088
+    },
+    "deformer": {
+      "recipe": {
+        "family": "deformer",
+        "kind": "sep",
+        "license": "CC-BY-NC-4.0 (non-commercial)"
+      },
+      "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/7bf59653219e111a6850422fdbdf27faeb4c3c33/DeFormer-GGUF/deformer-m-f32.gguf",
+      "sha256": "d0766afe705227eba13eae867e7d504b6ff2dcd38ee6ede8a3f3eb68c04313c1",
+      "size": 610025568
+    }
+  }
+}

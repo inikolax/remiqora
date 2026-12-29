@@ -114,6 +114,11 @@ SHEETSAGE_MODEL_PATH = _env_path(
     str(YUE2_DIR / "models" / "SheetSage2-GGUF" / "sheetsage2-orig.gguf"),
 )
 
+SPEECH_MODEL_PATH = _env_path(
+    "SPEECH_MODEL_PATH",
+    str(YUE2_DIR / "models" / "Supertonic-3-GGUF" / "supertonic-3-q8_0.gguf"),
+)
+
 
 def yue2_specs() -> dict[str, dict[str, str]]:
     yue2_spec = {
@@ -186,6 +191,8 @@ STABLE_AUDIO_DEVICE = os.getenv("STABLE_AUDIO_DEVICE", "").strip()
 # engine holds the GPU. Off until switched on in the panel's settings.
 STABLE_AUDIO_CPU_PORT = int(os.getenv("STABLE_AUDIO_CPU_PORT", "8003"))
 PROMPT_ASSISTANT_PORT = int(os.getenv("PROMPT_ASSISTANT_PORT", "8004"))
+# Speech (app/speech.py): a private audio.cpp server on the CPU with Supertonic 3, beside whatever holds the GPU.
+SPEECH_PORT = int(os.getenv("SPEECH_PORT", "8007"))
 COVER_SERVER_PORT = int(os.getenv("COVER_SERVER_PORT", "8005"))
 # ACE Music V1 Flash (ACE-Music/ACE-Music-V1-Flash): its own Rust service (acemusic.exe serve) driving a Python model
 # executor. The folder holds bin/acemusic(.exe), src/ (the source at the release tag, a uv project whose .venv is the
@@ -246,13 +253,20 @@ else:
 
 SDCPP_BIN = SDCPP_DIR / "bin" / ("sd-server.exe" if IS_WINDOWS else "sd-server")
 ACE_MUSIC_BIN = ACE_MUSIC_DIR / "bin" / ("acemusic.exe" if IS_WINDOWS else "acemusic")
-ACE_MUSIC_PYTHON = ACE_MUSIC_DIR / "src" / ".venv" / ("Scripts" if IS_WINDOWS else "bin") / ("python.exe" if IS_WINDOWS else "python")
+# ACE_MUSIC_PYTHON points at another environment than src/.venv, e.g. the one the engine's own setup made
+# (<ACEMUSIC_RUNTIME_DIR>/<revision>/venv); it must be a virtual environment's interpreter.
+ACE_MUSIC_PYTHON = _env_path("ACE_MUSIC_PYTHON", str(
+    ACE_MUSIC_DIR / "src" / ".venv" / ("Scripts" if IS_WINDOWS else "bin") / ("python.exe" if IS_WINDOWS else "python")))
+# The audio.cpp server ACE Music separates vocals and reads lyrics with (its own variable, an absolute path): taken
+# from the environment, else from audiocpp/ of the install when it is there. The service gets it at its start.
+ACE_MUSIC_AUDIOCPP_SERVER = _env_path("ACEMUSIC_AUDIOCPP_SERVER", str(
+    (ACE_MUSIC_DIR / "audiocpp" / ("audiocpp_server.exe" if IS_WINDOWS else "audiocpp_server")).absolute()))
 ACE_MUSIC_MODELS_DIR = ACE_MUSIC_DIR / "models"
 # vLLM lives in the same environment as the audio models (uv sync --extra pytorch --extra vllm, as the engine's
 # pyproject intends: one torch for both); it loads the compressed checkpoints lm-int4 / lm-fp8 beside lm/.
 # A POSIX venv keeps its packages under lib/python3.X/: the environment is made on Python 3.13 (desktop/manifest.json
 # "aceMusic", setup_linux.sh), another 3.X found there is taken too.
-_ACE_MUSIC_VENV = ACE_MUSIC_DIR / "src" / ".venv"
+_ACE_MUSIC_VENV = ACE_MUSIC_PYTHON.parent.parent
 _ACE_MUSIC_SITE = (_ACE_MUSIC_VENV / "Lib" / "site-packages" if IS_WINDOWS
                    else next(iter(sorted((_ACE_MUSIC_VENV / "lib").glob("python3.*/site-packages"))), None)
                    or _ACE_MUSIC_VENV / "lib" / "python3.13" / "site-packages")
@@ -382,6 +396,8 @@ MODELS: dict[str, ModelDefinition] = {
                     # settings.json and service.log next to the install, not in the user's ~/.config
                     "XDG_CONFIG_HOME": str(ACE_MUSIC_DIR / "config"),
                     "HF_HUB_OFFLINE": "1",
+                    **({"ACEMUSIC_AUDIOCPP_SERVER": str(ACE_MUSIC_AUDIOCPP_SERVER)}
+                       if ACE_MUSIC_AUDIOCPP_SERVER.is_file() else {}),
                     **({"CUDA_VISIBLE_DEVICES": ACE_MUSIC_DEVICE} if ACE_MUSIC_DEVICE else {}),
                 },
                 # The service answers as soon as it listens; the models warm up behind it (/api/info readiness),

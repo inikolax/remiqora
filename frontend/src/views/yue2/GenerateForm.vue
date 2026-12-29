@@ -170,6 +170,9 @@ function deletePreset(name: string) {
 }
 
 onMounted(loadPresets)
+/** The memory-saving mode (a small card, or the Models page's setting): one line says a take may be longer in the making. */
+const savesMemory = ref(false)
+onMounted(async () => { savesMemory.value = await api.yue2SavesMemory().catch(() => false) })
 
 // Fields lit up for a moment after an idea insert or its undo (the class is `idea-flash`).
 const flash = reactive<Record<string, boolean>>({})
@@ -1329,7 +1332,7 @@ async function writeNotes(opts: { replace?: boolean } = {}) {
     // loaded like a generation (same precision, and the adapter for an instrumental), so the Create that follows
     // does not load it again
     const spec = await api.getYue2ModelSpec()
-    await api.ensureLoaded(spec, instrumental.value ? await api.instrumentalSessionOptions(precision.value) : api.precisionSessionOptions(precision.value))
+    await api.ensureLoaded(spec, await (instrumental.value ? api.instrumentalSessionOptions(precision.value) : api.precisionSessionOptions(precision.value)))
     // an instrumental's structure goes as it is typed ([instrumental] when empty, as the queue sends it)
     const result = await api.runTask(spec.id, { lyrics: fieldText.value.trim() || (instrumental.value ? '[instrumental]' : ''), seed: seedValue, options })
     const written = api.abcFromResult(result)
@@ -1763,6 +1766,7 @@ const sheetMelody = useSheetMelody(byNotes, fieldText, notesLyrics, 'YuE2')
         <!-- stopped: Create starts the engine; what that costs, in one dim line (one notice at most) -->
         <EngineStartNotice v-else-if="engineStopped" model-id="yue2" line />
         </div>
+        <p v-if="savesMemory" class="ef-hint text-text-dim">{{ t('models.yue2.memoryNote') }}</p>
       </div>
       </div>
     </div>

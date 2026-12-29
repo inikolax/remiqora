@@ -20,7 +20,7 @@ window.STRINGS['id'] = {
   'comp.demucs': 'Pemisahan stem: lingkungan Demucs', 'comp.weights': 'Model YuE2, SheetSage2, dan MuScriptor',
   'comp.stable-audio': 'Stable Audio 3: lingkungan Python', 'comp.sa3-models': 'Stable Audio 3: model', 'comp.prompt-assistant': 'Asisten prompt: lingkungan Python',
   'comp.cover-server': 'Sampul album: mesin gambar (stable-diffusion.cpp)', 'comp.cover-models': 'Sampul album: model Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: layanan', 'comp.ace-music-env': 'ACE Music: kode sumber dan lingkungan Python', 'comp.ace-music-models': 'ACE Music: model',
+  'comp.ace-music-bin': 'ACE Music: layanan', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: kode sumber dan lingkungan Python', 'comp.ace-music-models': 'ACE Music: model',
   'status.done': 'selesai', 'status.queued': 'antre', 'status.skipped': 'dilewati', 'status.working': 'berjalan', 'status.error': 'galat',
   'done.title': 'Semua siap',
   'done.lead': 'Anda dapat membuat musik, memisahkan lagu menjadi stem, dan mencampurnya di editor.',

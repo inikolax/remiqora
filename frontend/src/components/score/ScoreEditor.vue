@@ -2,8 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import './score.css'
-import { abcToScore, listMidiParts, lyricsSections, midiToScore, readMidiFile, scoreToMidiFile, sectionsFromLyrics } from '../../audio/score'
-import type { MidiFileInfo, MidiPart } from '../../audio/score'
+import {
+  MAX_XML_BYTES, MusicXmlError, abcToScore, isMusicXmlFile, listMidiParts, lyricsSections, midiToScore, musicXmlText, musicXmlToScore, readMidiFile, readMusicXml, scoreToMidiFile, sectionsFromLyrics,
+} from '../../audio/score'
+import type { MidiFileInfo, MidiPart, MusicXmlDropped, MusicXmlInfo } from '../../audio/score'
 import { VIEW_KEY, createScoreEditor, provideScoreEditor } from './useScoreEditor'
 import type { ScoreEditorCtx, ViewMode } from './useScoreEditor'
 import ToolPalette from './ToolPalette.vue'
@@ -65,7 +67,7 @@ const props = withDefaults(defineProps<{
   /** 'manual': the plan is set by hand in the form's settings, the switch is shown but locked. */
   chordsLock?: '' | 'manual'
 }>(), { modelValue: '', editor: null, lyrics: '', styleText: '', plan: 'full', extracting: false, writable: false, writing: false, writeOff: '', title: '', singChords: null, chordsLock: '' })
-const emit = defineEmits<{ 'update:modelValue': [value: string]; fromSong: []; fromLibrary: []; write: []; 'update:singChords': [on: boolean]; planAuto: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; fromSong: []; fromLibrary: []; write: []; 'update:singChords': [on: boolean]; planAuto: []; /** The words of an imported score, for the form's lyrics. */ lyrics: [text: string] }>()
 // the root is a Teleport (and the placeholder left behind in full screen): the parent's class goes to the editor
 defineOptions({ inheritAttrs: false })
 const { t } = useI18n()
@@ -272,8 +274,7 @@ function say(text: string, error = false): void {
   noticeError.value = error
 }
 async function onMidiFile(file: File): Promise<void> {
-  say('')
-  sectionsOffer.value = false
+  clearImport()
   try {
     const info = readMidiFile(await file.arrayBuffer())
     const parts = listMidiParts(info)
@@ -308,6 +309,88 @@ function markSections(): void {
   sectionsOffer.value = false
   ed.commit(sectionsFromLyrics(ed.score.value, ed.lyrics()))
 }
+
+// ---- MusicXML import: the same dialog for the voices; what the notes cannot hold is said in the message ----
+const xml = shallowRef<{ info: MusicXmlInfo; parts: MidiPart[]; name: string } | null>(null)
+/** The words of the score just imported: offered for the form's lyrics. */
+const wordsOffer = ref('')
+/** The last import's message and offers go: another file is being read. */
+function clearImport(): void {
+  say('')
+  sectionsOffer.value = false
+  wordsOffer.value = ''
+}
+function xmlFailed(e: unknown): void {
+  const code = e instanceof MusicXmlError ? e.code : 'broken'
+  say(t(`score.xml.error.${code}`, { mb: MAX_XML_BYTES / 1024 / 1024 }), true)
+}
+async function onXmlFile(file: File): Promise<void> {
+  clearImport()
+  try {
+    // before it is read into memory
+    if (file.size > MAX_XML_BYTES) throw new MusicXmlError('tooBig')
+    const info = readMusicXml(await musicXmlText(await file.arrayBuffer()))
+    if (!info.parts.some((p) => !p.isDrums)) throw new MusicXmlError('empty')
+    const parts = info.parts.map((p) => (p.voiceNo ? { ...p, name: t('score.xml.voice', { part: p.name, n: p.voiceNo }) } : p))
+    xml.value = { info, parts, name: file.name }
+  } catch (e) {
+    xmlFailed(e)
+  }
+}
+/** What was left out, as a list in one sentence; '' when everything came through. */
+function droppedText(d: MusicXmlDropped, others: string[]): string {
+  const list = [
+    others.length ? t('score.xml.drop.parts', { list: others.slice(0, 4).join(', ') + (others.length > 4 ? '…' : '') }) : '',
+    d.chordNotes ? t('score.xml.drop.chordNotes', { n: d.chordNotes }) : '',
+    d.grace ? t('score.xml.drop.grace', { n: d.grace }) : '',
+    d.badChords ? t('score.xml.drop.badChords', { n: d.badChords }) : '',
+    d.tempoChanges ? t('score.xml.drop.tempo') : '',
+    d.keyChanges ? t('score.xml.drop.key') : '',
+    d.marks.length ? t('score.xml.drop.marks', { list: d.marks.slice(0, 4).join(', ') + (d.marks.length > 4 ? '…' : '') }) : '',
+    d.expression ? t('score.xml.drop.expression') : '',
+  ].filter(Boolean)
+  return list.length ? t('score.xml.dropped', { list: list.join('; ') }) : ''
+}
+function onXmlConfirm(pick: MidiPick): void {
+  const x = xml.value
+  xml.value = null
+  if (!x) return
+  if (pick.voice !== ui.rangePreset) { ui.rangePreset = pick.voice; ui.rangeTouched = true }
+  let r: ReturnType<typeof musicXmlToScore>
+  try {
+    r = musicXmlToScore(x.info, { vocalPart: pick.vocal, insPart: pick.ins, tempo: pick.tempo, fitOctave: pick.fitOctave ? pick.voice : null })
+  } catch (e) {
+    xmlFailed(e)
+    return
+  }
+  ed.replaceScore({ ...r.score, title: r.score.title ?? x.name.replace(/\.(musicxml|xml|mxl)$/i, '') })
+  const oct = Math.abs(r.octaveShift) / 12
+  const others = x.parts.filter((p) => p.index !== pick.vocal && p.index !== pick.ins).map((p) => p.name)
+  say([
+    t('score.midi.done', { notes: r.score.voices.vocal.length + r.score.voices.ins.length, bars: r.score.bars }),
+    oct ? t(r.octaveShift > 0 ? 'score.midi.movedUp' : 'score.midi.movedDown', { n: oct }, oct) : '',
+    r.expanded ? t('score.xml.expanded') : '',
+    r.dropped.repeats ? t('score.xml.repeats') : '',
+    r.pickup ? t('score.xml.pickup') : '',
+    r.dropped.rounded ? t('score.xml.rounded', { n: r.dropped.rounded }) : '',
+    r.dropped.microtones ? t('score.xml.microtones', { n: r.dropped.microtones }) : '',
+    droppedText(r.dropped, others),
+    fitView() ? t('score.layout.rollOpened') : '',
+  ].filter(Boolean).join(' '))
+  wordsOffer.value = r.lyrics.trim() === ed.lyrics().trim() ? '' : r.lyrics
+  // the score's own words say more about its parts than the form's tags
+  sectionsOffer.value = !r.score.sections.length && !r.lyrics && lyricTags.value.length > 0
+}
+function takeWords(): void {
+  if (ed.lyrics().trim() && !window.confirm(t('score.xml.wordsConfirm'))) return
+  emit('lyrics', wordsOffer.value)
+  wordsOffer.value = ''
+}
+/** A file picked outside this view (the form's card): whichever of the two kinds it is. */
+async function onNotesFile(file: File): Promise<void> {
+  if (await isMusicXmlFile(file)) await onXmlFile(file)
+  else await onMidiFile(file)
+}
 // the offer goes once the score has sections some other way
 watch(() => ed.score.value.sections.length, (n) => { if (n) sectionsOffer.value = false })
 
@@ -319,7 +402,7 @@ async function onPasteAbc(): Promise<void> {
 }
 /** ABC text from the clipboard or a file becomes the score; anything else opens the ABC text to paste into by hand. */
 function takeAbcText(text: string): void {
-  say('')
+  clearImport()
   if (!text.trim() || !/(^|\n)\s*(K:|X:|V:|\|)/.test(text)) {
     say(t('score.layout.pasteFallback'))
     openPanel('abc')
@@ -361,7 +444,7 @@ function exportMidi(): void {
 }
 
 // a message about the last import goes when the score is cleared
-watch(() => ed.isEmpty.value, (empty) => { if (empty) say('') })
+watch(() => ed.isEmpty.value, (empty) => { if (empty) clearImport() })
 
 function openPiano(): void {
   ui.pianoOpen = true
@@ -375,7 +458,7 @@ function drawInRoll(): void {
 function onKeyNote(p: number): void {
   if (ui.pianoOpen && ui.recording) ed.typeNote(p)
 }
-defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
+defineExpose({ importFile: onNotesFile, pasteAbc: onPasteAbc })
 </script>
 
 <template>
@@ -404,7 +487,7 @@ defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
           <button type="button" class="se-q icon" :disabled="!ed.canRedo.value" :title="`${t('score.toolbar.redo')} · Ctrl+Shift+Z`" :aria-label="t('score.toolbar.redo')" @click="ed.redo()"><ScoreIcon name="redo" /></button>
         </div>
         <ImportMenu
-          v-if="!ed.readOnly" :extracting="extracting" :compact="compact || !viewLabels" :empty="ed.isEmpty.value" @from-song="emit('fromSong')" @midi-file="onMidiFile"
+          v-if="!ed.readOnly" :extracting="extracting" :compact="compact || !viewLabels" :empty="ed.isEmpty.value" @from-song="emit('fromSong')" @midi-file="onMidiFile" @xml-file="onXmlFile"
           @piano="openPiano" @paste-abc="onPasteAbc" @export-abc="exportAbc" @export-midi="exportMidi"
         />
         <slot name="tools" />
@@ -427,6 +510,10 @@ defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
           <span class="min-w-0 flex-1 truncate text-text-dim">{{ t('score.midi.noSections', { tags: lyricTags.slice(0, 4).join(', ') + (lyricTags.length > 4 ? '…' : '') }) }}</span>
           <button type="button" class="se-btn h-7" @click="markSections">{{ t('score.midi.markSections') }}</button>
         </template>
+        <template v-if="wordsOffer">
+          <span class="min-w-0 flex-1 truncate text-text-dim">{{ t('score.xml.words') }}</span>
+          <button type="button" class="se-btn h-7" :title="wordsOffer" @click="takeWords">{{ t('score.xml.takeWords') }}</button>
+        </template>
       </div>
 
       <!-- the body: the work on the start side, the side panel on the end side (docked) or over the notes' end side -->
@@ -443,7 +530,7 @@ defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
           <!-- the stage: the view, the piano, and the panel when it comes over them -->
           <div class="relative flex min-h-0 flex-1 flex-col gap-2.5">
             <div v-if="ed.isEmpty.value && !ui.pianoOpen" class="min-h-0 flex-1 overflow-y-auto">
-              <EmptyState :extracting="extracting" :compact="compact" :writable="writable" :writing="writing" :write-off="writeOff" @from-song="emit('fromSong')" @from-library="emit('fromLibrary')" @write="emit('write')" @midi-file="onMidiFile" @piano="openPiano" @paste-abc="onPasteAbc" @abc-text="takeAbcText" />
+              <EmptyState :extracting="extracting" :compact="compact" :writable="writable" :writing="writing" :write-off="writeOff" @from-song="emit('fromSong')" @from-library="emit('fromLibrary')" @write="emit('write')" @midi-file="onMidiFile" @xml-file="onXmlFile" @piano="openPiano" @paste-abc="onPasteAbc" @abc-text="takeAbcText" />
             </div>
             <template v-else>
               <div v-if="ui.view === 'roll'" class="min-h-0 flex-1">
@@ -498,6 +585,7 @@ defineExpose({ importMidi: onMidiFile, pasteAbc: onPasteAbc })
       </div>
 
       <MidiTrackPicker v-if="midi" :parts="midi.parts" :file-name="midi.name" :replacing="!ed.isEmpty.value" :src="midi.info" :voice="ui.rangePreset" :track="midi.track" @confirm="onMidiConfirm" @cancel="midi = null" />
+      <MidiTrackPicker v-if="xml" :parts="xml.parts" :file-name="xml.name" :replacing="!ed.isEmpty.value" :xml="xml.info" :voice="ui.rangePreset" @confirm="onXmlConfirm" @cancel="xml = null" />
     </div>
   </Teleport>
 </template>

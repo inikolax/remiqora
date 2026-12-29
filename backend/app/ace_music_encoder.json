@@ -1,0 +1,23 @@
+{
+  "_comment": "ACE Music's audio encoder, the files the engine's own catalog pins (acemusic/data/addons.json, id audio-encoder, ACE Music 0.4.3), with the licence texts that must come along. The BF16 language model it also needs is the engine's own part (ace_music_files.json, lm/). Copy again when the pinned engine changes.",
+  "repos": [
+    {"repo": "mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder", "revision": "5e03a95288047135273a99d13d5a33166d8d32f8", "folder": "ms2", "files": [
+      {"path": "LICENSE", "bytes": 11357, "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"},
+      {"path": "LICENSE-ACE-Music-v1-Flash", "bytes": 14145, "sha256": "a1a67b8bb86ac2b13a203a5029acf119c79b72f6e7c8715d848d5fe1316a4f16"},
+      {"path": "NOTICE", "bytes": 145, "sha256": "5a3168bd6b1ed1c87aba00582de8de44fecbbd36c5964f89534686b575c50809"},
+      {"path": "ms2_latent_encoder.safetensors", "bytes": 163512480, "sha256": "24715a118e6179ac0cab85a953ea93108e142b6154a09f37158f3c6d0505a200"}
+    ]},
+    {"repo": "HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer", "revision": "4bf3f89aedf20ee4bda487e56814e7dfa730dc02", "folder": "tokenizer", "files": [
+      {"path": "LICENSE", "bytes": 14145, "sha256": "a1a67b8bb86ac2b13a203a5029acf119c79b72f6e7c8715d848d5fe1316a4f16"},
+      {"path": "NOTICE", "bytes": 781, "sha256": "43b2dc029986b9c4477814d73540993c126291ca9d177d27092225dbe76c4002"},
+      {"path": "flash-audiotok-lm-lora.safetensors", "bytes": 250113600, "sha256": "4dc1372c4352ad15174dbeadad81cbe17c78c8b3d23b54ebaf5e9804c52866b6"},
+      {"path": "flash-audiotok-lm-projector.safetensors", "bytes": 34637536, "sha256": "a30c1d60cf03e14ce31f7b91a13f54b682819615515dfeda6ebcc9b5a7f99696"}
+    ]},
+    {"repo": "mcnameface/ACE-Music-v1-Flash-hissyfilter", "revision": "514702c059ac71b1518a768dda3e0cf0bf7fe771", "folder": "hissyfilter", "files": [
+      {"path": "LICENSE", "bytes": 11357, "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"},
+      {"path": "LICENSE-ACE-Music-v1-Flash", "bytes": 14145, "sha256": "a1a67b8bb86ac2b13a203a5029acf119c79b72f6e7c8715d848d5fe1316a4f16"},
+      {"path": "NOTICE", "bytes": 145, "sha256": "5a3168bd6b1ed1c87aba00582de8de44fecbbd36c5964f89534686b575c50809"},
+      {"path": "hissyfilter.safetensors", "bytes": 952200, "sha256": "74f58da31229bf72b22a19006f5ce66076ae7c3e74aabccc6726f52b1a1ec1ee"}
+    ]}
+  ]
+}

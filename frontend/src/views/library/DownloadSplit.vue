@@ -2,17 +2,18 @@
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDismiss } from '../../composables/useDismiss'
-import { DOWNLOAD_FORMATS, downloadFormat, setDownloadFormat } from '../../composables/useTrackDownload'
+import { FORMAT_LABEL, downloadFormat, downloadFormats, setDownloadFormat } from '../../composables/useTrackDownload'
 import type { DownloadFormat } from '../../composables/useTrackDownload'
 import DownloadIcon from '../../components/shared/icons/DownloadIcon.vue'
 
 /**
  * Download as a split button: the main part downloads in the remembered format (and says which), the chevron opens a
- * menu of the three formats, each with a line on what it is for. Choosing one downloads and remembers it. `icon`
+ * menu of the formats, each with a line on what it is for, and "Other…" with everything else a song can be saved as (the
+ * download window). Choosing a format downloads and remembers it. `icon`
  * keeps the main part as an icon (a very narrow panel); its label then names the format for screen readers.
  */
 defineProps<{ icon: boolean; yue2?: boolean; aceMusic?: boolean }>()
-const emit = defineEmits<{ download: [format: DownloadFormat] }>()
+const emit = defineEmits<{ download: [format: DownloadFormat]; other: [] }>()
 const { t } = useI18n()
 
 const open = ref(false)
@@ -23,7 +24,7 @@ const panel = ref<HTMLElement | null>(null)
 const close = (): void => { open.value = false }
 useDismiss(open, () => [wrap.value], close, { returnTo: () => trigger.value })
 
-const label = (f: DownloadFormat): string => t('create.downloadAs', { format: f.toUpperCase() })
+const label = (f: DownloadFormat): string => t('create.downloadAs', { format: FORMAT_LABEL[f] })
 
 async function toggle(): Promise<void> {
   if (open.value) { close(); return }
@@ -61,6 +62,13 @@ function choose(f: DownloadFormat): void {
   emit('download', f)
 }
 
+/** The trigger has the focus when the window opens, so it comes back here when the window closes. */
+function openOther(): void {
+  close()
+  trigger.value?.focus()
+  emit('other')
+}
+
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1'
 const PART = `inline-flex h-9 items-center justify-center border border-border text-[13px] font-medium text-text hover:bg-panel-2 ${FOCUS}`
 const ITEM = 'flex min-h-8 w-full items-start gap-2 rounded-md px-2 py-1.5 text-start text-xs text-text hover:bg-accent1/15 focus:bg-accent1/15 focus:outline-none'
@@ -87,14 +95,21 @@ const ITEM = 'flex min-h-8 w-full items-start gap-2 rounded-md px-2 py-1.5 text-
       :class="alignEnd ? 'end-0' : 'start-0'" @keydown="onKey"
     >
       <button
-        v-for="f in DOWNLOAD_FORMATS" :key="f" type="button" role="menuitemradio" :aria-checked="f === downloadFormat" :class="ITEM" @click="choose(f)"
+        v-for="f in downloadFormats" :key="f" type="button" role="menuitemradio" :aria-checked="f === downloadFormat" :class="ITEM" @click="choose(f)"
       >
         <span class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden="true">
           <span v-if="f === downloadFormat" class="h-2 w-2 rounded-full bg-accent1-strong"></span>
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block text-[13px] font-medium">{{ f.toUpperCase() }}</span>
+          <span class="block text-[13px] font-medium">{{ FORMAT_LABEL[f] }}</span>
           <span class="block text-text-dim">{{ t(`create.formatHint.${f}`) }}</span>
+        </span>
+      </button>
+      <button type="button" role="menuitem" :class="[ITEM, 'mt-1 border-t border-border/60']" @click="openOther">
+        <span class="h-4 w-4 shrink-0" aria-hidden="true"></span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-[13px] font-medium">{{ t('downloadDialog.other') }}</span>
+          <span class="block text-text-dim">{{ t('downloadDialog.otherSub') }}</span>
         </span>
       </button>
       <p v-if="yue2" class="mt-1 border-t border-border/60 px-2 pb-0.5 pt-1.5 text-[11px] leading-snug text-text-dim" :title="t('libraryPage.yueLicenceHint')">{{ t('libraryPage.yueLicence') }}</p>

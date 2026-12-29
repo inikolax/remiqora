@@ -8,7 +8,7 @@
 <p align="center"><i>Made with AI. Made by you.</i></p>
 
 <p align="center">
-  A local, GPU-powered music generation and production studio — one interface for <b>YuE2-3B</b>, <b>ACE-Step 1.5</b>, <b>Stable Audio 3</b> and <b>ACE Music V1 Flash</b>, with a built-in multitrack DAW, an <b>AI arranger</b> that writes new parts into your track, a <b>notes editor</b> for the melody YuE2 and ACE Music sing, a <b>library</b> with album covers drawn on your own GPU, and a home page where one phrase is enough: a local language model writes the prompt.
+  A local, GPU-powered music generation and production studio — one interface for <b>YuE2-3B</b>, <b>ACE-Step 1.5</b>, <b>Stable Audio 3</b> and <b>ACE Music V1 Flash</b>, with a built-in multitrack DAW, an <b>AI arranger</b> that writes new parts into your track, a <b>notes editor</b> for the melody YuE2 and ACE Music sing, tools for a <b>finished song</b> (change a part, change the singer, check the words), a <b>library</b> with album covers drawn on your own GPU, and a home page where one phrase is enough: a local language model writes the prompt.
 </p>
 
 <p align="center">🚧 Actively in development — expect breaking changes, bugs, and rough edges. Not a stable release yet.</p>
@@ -20,7 +20,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0f0f14?style=flat-square">
   <img alt="GPU" src="https://img.shields.io/badge/GPU-NVIDIA%20CUDA%20%7C%20Apple%20Metal-76B900?style=flat-square">
   <img alt="Stack" src="https://img.shields.io/badge/stack-Vue%203%20%2B%20FastAPI-a855f7?style=flat-square">
-  <img alt="UI languages" src="https://img.shields.io/badge/UI-20%20languages-ec4899?style=flat-square">
+  <img alt="UI languages" src="https://img.shields.io/badge/UI-21%20languages-ec4899?style=flat-square">
   <a href="https://ko-fi.com/inikolax"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
@@ -33,6 +33,7 @@
 </p>
 
 <p align="center">
+  <a href="#new-in-010">New in 0.10</a> ·
   <a href="#why-this-exists">Why</a> ·
   <a href="#whats-inside">What's inside</a> ·
   <a href="#home-and-create">Home and Create</a> ·
@@ -56,12 +57,36 @@
 
 ---
 
+## New in 0.10
+
+A song no longer has to be made again from scratch because of one bad line. ACE Music now works on songs that are already in the library, and every change is a new take next to the old one.
+
+![Change the song: the waveform of a finished take with a part marked, the choice of what to do with it, and the lyrics of that part ready to be changed](docs/screenshots/en/26-change-song.png)
+
+- **Change the song**: replace a part, insert music, cut a part out, rewrite the end, or sing new words in place.
+- **Change the voice**: another singer in the same song; the melody, the words and the music stay.
+- **Check the words**: Remiqora listens to a take and marks the lines it could not make out, so you can sing them again.
+- **Remix in another style**, and covers with the melody moved by octaves or semitones.
+- **A voice, a sound or a melody from another song** for a new one, **the plan first** (style, tempo and key to fix before the song is made), and **LoRA files** for ACE Music.
+- **Split another way**: more separation models, including guitar and piano as parts of their own.
+- **[Read aloud](#read-aloud)**: ten voices read a text in about 30 languages.
+- **[Downloads](#downloads)**: M4A, Opus and Ogg, the vocal or the music alone, timed lyrics, several tracks as a ZIP, a song's settings as a file.
+- **ACE Music online** with your own key, off by default. Every song there is paid.
+- Remiqora says when a new version is out, and a broken download continues where it stopped.
+
+More in [Working on a finished song](#working-on-a-finished-song). Take a voice only with that person's consent.
+
+![Check the words: the lyrics of a take line by line, with the lines the listening model could not make out marked](docs/screenshots/en/27-check-words.png)
+
+---
+
 ## Why this exists
 
 YuE2, ACE-Step, Stable Audio 3 and ACE Music are independent music generation engines, each with its own interface or command line, its own result-storage format, and its own process that has to be started and stopped by hand. They typically cannot run simultaneously on a single consumer GPU. Remiqora solves this with a single layer on top:
 
 - **One UI** instead of several different interfaces with different UX.
 - **Mutually-exclusive orchestrator**: pick an engine on the Create page and press Create — it starts up, and the one that ran stops on its own. Takes wait in a queue on the server, so they survive a page reload. No need to manually kill processes before starting the other engine.
+- **A finished song can be fixed**: replace a part, change the singer, check which words can be heard and sing a line again. Each change is a new take; the old one stays.
 - **Shared storage**: every track (generated, uploaded, or assembled in the editor) is tracked in a centralized SQLite database and shared folder, available from every module — Demucs, MuScriptor and the editor all work off the same library instead of three separate ones. The Library page searches, filters, tags and collects them, and deleted tracks wait 30 days in the trash.
 - **A DAW on top of generation**: a generated track isn't the end point, it's raw material — split it into stems, drag it onto a timeline, process it with effects, blend it with other tracks, and export.
 - **An AI arranger inside the DAW**: instead of re-rolling a whole song, build it up part by part — the model listens to the lanes you pick and writes drums, bass, strings or a new section that fit their tempo and key, as variants on their own lanes.
@@ -79,9 +104,9 @@ YuE2, ACE-Step, Stable Audio 3 and ACE Music are independent music generation en
 |---|---|
 | **ACE-Step 1.5** | Fast generation from text/style tags, covers, section repainting, extracting/adding parts on top of a reference track. |
 | **YuE2-3B** | Full-length songs with vocals or instrumentals, with CoT score planning (a symbolic ABC plan before the audio); writes the notes first on request, sings to your notes, continues a finished take. |
-| **ACE Music V1 Flash** | Songs with vocals up to 10 minutes: its own melody, the notes written first, your notes, or a cover that follows a library track's melody and chords; a take redone from a point or a bar; listening while the take is made. |
+| **ACE Music V1 Flash** | Songs with vocals up to 10 minutes: its own melody, the notes written first, your notes, or a cover that follows a library track's melody and chords; a take redone from a point or a bar; listening while the take is made. Works on finished songs too: replaces a part, changes the voice, checks the words, remixes. |
 | **SheetSage2** | Extracts melody and harmony from a reference track into ABC notation — used as the notes YuE2 or ACE Music sing to. |
-| **Notes** | The score editor shared by YuE2 and ACE Music: a piano roll, sheet music and a view by the words; draw notes, import MIDI or ABC, play them in on a MIDI keyboard or take the melody from a song, then check the score for the engine that will sing it. |
+| **Notes** | The score editor shared by YuE2 and ACE Music: a piano roll, sheet music and a view by the words; draw notes, import MIDI, MusicXML or ABC, play them in on a MIDI keyboard or take the melody from a song, then check the score for the engine that will sing it. |
 | **Stable Audio 3** | Instrumentals and sound effects from a description in seconds (no vocals); in the editor's AI arranger it repaints, continues and covers by listening to the audio around the range. |
 | **From an idea** | One phrase on the home page, a track out: a local language model (Qwen3.5) writes the prompt for YuE2, ACE-Step, Stable Audio 3 or ACE Music, you edit it if you like, and the engine generates. The same assistant suggests song titles and cover descriptions. |
 | **Library** | Every saved track with search, filters, favourites, collections, tags, bulk actions and a 30-day trash. |
@@ -93,9 +118,10 @@ YuE2, ACE-Step, Stable Audio 3 and ACE Music are independent music generation en
 | **Instruments and drums in the editor** | Tracks that play notes: a piano roll, a drum grid, built-in synth sounds, and your own instruments, drum kits and loops made from a description by Stable Audio 3. |
 | **AI arranger** | Adds a part (drums, bass, strings, keys, vocals and more) on top of the lanes you choose, repaints a section, continues the track or covers it in another style — each variant lands on its own lane. |
 | **Samples** | One-shots, loops at the project tempo and textures from a description (Stable Audio 3), auditioned in the editor and dropped onto a track. |
-| **Downloads** | A track as MP3 (320 kbps) or FLAC with the cover and tags, or as WAV; a take's notes as ABC, MIDI or MusicXML. |
+| **Read aloud** | Ten voices read a text on the processor; the recording goes to the library. |
+| **Downloads** | A track as MP3, FLAC, M4A, Opus or Ogg with tags, or as WAV; the vocal or the music alone; timed lyrics; the song's settings as a file; several tracks as a ZIP; a take's notes as ABC, MIDI or MusicXML. |
 
-Remiqora's interface and installer come in 20 languages: see [Languages](#languages).
+Remiqora's interface and installer come in 21 languages: see [Languages](#languages).
 
 ---
 
@@ -126,7 +152,7 @@ One page for all four engines. A rail on the left picks **YuE2**, **ACE-Step**, 
 - **The song sheet.** Every engine's form is laid out the same way: the lyrics (a description for Stable Audio), the **Style** block, and a bottom bar with the length, the seed and the number of takes. **Settings** in the header of the sheet shows or hides the model's settings: a column on a wide screen, a drawer on a narrower one, a sheet from the bottom on a phone. Hiding them changes nothing: what was picked is still sent, and *Changed: N* in the bar says how many settings differ from the defaults.
 - **A queue on the server.** Takes wait and run on the backend, so a page reload or a closed tab does not lose them.
 - **The session** shows the takes of today, the last 7 days or all time, grouped by song: one card per song with its name, style and words once in the header, and its takes under it as short rows, newest first. The song's header renames it (every take gets the name), compares its takes and deletes them all. While a take is being made, its row shows the stage: the engine starting, then the song.
-- **The take menu** is grouped: *Make more* (*Repeat with these settings*, *Continue the song* for YuE2, *Regenerate from a point* and *Cover with ACE Music*), *Take's notes* (*See the notes*, *Sing to these notes* with YuE2 or ACE Music, *Download notes* as ABC, MIDI or MusicXML), *Take apart* (stems, *Recognise the sound into MIDI*), the style and lyrics, and the file. A failed take says what went wrong in plain words, with the engine's own text one click away. The player bar at the bottom has previous and next.
+- **The take menu** is grouped: *Make more* (*Repeat with these settings*, *Continue the song* for YuE2, *Change the song*, *Change the voice*, *Check the words*, *Remix in another style* *Regenerate from a point* and *Cover with ACE Music*), *Take's notes* (*See the notes*, *Sing to these notes* with YuE2 or ACE Music, *Download notes* as ABC, MIDI or MusicXML), *Take apart* (stems, *Recognise the sound into MIDI*), the style and lyrics, and the file. A failed take says what went wrong in plain words, with the engine's own text one click away. The player bar at the bottom has previous and next.
 - **Write with the assistant** in the header of the form opens a window: describe the idea in a phrase, tick what to write (lyrics, style, tempo and key, length), and the rest of the form stays as it was. *Put back what was there* undoes it, and the same goes for a preset, a help example or a reused take.
 - **Help for the style and the lyrics.** The **?** beside each field says how this engine reads the text: words by group, section tags, what to do when a take comes out wrong, and examples that a click puts into the form.
 - **Lyrics** in the YuE2, ACE-Step and ACE Music forms show as section blocks or as plain text, and can be unfolded over the whole form for a long text.
@@ -140,7 +166,7 @@ One page for all four engines. A rail on the left picks **YuE2**, **ACE-Step**, 
 
 ## Languages
 
-**Remiqora speaks 20 languages**: the interface, the help and guides, and the first-run installer. It starts in your system language (the switcher in the header overrides it) and loads a language only when you pick it.
+**Remiqora speaks 21 languages**: the interface, the help and guides, and the first-run installer. It starts in your system language (the switcher in the header overrides it) and loads a language only when you pick it.
 
 | | |
 |---|---|
@@ -149,13 +175,13 @@ One page for all four engines. A rail on the left picks **YuE2**, **ACE-Step**, 
 | **Asia** | Қазақша · 简体中文 · 繁體中文 · 日本語 · 한국어 · Tiếng Việt · Bahasa Indonesia · हिन्दी |
 | **Right-to-left** | العربية · فارسی · עברית |
 
-> **Every language except Russian and English is a machine translation.** A large language model translated every interface string (the help included) and the installer's strings in each language; scripts checked that every key and placeholder matches the English text. No native speaker has read them, so expect clumsy phrasing and wrong terms, most of all in the rarer languages. Traditional Chinese is converted from Simplified with OpenCC. Corrections are welcome.
+> **Every language except Russian and English is a machine translation.** A large language model translated every interface string (the help included) and the installer's strings in each language; scripts checked that every key and placeholder matches the English text. No native speaker has read them, so expect clumsy phrasing and wrong terms, most of all in the rarer languages. Most of Traditional Chinese is converted from Simplified with OpenCC. Corrections are welcome.
 
 Arabic, Persian and Hebrew mirror the whole layout. The timeline, waveform and mixer stay left-to-right on purpose: time and signal flow do not mirror.
 
 ### Ideas and songs in any language
 
-- **From an idea** (the home page and the idea line on Create) works in all 20 languages and in the 51 vocal languages of the *Lyrics language* list. The language of your idea is recognised from its alphabet, its special letters and its most frequent words (checked on 65 texts in 20 languages with no misses); when it is ambiguous, pick the language by hand.
+- **From an idea** (the home page and the idea line on Create) works in all 21 languages and in the 51 vocal languages of the *Lyrics language* list. The language of your idea is recognised from its alphabet, its special letters and its most frequent words (checked on 65 texts in 20 languages with no misses); when it is ambiguous, pick the language by hand.
 - **Kazakh** is not on ACE-Step's own list, so it was tested: with the `kk` tag ACE-Step sings it as well as with `ru` (average error 0.45 against 0.43 over nine seeds each), so `kk` is sent as it is.
 - **Quality follows the model.** The default assistant (Qwen3.5-2B) writes in the requested language every time, but its verse in Kazakh or Hindi is clumsy; the 4B model on the Models page does noticeably better.
 
@@ -247,6 +273,29 @@ The engine is [audio.cpp](https://github.com/0xShug0/audio.cpp), pinned to its `
 
 ACE Music knows only major and minor: notes in a mode such as Dorian are sent as their major or minor, and the notes themselves stay as they are. The style description and the lyrics together may be at most 4096 characters.
 
+### Working on a finished song
+
+ACE Music can also work on a song that already exists. The result is always a new take; the old one stays.
+
+- **Change the song** (a take's menu) opens a window with the waveform: replace a part, insert music, cut a part out, rewrite the end, or make another version of the whole song. The lyrics are there line by line, so new words can be sung in place. A track ACE Music did not make itself is prepared first, once.
+- **Remix in another style** keeps the melody and the words and changes the sound and the tempo; a **cover** can also move the melody by octaves and semitones. Both need the song's notes: a track without notes is written down by SheetSage2 first, which comes with YuE2.
+- **A voice or a sound from another song.** In the form, *Choose a voice* takes the singer from a passage of a library track, a file or your own recording, and the new song is sung with a similar voice; *From a song* takes its sound or its melody. A song with a chosen voice needs lyrics and cannot be listened to while it is made.
+- **Change the voice** puts another singer into a finished song: the melody, the words and the music stay. Some words may come out less clear.
+- **Check the words** listens to a take and marks the lines it could not make out, so they can be sung again. The model that listens makes mistakes too, mostly in fast or layered passages: listen before you redo a line.
+- **Split another way**: other separation models beside Demucs, for a cleaner vocal, an instrumental, or guitar and piano as parts of their own.
+- **Plan first** shows the model's plan (style, tempo, key) before the song is made; fix it there and make the song from it.
+- **LoRA files** in Settings: a small file that teaches ACE Music a sound or a way of composing. Remiqora uses such files; it does not train them for ACE Music.
+
+![Change the voice: a library track picked as the new singer, and the height of the voice](docs/screenshots/en/28-change-voice.png)
+
+These tools need extra models, which the app offers to download when you first use them: the audio encoder (0.4 GB; it brings the 3.9 GB BF16 language model along if that is missing), a voice model (1.6 GB), a model that recognises words (3.6 GB) and one that separates the vocal (from 0.1 GB). The audio encoder is offered by its authors for research, learning and personal use only, so do not use songs made with it commercially. Take a voice only with that person's consent: ACE Music's licence forbids imitating a real singer without it.
+
+The voice, the words and the splits run in audio.cpp. The desktop app and the Windows and macOS scripts install a build of it with ACE Music; on Linux there is no ready build, so these need an `audiocpp_server` you built yourself.
+
+### ACE Music online
+
+The models that ACE Music offers only on its servers (V1 and V1.1 Preview) can be used with **your own key**. It is off until you turn it on in Models and settings → ACE Music online. Every song is paid and billed to you by the service, stopping does not cancel the bill, and the style and the lyrics leave your computer. Everything else in Remiqora stays local.
+
 ## Notes: the score editor
 
 ![Notes in full screen, opened from a library track: the piano roll with the vocal melody, the chords and the lyric line, the accompaniment below, and the check for YuE2 on the right](docs/screenshots/en/17-notes.png)
@@ -321,11 +370,18 @@ A track downloads as:
 |---|---|
 | **MP3** | 320 kbps, with the cover and tags; plays everywhere |
 | **FLAC** | Lossless, with the cover and tags |
+| **M4A**, **Opus**, **Ogg** | Smaller files with tags, for phones, messengers and the web |
 | **WAV** | The original for a DAW, no cover |
 
 Pick the format in the *Download* menu of a take or a library track; the choice is remembered and can also be set in Models and settings → General. The tags carry the artist name, which the app asks for once and which can be changed in the footer or in General.
 
+The download window also gives the vocal or the music alone (the vocal is separated first), **timed lyrics** (LRC for karaoke, SRT for video) and the **song's settings** as a `.remiqora.json` file: open it in Remiqora on another computer and the form is filled in. Voices and audio do not travel with it. In the library several tracks can be downloaded as one ZIP.
+
 A take that has notes (sung to them, or written by YuE2 or ACE Music) also downloads them: *Download notes* in its menu gives ABC, MIDI or MusicXML (for a notation program).
+
+## Read aloud
+
+*Speech* on the Create page reads a text with one of ten voices, without music, and saves the recording to the library. It speaks about 30 languages, English and Russian among them, and runs on the processor, so the video card stays free. The voices (Supertonic 3, a small download on the same page) allow commercial use; their licence, BigScience Open RAIL-M, forbids some uses.
 
 ## Stem separation (Demucs)
 
@@ -456,11 +512,13 @@ Remiqora is a UI and orchestrator on top of third-party inference engines. Their
 | Project | What's used | License |
 |---|---|---|
 | [ACE-Step-1.5](https://github.com/ACE-Music/ACE-Step-1.5) | Text/style-driven music generation engine, LoRA training | MIT |
-| [audio.cpp](https://github.com/0xShug0/audio.cpp) (`v0.9.6`) | YuE2 (generation), SheetSage2 (melody extraction), MuScriptor (MIDI transcription) | Apache-2.0 |
+| [audio.cpp](https://github.com/0xShug0/audio.cpp) (`v0.9.6`; `v0.9.9` for ACE Music) | YuE2 (generation), SheetSage2 (melody extraction), MuScriptor (MIDI transcription); with ACE Music: the voice change, word recognition, vocal separation, speech | Apache-2.0 |
 | [YuE2-3B](https://huggingface.co/m-a-p/YuE2-3B) | The YuE2 model weights, run by audio.cpp | Weights CC BY-NC 4.0 with an [individual creator permission](https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE) |
 | [YuE2 instrumental adapter](https://huggingface.co/Mothersuperior/YuE2-instrumental-cot-full-loras) | A LoRA merged into YuE2 for instrumentals (`ar_lora_inst_v3abc.bf16.safetensors`), optional | CC BY-NC 4.0 (derived from YuE2-3B, per its model card) |
-| [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) ([acemusic.ai](https://acemusic.ai)) | Songs with notes, covers and retakes: its prebuilt `acemusic` service from release `v0.1.1`, its Python source at that tag with a small patch, and the weights from [ACE-Music/ACE-Music-V1-Flash](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) at a pinned revision | Code Apache-2.0 |
+| [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) ([acemusic.ai](https://acemusic.ai)) | Songs with notes, covers and retakes: its prebuilt `acemusic` service from release `v0.4.3`, its Python source at that tag with a small patch, and the weights from [ACE-Music/ACE-Music-V1-Flash](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) at a pinned revision | Code Apache-2.0 |
 | ACE Music V1 Flash weights | The language model, DiT and audio decoder | [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) (TimeDomain, Inc.) |
+| Optional models for ACE Music's tools | The audio encoder ([MS2 encoder](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder), [LM Audio Tokenizer](https://huggingface.co/HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer), [Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter)); SoulX-Singer or Seed-VC (voice change); Qwen3-ASR (words); HTDemucs, Mel-Band RoFormer, BS-RoFormer and others (separation) from [audio-cpp/audio.cpp-gguf](https://huggingface.co/audio-cpp/audio.cpp-gguf) | Each its own, shown by its download button: ACE Music Community License with a non-commercial note (the encoder), GPL-3.0 (Seed-VC), Apache-2.0, MIT; Deformer is CC BY-NC 4.0 |
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) | The voices of *Read aloud*, optional | BigScience Open RAIL-M |
 | [Demucs](https://github.com/adefossez/demucs) | Stem separation (`htdemucs`) | Code MIT; the licence of the pretrained weights is not stated by their author (see below) |
 | [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3) | Instrumentals and sound effects; inpainting, continuation and audio-to-audio in the arranger. Run through our own small server, `external/sa3-server` | Code MIT; weights under the [Stability AI Community License](https://stability.ai/community-license-agreement) (free below $1M annual revenue) plus the Gemma Terms of Use for the text encoder |
 | [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-2B) | The prompt assistant of *From an idea* (0.8B, 2B or 4B), also used for song titles, Stable Audio translations and cover descriptions; run through our own small server, `external/prompt-assistant`. Stable Audio's prompt instructions in it come from Stable Audio 3's `reprompt.py` (MIT) | Apache-2.0 (code and weights) |
@@ -540,7 +598,8 @@ For anyone who would rather not use a terminal, Remiqora also comes as a **deskt
 
   The free space it asks for follows what is picked. Anything left out shows up in the app as "not installed" with an **Install** button that downloads just that part while the app keeps running. If the setup is interrupted, finished steps are skipped and downloads resume.
 - **Every launch after that.** The app starts the server and opens the interface. Closing the window stops the model servers and frees the GPU.
-- **Where things live.** Models, the database, generated audio, covers and logs stay in the folder you chose, and nothing is uploaded anywhere. The folder cannot be moved later, because the database stores absolute paths.
+- **Where things live.** Models, the database, generated audio, covers and logs stay in the folder you chose, and nothing is uploaded, with one exception you have to turn on yourself: ACE Music online sends the style and the lyrics to its service. The folder cannot be moved later, because the database stores absolute paths.
+- **New versions.** Once a day the app asks GitHub which release is the latest, and the footer links to a newer one. The request says nothing about you or your songs. It can be switched off in **Models and settings → General**. To update, download the new installer and install it over the old version: tracks, models and settings stay.
 
 **Status.** Experimental. The installers are not signed yet, so Windows shows a SmartScreen warning ("More info" → "Run anyway") and macOS says it cannot verify the app: close that message, open System Settings → Privacy & Security, click "Open Anyway" and confirm (needed once). If macOS instead says the app "is damaged and can't be opened" (the 0.2.1 build and earlier, [#33](https://github.com/inikolax/remiqora/issues/33)), drag it to Applications and run `xattr -dr com.apple.quarantine /Applications/Remiqora.app` in Terminal. The SHA-256 sum of every file is in `SHA256SUMS.txt` on the release page. To build an installer yourself instead:
 
@@ -551,7 +610,7 @@ npm run dist    # Windows: dist/Remiqora-Setup-<version>.exe · macOS (run it on
 
 [`desktop/README.md`](desktop/README.md) covers what the first run installs, the test switches and the known gaps.
 
-**What it is built with.** An [Electron](https://www.electronjs.org) shell around the same web UI and FastAPI backend, packaged with [electron-builder](https://www.electron.build) (an NSIS installer on Windows, a DMG on macOS). The first launch uses [uv](https://docs.astral.sh/uv/) for the Python environments, the [audio.cpp](https://github.com/0xShug0/audio.cpp) `v0.9.6` release binaries, the [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) `v0.1.1` release binary when ACE Music is picked, and static FFmpeg builds. Licenses are unchanged; in particular the YuE2-3B weights stay CC BY-NC 4.0 with their creator permission, and the ACE Music weights stay under their community license.
+**What it is built with.** An [Electron](https://www.electronjs.org) shell around the same web UI and FastAPI backend, packaged with [electron-builder](https://www.electron.build) (an NSIS installer on Windows, a DMG on macOS). The first launch uses [uv](https://docs.astral.sh/uv/) for the Python environments, the [audio.cpp](https://github.com/0xShug0/audio.cpp) `v0.9.6` release binaries, the [ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash) `v0.4.3` release binary when ACE Music is picked, and static FFmpeg builds. Licenses are unchanged; in particular the YuE2-3B weights stay CC BY-NC 4.0 with their creator permission, and the ACE Music weights stay under their community license.
 
 ### Install from scripts
 
@@ -625,7 +684,7 @@ picks its language models: `int4` (the default, needs vLLM), `bf16` (runs in
 Transformers), `fp8`, e.g. `-AceMusicLm int4,bf16`. It is built for Windows
 x64 only. It goes into `external/acemusic`, the folder the backend reads (or
 `ACE_MUSIC_DIR`, see [Configuration](#-configuration-env)): `bin/acemusic(.exe)`
-from the engine's release, `src/` with the engine's source at tag `v0.1.1`,
+from the engine's release, `src/` with the engine's source at tag `v0.4.3`,
 `external/patches/ace-music.patch` applied and its uv environment in
 `src/.venv`, and `models/` with the weights (`config.json`, `dit/`, `decoder/`
 and at least one language model folder). A folder set up by hand in that
@@ -746,7 +805,7 @@ CUDA_BIN_DIR=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin
 
 ## Known limitations
 
-- The interface and installer are machine-translated into 18 languages (Russian and English are hand-written); no native speaker has reviewed them. The prompt assistant's lyrics in rarer languages are only as good as the 2B model that writes them.
+- The interface and installer are machine-translated into 19 languages (Russian and English are hand-written); no native speaker has reviewed them. The prompt assistant's lyrics in rarer languages are only as good as the 2B model that writes them.
 - The engines (YuE2, ACE-Step, Stable Audio 3, ACE Music) switch exclusively by default. On multi-GPU Linux hosts, explicitly setting every `*_DEVICE` (`ACE_STEP_DEVICE`, `YUE2_DEVICE`, `STABLE_AUDIO_DEVICE`) to different device values opts into concurrent residency and pins each engine to its own GPU; the cover engine and ACE Music join that only when `COVER_DEVICE` / `ACE_MUSIC_DEVICE` give them a device of their own.
 - **ACE Music V1 Flash is new and marked as a test engine.** The desktop installer offers it on Windows and on Macs with Apple silicon, the setup scripts on Windows, macOS and Linux; the macOS and Linux paths are newer and less tested. As Remiqora runs it, it needs about 13 GB of video memory (about 12.8 GB was measured with the BF16 language model in Transformers on a 16 GB card), and with vLLM it takes almost all free video memory. Without vLLM (Transformers, BF16) it is 3 to 4 times slower. The first vLLM start takes a few minutes while vLLM builds its graph. On a Mac the engine runs on MLX with the 4-bit language model, without vLLM: on a MacBook Air with an M5 and 24 GB of memory its process took up to 7.4 GB and nothing was swapped; it has not been tried with 16 GB. Remiqora applies a small patch to the engine's source (`external/patches/ace-music.patch`) for a bug in its Transformers runtime, for music tokens leaking into the plan's text, and for *Keep my style as written*.
 - ACE Music knows only major and minor keys, and a cover of a track without notes first runs SheetSage2, which needs YuE2 installed and switches the GPU to it for a minute or two.

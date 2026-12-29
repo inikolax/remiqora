@@ -12,6 +12,13 @@ import { transcribeSong } from '../api/aceMusic'
 import { abcChordsOnly, instrumentalAbc, noSungLines } from '../utils/abcInstrumental'
 import { i18n } from '../i18n'
 import { defaultTitle } from '../utils/songTitle'
+import { singerFromParams } from '../utils/singer'
+import type { AmSinger } from '../utils/singer'
+import { coverOptionsRequest, loraName, styleRequest } from '../utils/aceMusicRefs'
+import type { AmCoverOptions, AmDitLora, AmStyleRef } from '../utils/aceMusicRefs'
+import type { AmKeptPlan } from '../utils/aceMusicPlan'
+import { applyRemix } from '../utils/songChange'
+import type { RemixSource } from '../utils/songChange'
 
 /** One take of ACE Music V1 Flash: a row of the session. A batch of N takes is N rows sharing one queue job. */
 export interface AmJob {
@@ -34,6 +41,8 @@ export interface AmJob {
   params: Record<string, unknown>
   /** A saved take that kept its score (GET /api/tracks/{id}/abc). */
   hasAbc?: boolean
+  /** The score itself, of a take that is not in the library (a settings file). */
+  abc?: string
   /** The queue's stage while it runs ("writing abc", "paused"...). */
   stage?: string | null
   /** The engine's song id while it runs: live listening reads its audio. */
@@ -82,8 +91,9 @@ export interface AmGenerateParams {
   from?: NotesFrom
   notesLyrics?: string
   notesStyle?: string
-  /** The cover's track, in a "Put back" snapshot only. */
-  cover?: AmCoverSource
+  /** The cover's track with how its melody is moved: of a take or in a "Put back" snapshot (null = no cover), and beside
+   *  `coverOf` in a Create. */
+  cover?: AmCoverSource | null
   sampling?: Partial<Record<AmStage, AmSampling>>
   sampler?: string
   steps?: number | null
@@ -94,10 +104,29 @@ export interface AmGenerateParams {
   lockCaption?: boolean
   /** A library track whose score (or transcription) the song follows. */
   coverOf?: number | null
+  /** The singer by reference: the song is sung with a voice like the one of this passage. It goes with neither notes nor
+   *  a cover. In an insert null takes the form's singer off, and a missing key leaves it alone. */
+  voice?: AmSinger | null
+  /** The song it is a remix of: its melody (and words, when there are none here) under this style. It goes with neither
+   *  notes, a cover nor a singer. In an insert null ends the form's remix, and a missing key leaves it alone. */
+  remix?: RemixSource | null
+  /** The sound by reference: the song sounds like this passage of a track. In an insert as `voice`: null takes it off. */
+  styleRef?: AmStyleRef | null
+  /** The strength of the filter against hiss (0..1); null = off. */
+  hissyfilter?: number | null
+  /** The LoRA for the audio model; null = none. */
+  ditLora?: AmDitLora | null
+  /** The LoRA for the language model (the melody and the words); null = none. */
+  lmLora?: AmDitLora | null
+  /** The plan's own description and the language, for a song made by a plan (the rest of a plan are the fields above). */
+  planCaption?: string
+  language?: string
+  /** An insert only: the same two of a take made by a plan (null = none). */
+  keptPlan?: AmKeptPlan | null
 }
 
-/** The track a cover follows. */
-export interface AmCoverSource { trackId: number; title: string; origin: TrackOrigin | null }
+/** The track a cover follows, and how its melody is moved: the options are the cover's own and go with it. */
+export interface AmCoverSource extends AmCoverOptions { trackId: number; title: string; origin: TrackOrigin | null }
 
 function fromTrack(trk: SavedTrack): AmJob {
   return {
@@ -176,6 +205,17 @@ export const useAceMusicStore = defineStore('aceMusic', {
     melody: 'plan' as AmMelody,
     /** "Cover" on a track: the form makes the next takes follow its notes. */
     coverSource: null as AmCoverSource | null,
+    /** The singer by reference the next takes are sung with (prepared: its words were checked). While there is one the
+     *  form's notes are not sung (their shared state is left alone, YuE2's form reads it too) and the cover waits in
+     *  `singerCover`; both are back when the singer goes. */
+    singer: null as AmSinger | null,
+    singerCover: null as AmCoverSource | null,
+    /** The sound by reference; it goes with a singer, a cover, a remix and notes alike. */
+    styleRef: null as AmStyleRef | null,
+    /** What a reused take's plan had and the form has no field for. */
+    keptPlan: null as AmKeptPlan | null,
+    /** "Remix" on a track: the next takes are that song in the style of the form (views/ace-music/RemixChip.vue). */
+    remixSource: null as RemixSource | null,
     /** Bumped by the notes workspace's "Create from these notes": the form submits with the workspace's score. */
     submitRequest: 0,
     /** Bumped by the notes workspace's "From a song..." while ACE Music is the engine: the form picks the file. */
@@ -236,6 +276,70 @@ export const useAceMusicStore = defineStore('aceMusic', {
       this.taken = null
       if (undo) this.requestInsert(undo, { flash: true })
     },
+    /** Chooses the singer: a cover is set aside, and "Sing to these notes" ends (a singer sings no given notes). */
+    setSinger(s: AmSinger) {
+      if (this.coverSource) this.singerCover = this.coverSource
+      this.coverSource = null
+      this.remixSource = null
+      this.taken = null
+      this.singer = { ...s }
+    },
+    /** Takes the singer off. `restore`: the cover set aside for it comes back (not when something else takes its place). */
+    removeSinger(restore = true) {
+      const cover = this.singerCover
+      this.singer = null
+      this.singerCover = null
+      if (restore && cover && !this.coverSource) this.coverSource = cover
+    },
+    /** Chooses the cover's track and leaves the style and the words as they are (a track's own "Cover" brings its words:
+     *  requestCover). Undone by the insert's "Put back". */
+    takeCover(src: AmCoverSource) {
+      this.requestInsert({ cover: { ...src }, duration: null }, { undoable: true })
+    },
+    setStyleRef(s: AmStyleRef) {
+      this.styleRef = { ...s }
+    },
+    removeStyleRef() {
+      this.styleRef = null
+    },
+    /** What an insert would change of the singer, the sound and the cover, for its undo snapshot. */
+    singerSnapshot(p: Partial<AmGenerateParams>): Partial<AmGenerateParams> {
+      const snap: Partial<AmGenerateParams> = {}
+      if (p.voice !== undefined || p.melody === 'notes') snap.voice = this.singer ? { ...this.singer } : null
+      const cover = this.coverSource ?? this.singerCover
+      if (cover) snap.cover = { ...cover }
+      else if (p.cover) snap.cover = null
+      if (p.styleRef !== undefined) snap.styleRef = this.styleRef ? { ...this.styleRef } : null
+      if (p.keptPlan !== undefined || this.keptPlan) snap.keptPlan = this.keptPlan ? { ...this.keptPlan } : null
+      if (p.remix !== undefined || this.remixSource) snap.remix = this.remixSource ? { ...this.remixSource } : null
+      return snap
+    },
+    /** The singer, the sound and the cover of an insert. Notes sent here to be sung take the singer off. */
+    applySinger(p: Partial<AmGenerateParams>, undoable: boolean) {
+      // a take's settings are for a song of its own: not a cover of another track
+      if (undoable) { this.coverSource = null; this.singerCover = null; this.remixSource = null }
+      if (p.voice) this.setSinger(p.voice)
+      else if (p.voice === null || p.melody === 'notes') this.removeSinger(false)
+      if (p.styleRef !== undefined) this.styleRef = p.styleRef ? { ...p.styleRef } : null
+      if (p.keptPlan !== undefined) this.keptPlan = p.keptPlan ? { ...p.keptPlan } : null
+      if (p.cover === null) { this.coverSource = null; this.singerCover = null }
+      if (p.cover) {
+        if (this.singer) this.singerCover = { ...p.cover }
+        else this.coverSource = { ...p.cover }
+      }
+      if (p.remix) this.setRemix(p.remix)
+      else if (p.remix === null || p.voice || p.cover || p.melody === 'notes') this.remixSource = null
+    },
+    /** Chooses the song to remix: its notes are the melody, so a cover and a singer go. */
+    setRemix(r: RemixSource) {
+      this.coverSource = null
+      this.removeSinger(false)
+      this.taken = null
+      this.remixSource = { ...r }
+    },
+    removeRemix() {
+      this.remixSource = null
+    },
     /** The line of "From a song" goes (the engine switched, a while passed). A running transcription keeps its own. */
     clearTranscribeStatus() {
       if (saidTimer) clearTimeout(saidTimer)
@@ -271,6 +375,7 @@ export const useAceMusicStore = defineStore('aceMusic', {
         ws.from = { kind: 'track', title: fileTitle(file.name) }
         ws.sing()
         this.coverSource = null
+        this.singerCover = null
         if (before) this.insertUndo = before
         this.transcribeStage = 'done'
       } catch (err) {
@@ -310,6 +415,8 @@ export const useAceMusicStore = defineStore('aceMusic', {
       this.pendingUndoable = false
       this.pendingFlash = false
       this.pendingNewSong = false
+      this.removeSinger(false)
+      this.remixSource = null
       this.coverSource = { ...src }
       this.pendingInsert = { lyrics, caption: '' }
     },
@@ -359,7 +466,9 @@ export const useAceMusicStore = defineStore('aceMusic', {
       if (isNum(p.bpm)) request.bpm = p.bpm
       if (p.keyscale?.trim()) request.keyscale = p.keyscale.trim()
       if (isNum(p.timesignature)) request.timesignature = p.timesignature
-      if (p.coverOf != null) request.cover_of = p.coverOf
+      // a singer: no given notes and no cover, and `abc` is not sent: the engine turns it on by itself
+      if (p.voice) request.voice = { track_id: p.voice.trackId, start: p.voice.start, lyrics: p.voice.lyrics }
+      else if (p.coverOf != null) Object.assign(request, { cover_of: p.coverOf }, coverOptionsRequest(p.cover ?? {}))
       else if (p.melody === 'notes' && p.score?.trim()) {
         // nothing to sing (no words, or section tags alone): the engine would sing the notes' vocal melody without
         // words, so the vocal voice goes empty
@@ -378,11 +487,39 @@ export const useAceMusicStore = defineStore('aceMusic', {
       if (isNum(p.steps)) request.steps = p.steps
       if (isNum(p.cfgScale)) request.cfg_scale = p.cfgScale
       if (p.streaming === false) request.streaming = false
-      if (p.lockCaption) request.lock_caption = true
+      // a plan's own description is followed word for word already
+      if (p.planCaption?.trim()) request.plan_caption = p.planCaption.trim()
+      else if (p.lockCaption) request.lock_caption = true
+      if (p.language) request.language = p.language
+      if (p.styleRef) request.style = styleRequest(p.styleRef)
+      if (p.hissyfilter) request.hissyfilter = p.hissyfilter
+      if (p.remix) applyRemix(request, p.remix)
       const params: Record<string, unknown> = { caption: p.caption, duration: p.duration ?? undefined, seed: p.seed ?? undefined }
-      for (const k of ['bpm', 'keyscale', 'timesignature', 'cover_of', 'abc', 'sampler', 'steps', 'cfg_scale', 'streaming', 'lock_caption'] as const) {
+      for (const k of ['bpm', 'keyscale', 'timesignature', 'cover_of', 'abc', 'sampler', 'steps', 'cfg_scale', 'streaming', 'lock_caption',
+        'plan_caption', 'language', 'hissyfilter', 'score_octaves', 'score_semitones', 'score_bpm', 'score_chords'] as const) {
         if (request[k] != null) params[k] = request[k]
       }
+      if (p.remix) {
+        params.remix_of = p.remix.trackId
+        params.remix_title = p.remix.title
+        if (request.score_chords === false) params.score_chords = false
+      }
+      // the engine's words for the passage replace `voice` once it is made; the title is only ours
+      if (request.voice && p.voice) {
+        params.voice = { track_id: p.voice.trackId, start: p.voice.start, end: p.voice.end, lyrics: p.voice.lyrics }
+        if (p.voice.title) params.voice_title = p.voice.title
+      }
+      // `style_ref`: a take's `style` is its description
+      if (p.styleRef) {
+        params.style_ref = { ...styleRequest(p.styleRef), end: p.styleRef.end }
+        if (p.styleRef.title) params.style_title = p.styleRef.title
+      }
+      if (request.cover_of != null && p.cover?.title) params.cover_title = p.cover.title
+      const loraJob = (l?: AmDitLora | null) => (l?.path ? { path: l.path, scale: l.scale, name: loraName(l.path) } : null)
+      const lora = loraJob(p.ditLora)
+      if (lora) params.dit_lora = lora
+      const lmLora = loraJob(p.lmLora)
+      if (lmLora) params.lm_lora = lmLora
       if (request.score) {
         params.by_notes = true
         // the score sent has no notes in either voice (a song without words over notes with no instrument part): only
@@ -393,12 +530,12 @@ export const useAceMusicStore = defineStore('aceMusic', {
       await useGenQueueStore().submit('ace_music', [{
         request,
         takes: p.count,
-        save: { title: defaultTitle({ lyrics: p.lyrics, style: p.caption }), lyrics: p.lyrics, style: p.caption, params: plain(params) },
+        save: { title: defaultTitle({ lyrics: p.lyrics, style: p.caption }), lyrics: p.lyrics, style: p.caption, params: plain(params), ...(lora ? { dit_lora: lora } : {}), ...(lmLora ? { lm_lora: lmLora } : {}) },
       }])
     },
     /** A new take that keeps the start of this one (seconds of audio, or the opening bars of its score) and writes the
      *  rest again; the caption and the lyrics come from the take. */
-    async retake(job: Pick<AmJob, 'title' | 'caption' | 'lyrics' | 'dbId'>, cut: { seconds: number } | { abcPrefix: string }, seed: number | null) {
+    async retake(job: Pick<AmJob, 'title' | 'caption' | 'lyrics' | 'dbId'> & Partial<Pick<AmJob, 'params'>>, cut: { seconds: number } | { abcPrefix: string }, seed: number | null) {
       if (job.dbId == null) return
       const retake: Record<string, unknown> = { track_id: job.dbId }
       if ('seconds' in cut) retake.seconds = Math.round(cut.seconds * 100) / 100
@@ -406,6 +543,9 @@ export const useAceMusicStore = defineStore('aceMusic', {
       const request: Record<string, unknown> = { caption: job.caption, lyrics: job.lyrics, retake }
       if (seed != null) request.seed = seed
       const from = 'seconds' in cut ? { retake_seconds: retake.seconds } : { retake_bars: true }
+      // the engine keeps the take's singer: said on the new take's row while it is made too
+      const singer = singerFromParams(job.params)
+      if (singer) Object.assign(from, { voice: job.params?.voice, voice_title: singer.title || undefined })
       await useGenQueueStore().submit('ace_music', [{
         request,
         takes: 1,

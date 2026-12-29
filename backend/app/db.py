@@ -171,6 +171,52 @@ def get_db() -> sqlite3.Connection:
             """
         )
         _db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs(status, id);")
+        # ACE Music singers by reference (app/ace_music_voice.py). A track's copy in the engine's own library, with its
+        # separated vocal; one copy serves every clip of the track. No foreign key: a purged track's copy still has to
+        # be found to be removed (_forget_voice_songs).
+        _db.execute(
+            "CREATE TABLE IF NOT EXISTS ace_music_voice_songs (track_id INTEGER PRIMARY KEY, song_id TEXT NOT NULL,"
+            " created_at TEXT NOT NULL)"
+        )
+        # The clips prepared: what was asked (req_start NULL: the engine chose the passage, req_lyrics '': the words
+        # were recognised) and what the engine made of it.
+        _db.execute(
+            "CREATE TABLE IF NOT EXISTS ace_music_voices ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " track_id INTEGER NOT NULL,"
+            " req_start REAL,"
+            " req_lyrics TEXT NOT NULL DEFAULT '',"
+            " start REAL NOT NULL,"
+            " end REAL NOT NULL,"
+            " lyrics TEXT NOT NULL,"
+            " used_at TEXT NOT NULL)"
+        )
+        _db.execute("CREATE INDEX IF NOT EXISTS idx_ace_music_voices_track ON ace_music_voices(track_id);")
+        if "kind" not in {r["name"] for r in _db.execute("PRAGMA table_info(ace_music_voices)").fetchall()}:
+            # what is taken from the passage: its singer ("voice") or its sound ("style", without words)
+            _db.execute("ALTER TABLE ace_music_voices ADD COLUMN kind TEXT NOT NULL DEFAULT 'voice'")
+        if "encoded_at" not in {r["name"] for r in _db.execute("PRAGMA table_info(ace_music_voice_songs)").fetchall()}:
+            # since when the engine can edit the copy (app/ace_music_edit.py); NULL: its audio is not encoded
+            _db.execute("ALTER TABLE ace_music_voice_songs ADD COLUMN encoded_at TEXT")
+        if "audio_key" not in {r["name"] for r in _db.execute("PRAGMA table_info(ace_music_voice_songs)").fetchall()}:
+            # the file the copy was made of (ace_music_studio.audio_key); NULL: not noted
+            _db.execute("ALTER TABLE ace_music_voice_songs ADD COLUMN audio_key TEXT")
+        # The words recognised in a track with their times (app/ace_music_studio.py), and the parts another separation
+        # model split it into, beside stems_json: that one holds the four names every page knows.
+        _db.execute(
+            "CREATE TABLE IF NOT EXISTS track_words (track_id INTEGER PRIMARY KEY, audio_key TEXT NOT NULL, asked TEXT,"
+            " language TEXT, model TEXT, lines_json TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        _db.execute(
+            "CREATE TABLE IF NOT EXISTS track_splits (track_id INTEGER NOT NULL, model TEXT NOT NULL, audio_key TEXT NOT NULL,"
+            " license TEXT, files_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (track_id, model))"
+        )
+        if "tally_of" not in {r["name"] for r in _db.execute("PRAGMA table_info(track_words)").fetchall()}:
+            # how many lines of the lyrics are hard to hear, for the track lists, and the lyrics it was counted for
+            # (ace_music_studio.tallies)
+            _db.execute("ALTER TABLE track_words ADD COLUMN bad INTEGER")
+            _db.execute("ALTER TABLE track_words ADD COLUMN total INTEGER")
+            _db.execute("ALTER TABLE track_words ADD COLUMN tally_of TEXT")
         # files of deleted tracks that could not be removed (locked on Windows, ...): retried at startup
         _db.execute(
             "CREATE TABLE IF NOT EXISTS pending_deletions (path TEXT PRIMARY KEY, is_dir INTEGER NOT NULL DEFAULT 0,"
@@ -188,6 +234,10 @@ def model_dir(model: str) -> Path:
 
 def stems_dir(model: str, track_id: int) -> Path:
     return FILES_DIR / model / "stems" / str(track_id)
+
+
+def splits_dir(model: str, track_id: int) -> Path:
+    return FILES_DIR / model / "splits" / str(track_id)
 
 
 def midi_dir(model: str, track_id: int) -> Path:
@@ -541,6 +591,7 @@ def _remove_track_files(row: sqlite3.Row) -> list[tuple[Path, bool]]:
         targets.append((stems_dir(row["model"], track_id), True))
     if row["midi_json"]:
         targets.append((midi_dir(row["model"], track_id), True))
+    targets.append((splits_dir(row["model"], track_id), True))
     return [(p, is_dir) for p, is_dir in dict.fromkeys(targets) if not _remove_path(p, is_dir)]
 
 
@@ -549,6 +600,7 @@ def _remove_files_of(rows: list[sqlite3.Row]) -> None:
     and retried at the next start (retry_pending_deletions)."""
     failed = [f for row in rows for f in _remove_track_files(row)]
     failed += _remove_ace_music_sessions(rows)
+    _forget_studio([row["id"] for row in rows])
     if failed:
         _add_pending_deletions(failed)
 
@@ -575,9 +627,17 @@ def _remove_ace_music_sessions(rows: list[sqlite3.Row]) -> list[tuple[Path, bool
     from . import ace_music_sessions
 
     ids = {sid for row in rows if row["model"] == "ace_music" and (sid := ace_music_sessions.session_id_of(row["params_json"]))}
-    if not ids:
-        return []
-    ids -= _sessions_still_named(ids)
+    if ids:
+        ids -= _sessions_still_named(ids)
+    # the copies the engine made of the purged tracks to take their singer (takes made with it keep their own clip)
+    ids |= set(_forget_voice_songs([row["id"] for row in rows]))
+    return _remove_session_dirs(ids)
+
+
+def _remove_session_dirs(ids: set[str]) -> list[tuple[Path, bool]]:
+    """Removes these sessions of the ACE Music service; what cannot go now is returned as (path, is_dir)."""
+    from . import ace_music_sessions
+
     targets = [p for sid in sorted(ids) if (p := ace_music_sessions.session_dir(sid)) is not None
                and ace_music_sessions.is_session_dir(p)]
     if not targets:
@@ -585,6 +645,230 @@ def _remove_ace_music_sessions(rows: list[sqlite3.Row]) -> list[tuple[Path, bool
     if ace_music_sessions.library_in_use():
         return [(p, True) for p in targets]
     return [(p, True) for p in targets if not _remove_path(p, True)]
+
+
+def discard_ace_music_session(session_id: str) -> None:
+    """Removes a session of the ACE Music service that no track names (a plan made to be read) - at the next start
+    when the service runs now."""
+    _discard_songs({session_id} - _sessions_still_named({session_id}))
+
+
+# ---------------------------------------------------------------- ACE Music singers and styles (app/ace_music_voice.py)
+
+@_locked
+def get_voice_song(track_id: int) -> Optional[str]:
+    """The engine's own song id of a track's copy, or None. The engine may have lost it: ask it before use."""
+    row = get_db().execute("SELECT song_id FROM ace_music_voice_songs WHERE track_id = ?", (track_id,)).fetchone()
+    return row["song_id"] if row else None
+
+
+@_locked
+def set_voice_song(track_id: int, song_id: str) -> None:
+    db = get_db()
+    db.execute("INSERT OR REPLACE INTO ace_music_voice_songs (track_id, song_id, created_at) VALUES (?, ?, ?)",
+               (track_id, song_id, _now()))
+    db.commit()
+
+
+@_locked
+def voice_song_key(track_id: int) -> Optional[str]:
+    row = get_db().execute("SELECT audio_key FROM ace_music_voice_songs WHERE track_id = ?", (track_id,)).fetchone()
+    return row["audio_key"] if row else None
+
+
+@_locked
+def set_voice_song_key(track_id: int, key: str) -> None:
+    db = get_db()
+    db.execute("UPDATE ace_music_voice_songs SET audio_key = ? WHERE track_id = ?", (key, track_id))
+    db.commit()
+
+
+# ---------------------------------------------------------------- words and separations (app/ace_music_studio.py)
+
+@_locked
+def get_words(track_id: int) -> Optional[sqlite3.Row]:
+    return get_db().execute("SELECT * FROM track_words WHERE track_id = ?", (track_id,)).fetchone()
+
+
+@_locked
+def save_words(track_id: int, key: str, asked: Optional[str], language: Optional[str], model: Optional[str], lines: list[dict]) -> None:
+    db = get_db()
+    db.execute("INSERT OR REPLACE INTO track_words (track_id, audio_key, asked, language, model, lines_json, created_at)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?)", (track_id, key, asked, language, model, json.dumps(lines, ensure_ascii=False), _now()))
+    db.commit()
+
+
+@_locked
+def list_words_tallies() -> list[sqlite3.Row]:
+    """Every track with recognised words, without the words."""
+    return get_db().execute("SELECT track_id, audio_key, language, created_at, bad, total, tally_of FROM track_words").fetchall()
+
+
+@_locked
+def words_lines(track_ids: list[int]) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for at in range(0, len(track_ids), 500):
+        some = track_ids[at:at + 500]
+        out.update((r["track_id"], r["lines_json"]) for r in get_db().execute(
+            f"SELECT track_id, lines_json FROM track_words WHERE track_id IN ({','.join('?' * len(some))})", some).fetchall())
+    return out
+
+
+@_locked
+def save_words_tallies(rows: list[tuple[int, int, str, int, str]]) -> None:
+    """[(bad, total, tally_of, track_id, created_at)]; words recognised again meanwhile are left alone."""
+    db = get_db()
+    db.executemany("UPDATE track_words SET bad = ?, total = ?, tally_of = ? WHERE track_id = ? AND created_at = ?", rows)
+    db.commit()
+
+
+@_locked
+def list_splits(track_id: int) -> list[sqlite3.Row]:
+    return get_db().execute("SELECT * FROM track_splits WHERE track_id = ? ORDER BY created_at DESC, model", (track_id,)).fetchall()
+
+
+@_locked
+def get_split(track_id: int, model: str) -> Optional[sqlite3.Row]:
+    return get_db().execute("SELECT * FROM track_splits WHERE track_id = ? AND model = ?", (track_id, model)).fetchone()
+
+
+@_locked
+def save_split(track_id: int, model: str, key: str, license: Optional[str], files: dict[str, str]) -> None:
+    db = get_db()
+    db.execute("INSERT OR REPLACE INTO track_splits (track_id, model, audio_key, license, files_json, created_at)"
+               " VALUES (?, ?, ?, ?, ?, ?)", (track_id, model, key, license, json.dumps(files, ensure_ascii=False), _now()))
+    db.commit()
+
+
+@_locked
+def drop_split(track_id: int, model: str) -> None:
+    db = get_db()
+    db.execute("DELETE FROM track_splits WHERE track_id = ? AND model = ?", (track_id, model))
+    db.commit()
+
+
+@_locked
+def _forget_studio(track_ids: list[int]) -> None:
+    db = get_db()
+    for t in track_ids:
+        db.execute("DELETE FROM track_words WHERE track_id = ?", (t,))
+        db.execute("DELETE FROM track_splits WHERE track_id = ?", (t,))
+    db.commit()
+
+
+@_locked
+def voice_song_encoded(track_id: int) -> bool:
+    """The engine has encoded the track's copy, so it can be edited."""
+    return get_db().execute("SELECT 1 FROM ace_music_voice_songs WHERE track_id = ? AND encoded_at IS NOT NULL",
+                            (track_id,)).fetchone() is not None
+
+
+@_locked
+def set_voice_song_encoded(track_id: int, encoded: bool) -> None:
+    db = get_db()
+    db.execute("UPDATE ace_music_voice_songs SET encoded_at = ? WHERE track_id = ?", (_now() if encoded else None, track_id))
+    db.commit()
+
+
+@_locked
+def find_voice(track_id: int, start: Optional[float], lyrics: str, kind: str = "voice") -> Optional[sqlite3.Row]:
+    """The prepared clip for this request: the same one asked before, or the start and words a clip came out with
+    (what a form sends back after a preview, or a take's saved settings)."""
+    return get_db().execute(
+        "SELECT * FROM ace_music_voices WHERE track_id = ? AND kind = ? AND ((req_start IS ? AND req_lyrics = ?)"
+        " OR (start = ? AND (lyrics = ? OR (? = '' AND req_lyrics = '')))) ORDER BY used_at DESC, id DESC LIMIT 1",
+        (track_id, kind, start, lyrics, start, lyrics, lyrics)).fetchone()
+
+
+@_locked
+def save_voice(track_id: int, req_start: Optional[float], req_lyrics: str, start: float, end: float, lyrics: str,
+               kind: str = "voice") -> int:
+    db = get_db()
+    db.execute("DELETE FROM ace_music_voices WHERE track_id = ? AND kind = ? AND req_start IS ? AND req_lyrics = ?",
+               (track_id, kind, req_start, req_lyrics))
+    cur = db.execute(
+        "INSERT INTO ace_music_voices (track_id, kind, req_start, req_lyrics, start, end, lyrics, used_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (track_id, kind, req_start, req_lyrics, start, end, lyrics, _now()))
+    db.commit()
+    return cur.lastrowid
+
+
+@_locked
+def touch_voice(voice_id: int) -> None:
+    db = get_db()
+    db.execute("UPDATE ace_music_voices SET used_at = ? WHERE id = ?", (_now(), voice_id))
+    db.commit()
+
+
+@_locked
+def list_voices(limit: int = 50, kind: str = "voice") -> list[dict[str, Any]]:
+    """The prepared singers (or styles: without words), last used first: one per passage of a track (the words may have been corrected since the
+    first try: the last ones count). Tracks in the trash are left out."""
+    out: dict[tuple[int, float], dict[str, Any]] = {}
+    for r in get_db().execute(
+            "SELECT v.*, t.title FROM ace_music_voices v JOIN tracks t ON t.id = v.track_id WHERE t.deleted_at IS NULL"
+            " AND v.kind = ? ORDER BY v.used_at DESC, v.id DESC", (kind,)).fetchall():
+        keys = ("id", "track_id", "title", "start", "end", *(("lyrics",) if kind == "voice" else ()), "used_at")
+        out.setdefault((r["track_id"], r["start"]), {k: r[k] for k in keys})
+    return list(out.values())[:limit]
+
+
+@_locked
+def _drop_voice(voice_id: int, kind: str) -> Optional[set[str]]:
+    db = get_db()
+    row = db.execute("SELECT * FROM ace_music_voices WHERE id = ? AND kind = ?", (voice_id, kind)).fetchone()
+    if row is None:
+        return None
+    db.execute("DELETE FROM ace_music_voices WHERE track_id = ? AND kind = ? AND start = ?", (row["track_id"], kind, row["start"]))
+    db.commit()
+    return _unused_voice_song(row["track_id"])
+
+
+@_locked
+def _unused_voice_song(track_id: int) -> set[str]:
+    """Forgets the track's copy when nothing needs it any more: no singer or style on it, and not encoded to be edited."""
+    if (get_db().execute("SELECT 1 FROM ace_music_voices WHERE track_id = ? LIMIT 1", (track_id,)).fetchone()
+            or voice_song_encoded(track_id)):
+        return set()
+    return set(_forget_voice_songs([track_id]))
+
+
+def _discard_songs(songs: set[str]) -> None:
+    failed = _remove_session_dirs(songs)
+    if failed:
+        _add_pending_deletions(failed)
+
+
+def delete_voice(voice_id: int, kind: str = "voice") -> bool:
+    """Forgets a prepared singer or style (the passage, with every version of its words). With the track's last one the
+    copy in the engine's library goes too, unless it is encoded to be edited - at the next start when the service runs
+    now. False when there is none."""
+    songs = _drop_voice(voice_id, kind)
+    if songs is None:
+        return False
+    _discard_songs(songs)
+    return True
+
+
+def forget_encoded(track_id: int) -> bool:
+    """The track's copy is no longer kept to be edited; it goes when no singer or style is on it. False: it was not."""
+    if not voice_song_encoded(track_id):
+        return False
+    set_voice_song_encoded(track_id, False)
+    _discard_songs(_unused_voice_song(track_id))
+    return True
+
+
+@_locked
+def _forget_voice_songs(track_ids: list[int]) -> list[str]:
+    """Drops the singers of these tracks; returns the engine's song ids that are no longer used."""
+    db = get_db()
+    songs = [s for t in track_ids if (s := get_voice_song(t))]
+    for t in track_ids:
+        db.execute("DELETE FROM ace_music_voices WHERE track_id = ?", (t,))
+        db.execute("DELETE FROM ace_music_voice_songs WHERE track_id = ?", (t,))
+    db.commit()
+    return songs
 
 
 @_locked

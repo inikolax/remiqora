@@ -20,7 +20,7 @@ window.STRINGS['ja'] = {
   'comp.demucs': 'ステム分離：Demucs 環境', 'comp.weights': 'YuE2、SheetSage2、MuScriptor のモデル',
   'comp.stable-audio': 'Stable Audio 3：Python 環境', 'comp.sa3-models': 'Stable Audio 3：モデル', 'comp.prompt-assistant': 'プロンプトアシスタント：Python 環境',
   'comp.cover-server': 'アルバムカバー：画像エンジン（stable-diffusion.cpp）', 'comp.cover-models': 'アルバムカバー：Z-Image Turbo モデル',
-  'comp.ace-music-bin': 'ACE Music：サービス', 'comp.ace-music-env': 'ACE Music：ソースコードと Python 環境', 'comp.ace-music-models': 'ACE Music：モデル',
+  'comp.ace-music-bin': 'ACE Music：サービス', 'comp.ace-music-audiocpp': 'ACE Music：audio.cpp', 'comp.ace-music-env': 'ACE Music：ソースコードと Python 環境', 'comp.ace-music-models': 'ACE Music：モデル',
   'status.done': '完了', 'status.queued': '待機中', 'status.skipped': 'スキップ', 'status.working': '実行中', 'status.error': 'エラー',
   'done.title': '準備が整いました',
   'done.lead': '音楽の生成、トラックのステム分離、エディターでのミックスができます。',

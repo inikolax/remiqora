@@ -20,7 +20,7 @@ window.STRINGS['fa'] = {
   'comp.demucs': 'جداسازی استم: محیط Demucs', 'comp.weights': 'مدل‌های YuE2، SheetSage2 و MuScriptor',
   'comp.stable-audio': 'Stable Audio 3: محیط Python', 'comp.sa3-models': 'Stable Audio 3: مدل‌ها', 'comp.prompt-assistant': 'دستیار پرامپت: محیط Python',
   'comp.cover-server': 'کاور آلبوم: موتور تصویر (stable-diffusion.cpp)', 'comp.cover-models': 'کاور آلبوم: مدل Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: سرویس', 'comp.ace-music-env': 'ACE Music: کد منبع و محیط Python', 'comp.ace-music-models': 'ACE Music: مدل‌ها',
+  'comp.ace-music-bin': 'ACE Music: سرویس', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: کد منبع و محیط Python', 'comp.ace-music-models': 'ACE Music: مدل‌ها',
   'status.done': 'انجام شد', 'status.queued': 'در صف', 'status.skipped': 'رد شد', 'status.working': 'در حال انجام', 'status.error': 'خطا',
   'done.title': 'همه‌چیز آماده است',
   'done.lead': 'می‌توانید موسیقی تولید کنید، قطعه‌ها را به استم تقسیم کنید و در ویرایشگر میکس کنید.',

@@ -159,3 +159,175 @@ test('downloadFile gives up at once on HTTP 404 instead of retrying', async () =
   await assert.rejects(downloadFile({ url: 'http://x/y', dest: path.join(tmp(), 'n.bin'), sha256: SHA, retries: 4, backoffMs: 1, fetchImpl }), /HTTP 404/);
   assert.equal(calls, 1);
 });
+
+// ---- slow sources, mirrors, replaced files (backend/tests/test_fetcher.py has the same cases for the Python side)
+const { TUNING, crawls, loadMirrors, mirrorsOf } = require('../src/bootstrap/download');
+
+/** A server of `body` that can be slow (bytes/s, for the first `slowFirst` requests), lie, or answer an error. */
+function source({ body = BODY, etag = '"v1"', status = 200, rate = 0, slowFirst = Infinity, ranges = true } = {}) {
+  const seen = [];
+  const state = { status };
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers);
+    if (state.status !== 200) { res.writeHead(state.status, { 'Content-Length': 0 }); res.end(); return; }
+    const m = /bytes=(\d+)-/.exec(req.headers.range || '');
+    const fresh = !req.headers['if-range'] || req.headers['if-range'] === etag;
+    const start = ranges && m && fresh ? Number(m[1]) : 0;
+    const rest = body.subarray(start);
+    res.writeHead(start ? 206 : 200, { 'Content-Length': rest.length, ETag: etag, ...(start ? { 'Content-Range': `bytes ${start}-${body.length - 1}/${body.length}` } : {}) });
+    if (!rate || seen.length > slowFirst) { res.end(rest); return; }
+    const step = Math.ceil(rate / 20);
+    let at = 0;
+    const timer = setInterval(() => { res.write(rest.subarray(at, at + step)); at += step; if (at >= rest.length) { clearInterval(timer); res.end(); } }, 50);
+    res.on('close', () => clearInterval(timer));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
+    const base = `http://127.0.0.1:${server.address().port}/`;
+    resolve({ seen, state, base, url: `${base}f.bin`, close: () => { server.closeAllConnections(); server.close(); } });
+  }));
+}
+const BIG = crypto.randomBytes(3_000_000);
+const BIG_SHA = crypto.createHash('sha256').update(BIG).digest('hex');
+const DEAD = 'http://127.0.0.1:9/'; // nothing listens there
+
+async function quick(t, tuning = {}) {
+  const was = { ...TUNING };
+  Object.assign(TUNING, { windowMs: 300, timeoutMs: 3000, ...tuning });
+  t.after(() => Object.assign(TUNING, was));
+}
+
+test('a connection that crawls is left for another one, from where it was (issue 95)', async (t) => {
+  await quick(t);
+  const s = await source({ body: BIG, rate: 370_000, slowFirst: 1 });
+  t.after(s.close);
+  const dest = path.join(tmp(), 'a.bin');
+  const began = Date.now();
+  await downloadFile({ url: s.url, dest, sha256: BIG_SHA, bytes: BIG.length });
+  assert.ok(Date.now() - began < 4000, 'about 8 s at the speed of the first connection');
+  assert.ok(fs.readFileSync(dest).equals(BIG));
+  assert.match(s.seen[1].range, /^bytes=[1-9]/);
+});
+
+test('a slow line everywhere is kept instead of going round for ever', async (t) => {
+  await quick(t);
+  const s = await source({ rate: 200_000 });
+  const m = await source({ rate: 150_000 });
+  t.after(s.close); t.after(m.close);
+  const dest = path.join(tmp(), 'a.bin');
+  await downloadFile({ url: s.url, dest, sha256: SHA, mirrors: { [s.base]: [m.base] } });
+  assert.ok(fs.readFileSync(dest).equals(BODY));
+  assert.ok(s.seen.length + m.seen.length <= 5, `${s.seen.length} + ${m.seen.length} requests`);
+});
+
+test('the system curl gives the same bytes and resumes', async (t) => {
+  await quick(t);
+  const s = await source();
+  t.after(s.close);
+  const dest = path.join(tmp(), 'a.bin');
+  fs.writeFileSync(`${dest}.part`, BODY.subarray(0, 100_001));
+  await downloadFile({ url: s.url, dest, sha256: SHA, fetchImpl: async () => { throw new Error('off'); } });
+  assert.ok(fs.readFileSync(dest).equals(BODY));
+  assert.equal(s.seen.at(-1).range, 'bytes=100001-');
+});
+
+test('a dead host gives way to a mirror; without a sha256 or with "official" it does not', async (t) => {
+  await quick(t);
+  const m = await source();
+  t.after(m.close);
+  const mirrors = { [DEAD]: [m.base] };
+  const opts = { url: `${DEAD}f.bin`, mirrors, retries: 0, backoffMs: 1 };
+  const dest = path.join(tmp(), 'a.bin');
+  await assert.rejects(downloadFile({ ...opts, dest }), /127\.0\.0\.1:9: .*\nCheck the internet connection/s);
+  await assert.rejects(downloadFile({ ...opts, dest, sha256: SHA, source: 'official' }), /Mirrors are switched off/);
+  assert.equal(m.seen.length, 0);
+  await downloadFile({ ...opts, dest, sha256: SHA });
+  assert.ok(fs.readFileSync(dest).equals(BODY));
+  assert.equal(m.seen[0].authorization, undefined);
+});
+
+test('a mirror that sends another file is thrown away and the next one is asked', async (t) => {
+  await quick(t);
+  const bad = await source({ body: Buffer.alloc(BODY.length, 'z') });
+  const good = await source();
+  t.after(bad.close); t.after(good.close);
+  const dest = path.join(tmp(), 'a.bin');
+  const opts = { url: `${DEAD}f.bin`, dest, sha256: SHA, bytes: BODY.length, retries: 0, backoffMs: 1 };
+  await assert.rejects(downloadFile({ ...opts, mirrors: { [DEAD]: [bad.base] } }), /\(mirror\): sent a file that does not match/);
+  assert.deepEqual(fs.readdirSync(path.dirname(dest)), []);
+  await downloadFile({ ...opts, mirrors: { [DEAD]: [bad.base, good.base] } });
+  assert.ok(fs.readFileSync(dest).equals(BODY));
+});
+
+test('a mirror that cannot continue a download does not cost what is there', async (t) => {
+  await quick(t);
+  const page = await source({ body: Buffer.from('<html>later</html>'), ranges: false });
+  t.after(page.close);
+  const dest = path.join(tmp(), 'a.bin');
+  fs.writeFileSync(`${dest}.part`, BIG.subarray(0, 2_000_000));
+  await assert.rejects(downloadFile({ url: `${DEAD}f.bin`, dest, sha256: BIG_SHA, bytes: BIG.length, mirrors: { [DEAD]: [page.base] }, retries: 0, backoffMs: 1 }),
+    /the download continues from 2 MB/);
+  assert.equal(fs.statSync(`${dest}.part`).size, 2_000_000);
+});
+
+test('a partial file is used only for the file and version it belongs to', async (t) => {
+  await quick(t);
+  const s = await source({ etag: '"v2"' });
+  t.after(s.close);
+  const start = (note) => {
+    const dest = path.join(tmp(), 'a.bin');
+    fs.writeFileSync(`${dest}.part`, Buffer.alloc(1000, 'x'));
+    if (note) fs.writeFileSync(`${dest}.part.json`, JSON.stringify(note));
+    return dest;
+  };
+  // another sha256 is wanted now: dropped without asking for a range
+  let dest = start({ url: s.url, sha256: '0'.repeat(64), etag: '"v2"' });
+  await downloadFile({ url: s.url, dest, sha256: SHA });
+  assert.equal(s.seen.at(-1).range, undefined);
+  // the source replaced the file: it sends the whole new one
+  dest = start({ url: s.url, sha256: null, etag: '"v1"' });
+  await downloadFile({ url: s.url, dest });
+  assert.equal(s.seen.at(-1)['if-range'], '"v1"');
+  assert.ok(fs.readFileSync(dest).equals(BODY));
+  // no sha256 and no record of what it is: from the start
+  dest = start(null);
+  await downloadFile({ url: s.url, dest });
+  assert.equal(s.seen.at(-1).range, undefined);
+  assert.ok(fs.readFileSync(dest).equals(BODY));
+  assert.deepEqual(fs.readdirSync(path.dirname(dest)), ['a.bin']);
+});
+
+test('another size at the source is said before anything is downloaded', async (t) => {
+  await quick(t);
+  const s = await source();
+  t.after(s.close);
+  await assert.rejects(downloadFile({ url: s.url, dest: path.join(tmp(), 'a.bin'), sha256: SHA, bytes: 5 }), /replaced at its source/);
+  assert.equal(s.seen.length, 1);
+});
+
+test('progress is reported a few times a second, not on every chunk', async (t) => {
+  const s = await source({ rate: 300_000 });
+  t.after(s.close);
+  let calls = 0;
+  await downloadFile({ url: s.url, dest: path.join(tmp(), 'a.bin'), sha256: SHA, onProgress: () => { calls++; } });
+  assert.ok(calls >= 3 && calls <= 9, `${calls} reports in about a second`);
+});
+
+test('crawls: dead or slow is true, an answer that a mirror would not better is false', async (t) => {
+  const slow = await source({ rate: 60_000 });
+  const missing = await source({ status: 404 });
+  const fine = await source();
+  for (const s of [slow, missing, fine]) t.after(s.close);
+  assert.equal(await crawls(`${DEAD}x`), true);
+  assert.equal(await crawls(slow.url, { ms: 500 }), true);
+  assert.equal(await crawls(missing.url), false);
+  assert.equal(await crawls(fine.url), false);
+});
+
+test('the mirror list is the backend\'s, https only, and maps every kind of address', () => {
+  const mirrors = loadMirrors(path.join(__dirname, '..', '..', 'backend'));
+  assert.ok(Object.keys(mirrors).length >= 4);
+  for (const [base, others] of Object.entries(mirrors)) for (const u of [base, ...others]) assert.match(u, /^https:\/\/.+\/$/);
+  assert.equal(mirrorsOf('https://huggingface.co/a/b/resolve/main/c', mirrors)[0], 'https://hf-mirror.com/a/b/resolve/main/c');
+  assert.deepEqual(mirrorsOf('https://example.org/x', mirrors), []);
+  assert.deepEqual(loadMirrors('/nowhere'), {});
+});

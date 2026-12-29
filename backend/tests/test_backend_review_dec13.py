@@ -38,7 +38,9 @@ def new_sid() -> str:
 class FakeAceMusic:
     """The ACE Music service's session API, as far as the queue uses it. A song waits "queued" while `hold` is set
     (the service's stop only notes a waiting song), then runs; a stop while it runs ends it as "stopped"; with
-    `finish` it completes after running once."""
+    `finish` it completes after running once. With `version` 0.4.3 it also has the routes a singer by reference needs
+    (upload, stems, lyrics, reference) and an edited track (song, encode); `events` are sent with a song's first
+    answer; `calls` lists the ones used, `stems_hold` keeps a separation running."""
 
     def __init__(self) -> None:
         self.status: dict[str, str] = {}
@@ -49,12 +51,98 @@ class FakeAceMusic:
         self.finish = True
         self.retake_error: str | None = None
         self.song_options = {"loop_depth": 2, "flash_precision": "4-bit"}
+        self.version = "0.1.1"
+        self.calls: list[str] = []
+        self.uploads: list[tuple[str, bytes]] = []
+        self.library: dict[str, dict] = {}  # song id -> {"state": the stems' state, "clips": the reference's}
+        self.references: list[tuple[str, dict]] = []
+        self.stems_hold = False
+        self.asr = True
+        self.heard = "recognised words"
+        self.scores = 0
+        self.events: list[dict] = []
+        self.described: list[tuple[str, dict]] = []
 
     def _new(self, options: dict) -> dict:
         sid = new_sid()
         self.status[sid] = "queued"
         self.options[sid] = dict(options)
         return {"id": sid, "status": "queued", "options": dict(options)}
+
+    def _voice_routes(self, req: httpx.Request, path: str, body: bytes) -> httpx.Response | None:
+        """The 0.4.3 routes behind a singer by reference; None for the others."""
+        if path == "/api/library/upload":
+            sid = new_sid()
+            self.uploads.append((req.headers.get("X-Filename", ""), body))
+            self.library[sid] = {"state": {"status": "none"}, "clips": {}}
+            self.calls.append("upload")
+            return httpx.Response(200, json={"id": sid, "status": "complete"})
+        m = re.fullmatch(r"/api/sessions/([0-9a-f]{32})/(stems(?:/cancel|/vocals/lyrics)?|reference|song|encode)", path)
+        if req.method == "GET" and path.rsplit("/", 1)[-1] in self.library:
+            song = self.library[path.rsplit("/", 1)[-1]]
+            self.calls.append("look")
+            return httpx.Response(200, json={"status": "complete", "song": {"encoded": True} if song.get("encoded") else {}})
+        if not m:
+            return None
+        sid, action = m.groups()
+        if sid not in self.library:
+            return httpx.Response(400, json={"error": f"No song {sid}"})
+        state, clips = self.library[sid]["state"], self.library[sid]["clips"]
+        if action == "song":
+            self.described.append((sid, json.loads(body)))
+            return httpx.Response(200, json={"id": sid})
+        if action == "encode":
+            self.calls.append("encode")
+            self.library[sid]["encoded"] = True
+            return httpx.Response(200, json={"seconds": 1.0})
+        if action == "reference":
+            if req.method == "GET":
+                self.calls.append("check")
+                return httpx.Response(200, json=clips)
+            data = json.loads(body)
+            self.references.append((sid, data))
+            self.calls.append("reference")
+            if data["kind"] == "style":
+                start = data.get("start", 40.0)
+                clips["style"] = {"start": start, "end": start + 20.0, "seconds": 20.0}
+                return httpx.Response(200, json=clips)
+            stems = state.get("stems") or []
+            if not stems:
+                return httpx.Response(400, json={"error": "Separate this song first: its vocal track is the voice"})
+            words = data.get("lyrics") or (self.heard if stems[0]["lyrics"] else "")
+            if not words:
+                return httpx.Response(400, json={"error": "Give the words sung from 1.0 to 9.0 seconds: the voice needs them"})
+            start = data.get("start", 12.32)
+            clips["voice"] = {"start": start, "end": start + 18.0, "lyrics": words, "seconds": 9.5}
+            return httpx.Response(200, json=clips)
+        if action == "stems/cancel":
+            self.calls.append("cancel")
+            state["status"] = "cancelled"
+            return httpx.Response(200, json={"cancelled": True})
+        if action == "stems/vocals/lyrics" and req.method == "GET":
+            return httpx.Response(200, json={"language": self.heard_in, "model": "qwen3-asr", "lines": []})
+        if action == "stems/vocals/lyrics":
+            self.heard_in = json.loads(body).get("language") or "English"
+            self.calls.append("asr")
+            self.asr_asked = json.loads(body)
+            state["job"] = {"kind": "asr", "track": "vocals", "status": "running"}
+        elif req.method == "POST":
+            assert json.loads(body) == {"model": "htdemucs"}
+            self.calls.append("separate")
+            state.clear()
+            state.update(status="running")
+        elif state.get("status") == "running" and not self.stems_hold:
+            # the poll after the one that saw it run finds it done
+            if state.pop("progress", None) is None:
+                state["progress"] = {"fraction": 0.5}
+            else:
+                state.update(status="complete", stems=[{"name": "drums", "lyrics": False}, {"name": "vocals", "lyrics": False}][::-1])
+        elif (state.get("job") or {}).get("status") == "running":
+            state["job"]["status"] = "complete"
+            state["stems"][0]["lyrics"] = True
+        return httpx.Response(200, json={
+            **state, "models": {"htdemucs": {"available": True}},
+            "tools": {"asr": {"qwen3-asr": {"available": True}} if self.asr else {}}})
 
     async def handler(self, req: httpx.Request) -> httpx.Response:
         body = await req.aread()
@@ -64,6 +152,10 @@ class FakeAceMusic:
         if path == "/api/sessions" and req.method == "POST":
             self.posts.append((path, json.loads(body)))
             return httpx.Response(200, json=self._new(self.song_options))
+        if path == "/api/identity":
+            return httpx.Response(200, json={"service": "acemusic", "version": self.version})
+        if self.version != "0.1.1" and (answer := self._voice_routes(req, path, body)) is not None:
+            return answer
         m = re.fullmatch(r"/api/sessions/([0-9a-z-]+)(?:/(\w+))?", path)
         if not m:
             return httpx.Response(404, json={"error": f"no route {path}"})
@@ -81,12 +173,14 @@ class FakeAceMusic:
                 st = self.status[sid] = "running"
             elif st == "running" and self.finish:
                 st = self.status[sid] = "complete"
-            return httpx.Response(200, json={"events": [{"seq": 1, "event": "status", "samples": 48000}], "status": st})
+            return httpx.Response(200, json={"events": [{"seq": 1, "event": "status", "samples": 48000}, *self.events], "status": st})
         if action == "stop":
             self.stops.append((sid, self.status[sid]))
             if self.status[sid] == "running":
                 self.status[sid] = "stopped"
             return httpx.Response(200, json={"id": sid})
+        if action == "score":
+            self.scores += 1
         if action == "flac":
             return httpx.Response(200, content=b"fLaC fake")
         if action == "" and req.method == "GET":

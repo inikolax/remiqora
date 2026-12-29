@@ -12,7 +12,7 @@ from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFil
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import db, engine_parts, engine_settings, features, midi, sa3_weights
+from .. import db, download_source, engine_parts, engine_settings, features, midi, sa3_weights, speech
 from ..orchestrator.manager import manager
 from ..orchestrator.state import ModelStatus
 from ..sfx_cpu import BASE_URL as CPU_BASE_URL
@@ -21,7 +21,7 @@ from .routes_proxy import _proxy_to
 
 router = APIRouter(prefix="/api", tags=["engines"])
 
-ENGINES = ("ace_step", "yue2", "stable_audio", "demucs", "cover", "ace_music")
+ENGINES = ("ace_step", "yue2", "stable_audio", "demucs", "cover", "ace_music", "speech")
 
 
 def _engine(engine: str) -> dict:
@@ -36,10 +36,10 @@ def _engine(engine: str) -> dict:
             choices = {"preload": tuple(v for v in choices["preload"] if v == "" or v in installed)}
         out["settings"] = engine_settings.get(engine)
         out["choices"] = choices
-        out["started"] = manager.started_settings.get(engine)
+        out["started"] = manager.started_settings.get(engine) if engine_settings.applies_to_running(engine) else None
     if engine in manager.state.models:
         out["status"] = manager.state.models[engine].status.value
-    if engine in ("ace_step", "yue2", "cover"):
+    if engine in ("ace_step", "yue2", "cover", "speech"):
         out["ready"] = engine_parts.engine_ready(engine)
         out["parts"] = engine_parts.snapshot(engine)
         out["on_disk"] = engine_parts.engine_bytes(engine)
@@ -52,6 +52,8 @@ def _engine(engine: str) -> dict:
         out["ready"] = engine_parts.engine_ready(engine)
         out["parts"] = engine_parts.snapshot(engine)
         out["on_disk"] = engine_parts.engine_bytes(engine)
+        # the models of its tools for finished songs, in the shape of `parts` (GET /api/ace-music/studio says what each does)
+        out["tools"] = engine_parts.snapshot(engine, tools=True)
         out["lms"] = features.ace_music_lms()
         # which choices of the `lm` setting can run here (vLLM needs its own environment)
         out["runtimes"] = features.ace_music_runtimes()
@@ -75,7 +77,8 @@ def _demucs_bytes() -> int:
 
 
 def _snapshot() -> dict:
-    return {"engines": {e: _engine(e) for e in ENGINES}, "downloading": engine_parts.active()}
+    return {"engines": {e: _engine(e) for e in ENGINES}, "downloading": engine_parts.active(),
+            "download_source": download_source.describe()}
 
 
 @router.get("/engines")
@@ -189,6 +192,20 @@ async def put_settings(engine: str, body: dict) -> dict:
     return await asyncio.to_thread(_snapshot)
 
 
+class DownloadSource(BaseModel):
+    source: str
+
+
+@router.put("/engines/download-source")
+async def put_download_source(body: DownloadSource) -> dict:
+    """Where downloads may come from: auto, official or mirror. Taken by the next download."""
+    try:
+        await asyncio.to_thread(download_source.save, body.source)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return await asyncio.to_thread(_snapshot)
+
+
 @router.post("/engines/parts/{part}/download")
 async def download_part(part: str) -> dict:
     try:
@@ -211,12 +228,26 @@ async def verify_part(part: str) -> dict:
         raise HTTPException(500, f"could not read the files: {exc}") from exc
 
 
+def _holds_files(engine: str) -> bool:
+    """The engine runs, so its files are open."""
+    if engine == "speech":  # its own small server, outside the manager
+        return speech.server.running or speech.active() is not None
+    return manager.state.models[engine].status != ModelStatus.STOPPED
+
+
+async def _let_go(engine: str) -> None:
+    """The speech server keeps the model open for a while after the last text: stopped here when it has nothing to do."""
+    if engine == "speech" and speech.active() is None:
+        await speech.server.stop()
+
+
 @router.post("/engines/parts/{part}/reinstall")
 async def reinstall_part(part: str) -> dict:
     p = engine_parts.PARTS.get(part)
     if p is None:
         raise HTTPException(404, f"unknown part {part}")
-    running = manager.state.models[p.engine].status != ModelStatus.STOPPED
+    await _let_go(p.engine)
+    running = _holds_files(p.engine)
     try:
         await engine_parts.reinstall(part, running)
     except (RuntimeError, FileNotFoundError) as exc:
@@ -231,7 +262,8 @@ async def delete_part(part: str) -> dict:
     p = engine_parts.PARTS.get(part)
     if p is None:
         raise HTTPException(404, f"unknown part {part}")
-    running = manager.state.models[p.engine].status != ModelStatus.STOPPED
+    await _let_go(p.engine)
+    running = _holds_files(p.engine)
     try:
         await engine_parts.delete(part, running)
     except PermissionError as exc:

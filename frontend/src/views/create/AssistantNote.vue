@@ -46,6 +46,7 @@ const text = computed(() => {
   if (kind.value === 'error') return t('create.assistant.failed', { error: error.value?.message ?? '' })
   if (kind.value === 'filled' && n?.kind === 'assistant') return t('create.assistant.filled', { list: fieldList(t, props.engine, n.fields) })
   if (n?.kind === 'preset') return t('create.assistant.preset', { name: n.name })
+  if (n?.kind === 'file') return t('recipe.filled', { name: n.name })
   return t('create.idea.formChanged').replace(/\.$/, '')
 })
 

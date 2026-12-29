@@ -2,8 +2,8 @@
  * The score as a Standard MIDI File (format 1) for a DAW: a conductor track (tempo, time and key signature, section
  * markers, chord names), then the vocal and the instrument voice, one channel each.
  */
-import { TPQ, barStart, chordTick, type Note, type Score } from './types'
-import { keyFrom, parseKey } from './theory'
+import { TPQ, barStart, chordTick, type Note, type Score } from './types.ts'
+import { keyFrom, parseKey } from './theory.ts'
 
 /** Pulses per quarter. The score's tick (a 1/96 note) is 20 of them: exact, and a resolution every DAW shows cleanly. */
 const PPQ = 480

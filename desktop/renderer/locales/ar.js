@@ -20,7 +20,7 @@ window.STRINGS['ar'] = {
   'comp.demucs': 'فصل المسارات: بيئة Demucs', 'comp.weights': 'نماذج YuE2 وSheetSage2 وMuScriptor',
   'comp.stable-audio': 'Stable Audio 3: بيئة Python', 'comp.sa3-models': 'Stable Audio 3: النماذج', 'comp.prompt-assistant': 'مساعد الأوامر: بيئة Python',
   'comp.cover-server': 'أغلفة الألبومات: محرك الصور (stable-diffusion.cpp)', 'comp.cover-models': 'أغلفة الألبومات: نموذج Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: الخدمة', 'comp.ace-music-env': 'ACE Music: الشيفرة المصدرية وبيئة Python', 'comp.ace-music-models': 'ACE Music: النماذج',
+  'comp.ace-music-bin': 'ACE Music: الخدمة', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: الشيفرة المصدرية وبيئة Python', 'comp.ace-music-models': 'ACE Music: النماذج',
   'status.done': 'تم', 'status.queued': 'في الانتظار', 'status.skipped': 'تم التخطي', 'status.working': 'قيد التنفيذ', 'status.error': 'خطأ',
   'done.title': 'كل شيء جاهز',
   'done.lead': 'يمكنك الآن توليد الموسيقى وفصل المقاطع إلى مسارات منفصلة ومزجها في المحرر.',

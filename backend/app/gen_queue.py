@@ -22,6 +22,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import math
 import logging
 import random
 import re
@@ -29,11 +30,11 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import httpx
 
-from . import aproc, covers, db, engine_settings, features, song_title, track_store
+from . import ace_step_plan, aproc, covers, db, engine_settings, features, song_title, track_store, yue2_memory
 from .config import DATA_DIR, MODELS, YUE2_INSTRUMENTAL_LORA_PATH, yue2_specs
 from .orchestrator.manager import manager
 from .orchestrator.process import StartCancelled, StopFailed
@@ -69,7 +70,13 @@ ACE_MUSIC_EVENTS_ERROR_S = 60
 # streaming false renders the whole song at the end (the maintainers' advice against hiss and a weak voice);
 # lock_caption keeps the style as written instead of the plan's rewrite (a local engine patch, upstream issue #38).
 ACE_MUSIC_FIELDS = ("caption", "lyrics", "duration", "seed", "abc", "score", "bpm", "keyscale", "timesignature",
-                    "sampling", "sampler", "steps", "cfg_scale", "streaming", "lock_caption")
+                    "sampling", "sampler", "steps", "cfg_scale", "streaming", "lock_caption",
+                    # since 0.4.3 (app/ace_music_options.py): the plan's own description and language, the hiss filter,
+                    # and how the given score is moved
+                    "plan_caption", "language", "hissyfilter",
+                    "score_octaves", "score_semitones", "score_bpm", "score_speed", "score_chords")
+# From this version on the service takes `plan_caption`, and a `bpm` beside a score moves the score.
+ACE_MUSIC_PLAN_VERSION = (0, 4, 0)
 # Transcriptions (SheetSage2) of tracks that had no notes, kept for the next cover of the same track.
 SCORES_DIR = db.SCORES_DIR  # removed with the track when it is deleted for good
 COVER_POLL_S = 0.5
@@ -98,8 +105,9 @@ SHEETSAGE_RUN_S = 600
 SHEETSAGE_UNLOAD_S = 60
 
 # SheetSage2 borrows the GPU (YuE2's audio.cpp server) for a transcription, for the notes editor
-# (POST /api/engines/ace_music/transcribe) or a cover job (_ace_music_cover_score). While it is held the queue starts
-# no job and the orchestrator's switch/stop refuse: either would stop YuE2 in the middle of the transcription.
+# (POST /api/engines/ace_music/transcribe) or a cover job (_ace_music_cover_score); a singer prepared from the form
+# (ace_music_voice.py) holds it too, for ACE Music. While it is held the queue starts no job and the orchestrator's
+# switch/stop refuse: either would stop the engine in the middle of that work.
 gpu_borrow = asyncio.Lock()
 
 
@@ -473,19 +481,51 @@ async def _to_wav(src: Path, dst: Path) -> None:
         raise JobError(f"could not read the track's audio: {(err or b'').decode(errors='replace')[:200]}")
 
 
+def number_of(value: Any) -> Optional[float]:
+    """A finite number above 0 as the engine writes it in a plan (150, "150", "N/A"), else None."""
+    try:
+        number = float(value) if not isinstance(value, bool) else 0.0
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def score_tempo(abc: str) -> Optional[float]:
+    """The tempo of a score in quarter notes a minute, as the engine reads it to move it (acemusic/cover/transpose.py
+    retime); None when it does not say one."""
+    m = re.search(r"^Q:[ \t]*(\d+)/(\d+)[ \t]*=[ \t]*(\d+(?:\.\d+)?)[ \t]*$", abc or "", re.M)
+    return number_of(float(m[3]) * 4 * int(m[1]) / int(m[2])) if m and int(m[2]) else None
+
+
 def _ace_music_retake_source(retake: dict) -> dict:
-    """What a retake keeps and where it comes from: an ACE Music take of the library and its engine song."""
+    """What a retake keeps and where it comes from: an ACE Music take of the library and its engine song, or any other
+    track ("upload": the engine's copy of it is prepared first, ace_music_voice.prepare). `cut` is what the service's
+    retake route is asked, without the seed; `text` the new caption and lyrics in it."""
+    from . import ace_music_options
+
     track_id = _int_or_none(retake.get("track_id"))
     src = db.get_track(track_id) if track_id is not None else None
-    if src is None or src["deleted_at"] is not None or src["model"] != "ace_music":
+    if src is None or src["deleted_at"] is not None:
         raise JobError("the take to regenerate from is gone")
     p = json.loads(src["params_json"] or "{}")
-    session_id = p.get("session_id")
-    if not session_id:
-        raise JobError("this take has no ACE Music song to regenerate from")
+    session_id = p.get("session_id") if ace_music_options.is_engine_song(src) else None
     seconds = retake.get("seconds")
     prefix = retake.get("abc_prefix")
-    if isinstance(prefix, str) and prefix.strip():
+    voice = p.get("voice") if isinstance(p.get("voice"), dict) else None
+    edit = ace_music_options.is_edit(retake)
+    if edit:
+        try:
+            cut = ace_music_options.clean_edit(retake, src)
+        except ValueError as exc:
+            raise JobError(str(exc)) from exc
+    elif isinstance(prefix, str) and prefix.strip():
+        if not session_id and p.get("level_db") is not None:
+            raise JobError("this take holds music at two levels and has no score to keep the opening of: give the time in seconds")
+        if not session_id:
+            raise JobError("only a take ACE Music made can be regenerated from a bar: give the time in seconds")
+        if voice:
+            raise JobError("a take with a singer from a track has no score to keep the opening of: "
+                           "regenerate it from a time in seconds")
         # sent exactly as given: the engine keeps only a byte-exact opening of the take's own score that ends on a bar
         # line (acemusic/session.py fork_score), so a cut inside a line ("...|c2") must not get a line break added
         cut = {"abc_prefix": prefix}
@@ -493,10 +533,34 @@ def _ace_music_retake_source(retake: dict) -> dict:
         cut = {"seconds": float(seconds)}
     else:
         raise JobError("say where to cut: seconds or the opening bars of the score")
+    if session_id:
+        caption, lyrics = p.get("caption") or src["title"] or "", src["lyrics"] or ""
+    else:
+        from .ace_music_voice import track_text
+
+        caption, lyrics = track_text(src)
+    # words or a style that did not change are not sent: with new ones the engine drops the score of the song
+    text = {k: cut[k] for k, old in (("caption", caption), ("lyrics", lyrics)) if k in cut and cut[k] != old.strip()}
+    cut = {**{k: v for k, v in cut.items() if k not in ("caption", "lyrics")}, **text}
+    # the engine keeps the notes of the song as they were: they no longer fit it once its length changed
+    moved = "length" in cut and abs(cut["length"] - (cut["until"] - cut["seconds"])) >= ace_music_options.STEP_S
     settings = p.get("engine_settings")
-    return {"track_id": track_id, "session_id": session_id, "caption": p.get("caption") or src["title"] or "",
-            "lyrics": src["lyrics"] or "", "title": src["title"], "has_score": bool(src["abc_path"]),
-            "engine_settings": settings if isinstance(settings, dict) else None, **cut}
+    # a take of the engine that is given back to it as a file (is_engine_song): what it was made with still holds
+    made = bool(session_id) or (src["model"] == "ace_music" and bool(p.get("session_id")))
+    if made and not session_id and p.get("hissyfilter") and not features.ace_music_reason("hissyfilter"):
+        cut.setdefault("hissyfilter", p["hissyfilter"])
+    # music the engine did not write is in it: the engine holds that at another level than what it writes (ace_music_level)
+    foreign = not session_id or p.get("level_db") is not None
+    return {"track_id": track_id, "session_id": session_id, "upload": not session_id, "edit": edit, "foreign": foreign,
+            "audio": Path(src["audio_path"] or ""), "duration": (src["duration_ms"] or 0) / 1000,
+            "caption": cut.get("caption", caption), "lyrics": cut.get("lyrics", lyrics), "title": src["title"],
+            "has_score": bool(session_id and src["abc_path"]) and not text and not moved,
+            "engine_settings": settings if session_id and isinstance(settings, dict) else None,
+            "loras": {k: p[k] for k in ace_music_options.LORA_KEYS if made and isinstance(p.get(k), dict)},
+            "hissyfilter": cut.get("hissyfilter", p.get("hissyfilter") if session_id else None),
+            **({"voice": voice} if voice and made else {}),
+            **({"style_ref": p["style_ref"]} if made and isinstance(p.get("style_ref"), dict) else {}),
+            "cut": cut, **{k: v for k, v in cut.items() if k in ("seconds", "abc_prefix")}}
 
 
 # ---- ACE Music's settings and a Retake
@@ -565,13 +629,20 @@ def ace_music_retake_needs(source: dict, current: dict[str, str], runtimes: list
     return need
 
 
+def _ace_music_lora_need(loras: dict[str, Any]) -> dict[str, str]:
+    """The start overrides of a take's LoRAs, saying "none" where none is wanted (ace_music_overrides)."""
+    from .ace_music_options import LORA_KEYS, lora_overrides
+
+    return {**dict.fromkeys(LORA_KEYS, ""), **lora_overrides(loras)}
+
+
 def ace_music_overrides(need: dict[str, str], current: dict[str, str]) -> Optional[dict[str, str]]:
     """None when the engine as `current` already has what `need` asks for; else the start overrides for it (on top of
     the saved settings: {} when the saved ones are it)."""
-    if all(current.get(k) == v for k, v in need.items()):
+    if all((current.get(k) or "") == v for k, v in need.items()):
         return None
     saved = engine_settings.get("ace_music")
-    return {k: v for k, v in need.items() if saved.get(k) != v}
+    return {k: v for k, v in need.items() if (saved.get(k) or "") != v}
 
 
 def ace_music_plain_error(text: str) -> str:
@@ -586,6 +657,30 @@ def ace_music_plain_error(text: str) -> str:
         return (f"this take was made with ACE Music's language model at {m.group(1)}: pick {name} on the Models page "
                 f"to regenerate it")
     return text
+
+
+async def ace_music_wait_ready(base: str, waiting: Callable[[], None], check: Callable[[], None] = lambda: None) -> None:
+    """Waits until the service has its models loaded (readiness "ready"). `waiting` is called while it loads them,
+    `check` before every question (it raises to give up)."""
+    deadline = time.monotonic() + ACE_MUSIC_READY_S
+    while True:
+        _check_alive("ace_music")
+        check()
+        try:
+            info = (await _call("GET", f"{base}/api/info")).json()
+        except (httpx.HTTPError, JobError, ValueError):
+            info = {}
+        readiness = info.get("readiness") if isinstance(info, dict) else None
+        if readiness == "ready":
+            return
+        if readiness == "failed":
+            why = info.get("lora_error")
+            raise JobError(f"ACE Music could not load the LoRA: {why}" if why
+                           else "ACE Music could not load its models (see its service log)")
+        if time.monotonic() > deadline:
+            raise JobError("ACE Music did not finish loading its models")
+        waiting()
+        await asyncio.sleep(2.0)
 
 
 def _store_sync(job_id: int, kwargs: dict[str, Any]) -> int:
@@ -830,7 +925,8 @@ class GenQueue:
         options["export_semantic"] = "true"
         req["options"] = options
         spec = yue2_specs()["yue2"]
-        session = yue2_session_options(precision, lora)
+        # on a small card also the options that lower its peak (nvidia-smi may be asked, so not on the event loop)
+        session = {**yue2_session_options(precision, lora), **await asyncio.to_thread(yue2_memory.session_options)}
         started = time.monotonic()
         db.update_job(cur.id, stage="loading model")
         await _call("POST", f"{base}/v1/models/load", json={
@@ -997,6 +1093,7 @@ class GenQueue:
         """api/aceStep.ts releaseTask + the store's poll (query_result) and _persistJob."""
         base = MODELS["ace_step"].proxy_target
         await self._ensure_ace_dit(cur, base, request)
+        request = {**request, **ace_step_plan.sampling_defaults(request)}
         # A job without a LoRA (no key: the Idea page) gets none either, not what an earlier job left on the engine.
         if (save.get("lora") or {}).get("path"):
             db.update_job(cur.id, stage="loading LoRA")
@@ -1219,7 +1316,14 @@ class GenQueue:
 
         Besides a plain song the request may carry `score` (follow this ABC), `cover_of` (a library track: its score,
         or a SheetSage2 transcription of its audio, becomes the score) or `retake` ({track_id, seconds | abc_prefix}:
-        keep the start of an ACE Music take and write the rest again). A take with a score keeps it as its notes."""
+        keep the start of an ACE Music take and write the rest again). A take with a score keeps it as its notes.
+        `voice` ({track_id, start?, lyrics?}) has that track's singer sing the song (app/ace_music_voice.py), `style`
+        ({track_id, start?, slot, turn}) has it sound like that track, and `remix_of` is a cover whose style stays as
+        described. A retake may also edit the song or render it again, and start from any track of the library
+        (app/ace_music_options.py). `save.dit_lora` and `save.lm_lora` ({path, scale, name}) start the engine with that
+        LoRA for its audio model and its language model."""
+        from . import ace_music_level, ace_music_options, ace_music_voice  # here, not at the top: they use this module
+
         base = MODELS["ace_music"].proxy_target
         takes = max(1, int(row["takes"] or 1))
         params = dict(save.get("params") or {})
@@ -1227,22 +1331,44 @@ class GenQueue:
         body = {k: request[k] for k in ACE_MUSIC_FIELDS if request.get(k) not in (None, "")}
         retake = request.get("retake") if isinstance(request.get("retake"), dict) else None
         cover_of = _int_or_none(request.get("cover_of") if request.get("cover_of") is not None else save.get("cover_of"))
+        remix_of = _int_or_none(request.get("remix_of"))
         source = None
+        loras = {k: save[k] for k in ace_music_options.LORA_KEYS if isinstance(save.get(k), dict)}
+        # the singer of the takes: what is asked, then what the engine made of it (kept in their params). Never the
+        # engine's own song id: it names nothing outside this engine's library.
+        voice = request.get("voice") if isinstance(request.get("voice"), dict) else None
+        style = request.get("style") if isinstance(request.get("style"), dict) else None
+        for key in ("voice", "style_ref", *ace_music_options.LORA_KEYS, "score_tempo"):
+            params.pop(key, None)
+        # the length of the track a cover follows: a score moved in tempo takes the song's length with it from there
+        original: Optional[float] = None
+        if voice is not None:
+            try:
+                ace_music_voice.check_song(request, save)
+            except ValueError as exc:
+                raise JobError(str(exc)) from exc
         if retake is not None:
             source = _ace_music_retake_source(retake)
             params.update(retake_of=source["track_id"])
+            # the engine copies the clip with the version it starts from, and goes on from the music of a file: the singer stays
+            for key in ("voice", "style_ref"):
+                if source.get(key):
+                    params[key] = source[key]
+            # the service continues a song only with the LoRAs it was made with
+            loras = {**source["loras"], **loras} if source["upload"] else source["loras"]
         else:
-            if cover_of is not None:
-                src = db.get_track(cover_of)
+            if remix_of is not None or cover_of is not None:
+                src = db.get_track(remix_of if remix_of is not None else cover_of)
                 if src is None or src["deleted_at"] is not None:
-                    raise JobError("the track to cover is gone")
+                    raise JobError(f"the track to {'remix' if remix_of is not None else 'cover'} is gone")
                 body["score"] = await self._ace_music_cover_score(cur, src)
-                body.setdefault("duration", round((src["duration_ms"] or 0) / 1000, 2) or None)
+                original = round((src["duration_ms"] or 0) / 1000, 2) or None
+                body.setdefault("duration", original)
                 if not body.get("duration"):
                     body.pop("duration", None)
                 if not str(body.get("lyrics") or "").strip() and (src["lyrics"] or "").strip():
                     body["lyrics"] = src["lyrics"]
-                params.update(cover_of=cover_of)
+                params.update({"remix_of": remix_of} if remix_of is not None else {"cover_of": cover_of})
             if not str(body.get("caption") or "").strip():
                 raise JobError("the style description is empty")
         if body.get("score"):
@@ -1250,17 +1376,61 @@ class GenQueue:
         base_seed = _int_or_none(request.get("seed"))
         if base_seed is None or base_seed < 0:
             base_seed = random.randint(0, 2**31 - 1 - takes)
-        await self._ace_music_engine(cur, base, source)
+        for lora in loras.values():
+            if not Path(str(lora.get("path") or "")).exists():
+                raise JobError(f"the LoRA {lora.get('name') or ''} is not at {lora.get('path')} any more".replace("  ", " "))
+        params.update(loras)
+        # what the takes are saved with: the settings as the form gave them, before they are put in the engine's words
+        sent = {k: v for k, v in body.items() if k != "score"}
+        tempo: Optional[float] = None  # of the score a cover moves, when it moves it
+        if source is not None:
+            sent.pop("hissyfilter", None)
+            if source["hissyfilter"] is not None:
+                sent["hissyfilter"] = source["hissyfilter"]
+        await self._ace_music_engine(cur, base, source, loras)
+        if source is not None:
+            # an older service ignores what it does not know and would make another song than asked
+            if source.get("voice"):
+                await ace_music_voice.check_engine(base)
+            if source["edit"]:
+                await ace_music_voice.check_engine(base, ace_music_options.edit_features(source["cut"])[0])
+        else:
+            tempo = await self._ace_music_words(base, body, original, remix_of is not None)
+        if source is not None and source["upload"]:
+            def preparing(step: str, share: Optional[float]) -> None:
+                db.update_job(cur.id, stage=ace_music_voice.STAGES["edit"][step], progress=share)
+
+            source["session_id"] = (await ace_music_voice.prepare(base, {"track_id": source["track_id"]}, preparing, "edit"))["song_id"]
+            self._check_cancel(cur)
+        if voice is not None:
+            def report(step: str, share: Optional[float]) -> None:
+                db.update_job(cur.id, stage=ace_music_voice.JOB_STAGES[step], progress=share)
+
+            singer = await ace_music_voice.prepare(base, voice, report)
+            self._check_cancel(cur)
+            body["voice"] = singer["song_id"]
+            params["voice"] = singer["voice"]
+        if style is not None:
+            def styling(step: str, share: Optional[float]) -> None:
+                db.update_job(cur.id, stage=ace_music_voice.STAGES["style"][step], progress=share)
+
+            sound = await ace_music_voice.prepare(base, style, styling, "style")
+            self._check_cancel(cur)
+            slot, turn = style.get("slot") is not False, style.get("turn") is True
+            body.update(style=sound["song_id"], style_slot=slot, style_turn=turn)
+            # style_ref, not style: a take's `style` is the text it was described with, on every engine
+            params["style_ref"] = {**sound["style"], "slot": slot, "turn": turn}
+        # what the takes were made by, for a recipe given away (app/recipes.py)
+        engine_version = ".".join(map(str, features.ace_music_version()))
         missing = 0
         for i in range(takes):
             self._check_cancel(cur)
             seed = base_seed + i
             started = time.monotonic()
             if source is not None:
-                cut = {k: source[k] for k in ("seconds", "abc_prefix") if source.get(k) not in (None, "")}
                 try:
                     st, metadata, samples = await self._ace_music_song(
-                        cur, base, f"/api/sessions/{source['session_id']}/retake", {**cut, "seed": seed}, i, takes, 0.0)
+                        cur, base, f"/api/sessions/{source['session_id']}/retake", {**source["cut"], "seed": seed}, i, takes, 0.0)
                 except JobError as exc:
                     raise JobError(ace_music_plain_error(_text_error(exc))) from exc
             else:
@@ -1270,6 +1440,13 @@ class GenQueue:
             wall_ms = round((time.monotonic() - started) * 1000)
             options = st.get("options") or {}
             seed = options.get("seed", seed)
+            if tempo is not None and original is not None:
+                # the length the engine made of the original's, and how much faster it plays
+                speed = body.get("score_speed")
+                length = number_of(options.get("duration")) or (round(original / speed, 2) if speed else None)
+                if length:
+                    sent["duration"] = length
+                    params["score_tempo"] = {"source_bpm": tempo, "speed": round(speed or original / length, 4)}
             cur.phase = "saving"
             db.update_job(cur.id, stage="saving", progress=(i + 1) / takes)
             try:
@@ -1277,15 +1454,23 @@ class GenQueue:
             except JobError:
                 missing += 1
                 continue
+            level: dict[str, float] = {}
+            # all of a new render is the engine's own; a variation starts from the audio of the song
+            if source is not None and source["foreign"] and not (
+                    source["cut"].get("rerender") and source["cut"].get("strength") in (None, 1)):
+                audio, level["level_db"] = await ace_music_level.fit(
+                    audio, source["audio"], source["cut"], source["duration"], samples / ACE_MUSIC_SR if samples else 0)
             abc = None
-            if options.get("abc") or options.get("score") or body.get("abc") or body.get("score") or (
-                    source is not None and source.get("has_score")):
+            # a song with a singer by reference has no score to read (the engine keeps it to itself, as it covers the
+            # clip too), and asking for one would have it transcribed
+            if not params.get("voice") and (source["has_score"] if source is not None and (source["edit"] or source["upload"]) else
+                    options.get("abc") or options.get("score") or body.get("abc") or body.get("score") or (
+                    source is not None and source.get("has_score"))):
                 with contextlib.suppress(Exception):
                     sc = (await _call("POST", f"{base}/api/sessions/{st['id']}/score", json={})).json()
                     abc = _clean_abc(sc.get("abc") or "") or None
             caption = source["caption"] if source is not None else body["caption"]
             lyrics = source["lyrics"] if source is not None else (body.get("lyrics") or "")
-            sent = {k: v for k, v in body.items() if k != "score"}
             await _store(
                 cur.id,
                 model="ace_music",
@@ -1297,8 +1482,9 @@ class GenQueue:
                 wall_ms=wall_ms,
                 params={**params, **sent, "caption": caption, "lyrics": lyrics, "seed": seed, "index": i,
                         "plan": metadata, "session_id": st["id"], "abc": bool(abc),
-                        "engine_settings": ace_music_take_settings(options),
-                        **({"retake": {k: v for k, v in source.items() if k in ("seconds", "abc_prefix")}}
+                        "engine_settings": ace_music_take_settings(options), **level,
+                        **({"engine_version": engine_version} if engine_version else {}),
+                        **({"retake": {k: v for k, v in source["cut"].items() if k in ace_music_options.CUT_KEYS}}
                            if source is not None else {})},
                 audio=audio,
                 ext="flac",
@@ -1307,6 +1493,48 @@ class GenQueue:
         if missing == takes:
             raise JobError("the service returned no audio")
         return f"{missing} of {takes} takes came back without audio" if missing else None
+
+    async def _ace_music_words(self, base: str, body: dict, original: Optional[float], remix: bool) -> Optional[float]:
+        """Puts a new song's request in the words of the running service. JobError when it is too old for them.
+        Returns the score's own tempo when the engine is to move it.
+
+        * lock_caption (a patch of 0.1.1) became plan_caption: the model still writes its own plan first, with a tempo
+          and key that fit its own description, then the given text takes the description's place and is followed.
+        * The tempo of a cover: 0.4.3 moves the score to `bpm`, but not the length of the song. As score_speed with the
+          length of the original both move. Not as score_bpm: that keeps the melody at the pace nearest to its own, so
+          80 on a song at 120 plays it at 160 counted in half, faster and shorter."""
+        from . import ace_music_options, ace_music_voice
+
+        fresh = ("plan" if body.get("plan_caption") or body.get("language") else
+                 "cover_options" if any(body.get(k) is not None for k in ace_music_options.SCORE_OPTIONS) else
+                 "hissyfilter" if body.get("hissyfilter") else "remix" if remix else None)
+        moved = any(body.get(k) is not None for k in ("score_bpm", "score_speed"))
+        bpm = number_of(body.get("bpm")) if original is not None else None
+        if fresh is None and bpm is None and "lock_caption" not in body:
+            return None
+        version = await ace_music_voice.engine_version(base)
+        if fresh is not None and version < features.ACE_MUSIC_VOICE_VERSION:
+            raise JobError(features.ace_music_reason_text(fresh, "engine_too_old"))
+        if version >= ACE_MUSIC_PLAN_VERSION and (body.pop("lock_caption", None) is True or remix) and not body.get("plan_caption"):
+            if problem := ace_music_options.plan_caption_problem(body["caption"]):
+                raise JobError(f"a style kept as written {problem}")
+            body["plan_caption"] = body["caption"]
+        if remix:
+            body["abc"] = True
+        tempo = score_tempo(body.get("score") or "")
+        if moved and tempo is None:
+            raise JobError("the notes of this track do not say their tempo, so it cannot be changed")
+        if bpm is not None and not moved and tempo is not None and version >= features.ACE_MUSIC_VOICE_VERSION and 30 <= bpm <= 300:
+            speed = bpm / tempo
+            # beyond what the engine plays literally: the nearest pace is all it can do
+            body.update({"score_speed": speed} if 0.5 <= speed <= 2 else {"score_bpm": bpm})
+            moved = True
+        if not moved:
+            return None
+        if original is not None:
+            body.pop("bpm", None)
+            body["duration"] = original
+        return tempo
 
     async def _ace_music_cover_score(self, cur: _Current, src) -> str:
         """The score a cover follows: the track's own notes, an earlier transcription of it, or SheetSage2 on its audio
@@ -1332,26 +1560,31 @@ class GenQueue:
         cached.write_text(text, encoding="utf-8")
         return text
 
-    async def _ace_music_engine(self, cur: _Current, base: str, source: Optional[dict]) -> None:
+    async def _ace_music_engine(self, cur: _Current, base: str, source: Optional[dict], loras: dict[str, Any]) -> None:
         """Starts ACE Music, with the settings the take needs, and waits for its models. A retake needs those its
         source version was made with (the service resumes a version only at that loop depth and precision); a new
-        song the saved ones, so an engine an earlier retake started with others is started again without them."""
+        song (and an edit of a track ACE Music did not make) the saved ones, so an engine an earlier retake started
+        with others is started again without them. `loras`: those of the take, which the engine reads only at its
+        start too."""
         running = manager.state.models["ace_music"].status == ModelStatus.RUNNING
-        if source is None:
+        need_lora = _ace_music_lora_need(loras)
+        if source is None or source["upload"]:
             saved = engine_settings.get("ace_music")
-            if running and any(saved.get(k) != v for k, v in (manager.started_overrides.get("ace_music") or {}).items()):
-                log.info("generation job %s: ACE Music starts again with its saved settings (a retake started it "
-                         "with %s)", cur.id, manager.started_overrides.get("ace_music"))
-                await self._ace_music_restart(cur, {})
+            wanted = ace_music_overrides(need_lora, {}) or {}
+            started = manager.started_overrides.get("ace_music") or {}
+            if running and {k: v for k, v in started.items() if saved.get(k) != v} != wanted:
+                log.info("generation job %s: ACE Music starts again with %s (it was started with %s)", cur.id,
+                         wanted or "its saved settings", started)
+                await self._ace_music_restart(cur, wanted)
             else:
-                await self._ensure_engine(cur)
+                await self._ensure_engine(cur, wanted or None)
             await self._ace_music_ready(cur, base)
             return
         runtimes = features.ace_music_runtimes()
         known = source.get("engine_settings")
         if known:
             current = _ace_music_running_settings() if running else engine_settings.get("ace_music")
-            overrides = ace_music_overrides(ace_music_retake_needs(known, current, runtimes), current)
+            overrides = ace_music_overrides({**ace_music_retake_needs(known, current, runtimes), **need_lora}, current)
             if overrides is not None and running:
                 log.info("generation job %s: ACE Music starts again with %s for the retake", cur.id, overrides or "its saved settings")
                 await self._ace_music_restart(cur, overrides)
@@ -1366,7 +1599,7 @@ class GenQueue:
         options = await self._ace_music_session_options(base, source["session_id"])
         if options is None or not current:
             return  # unknown: the service answers for it, in plain words (ace_music_plain_error)
-        overrides = ace_music_overrides(ace_music_retake_needs(options, current, runtimes), current)
+        overrides = ace_music_overrides({**ace_music_retake_needs(options, current, runtimes), **need_lora}, current)
         if overrides is not None:
             log.info("generation job %s: ACE Music starts again with %s for the retake", cur.id, overrides or "its saved settings")
             await self._ace_music_restart(cur, overrides)
@@ -1399,24 +1632,10 @@ class GenQueue:
         self._check_cancel(cur)
 
     async def _ace_music_ready(self, cur: _Current, base: str) -> None:
-        """Waits until the service has its models loaded (readiness "ready")."""
-        deadline = time.monotonic() + ACE_MUSIC_READY_S
-        while True:
-            _check_alive("ace_music")
-            self._check_cancel(cur)
-            try:
-                info = (await _call("GET", f"{base}/api/info")).json()
-            except (httpx.HTTPError, JobError, ValueError):
-                info = {}
-            readiness = info.get("readiness") if isinstance(info, dict) else None
-            if readiness == "ready":
-                return
-            if readiness == "failed":
-                raise JobError("ACE Music could not load its models (see its service log)")
-            if time.monotonic() > deadline:
-                raise JobError("ACE Music did not finish loading its models")
+        def waiting() -> None:
             db.update_job(cur.id, stage="loading models", progress=None)
-            await asyncio.sleep(2.0)
+
+        await ace_music_wait_ready(base, waiting, lambda: self._check_cancel(cur))
 
     async def _ace_music_song(self, cur: _Current, base: str, path: str, payload: dict, index: int, count: int,
                               planned: float) -> tuple[dict, dict, int]:
@@ -1460,7 +1679,7 @@ class GenQueue:
                 kind = ev.get("event")
                 if kind == "metadata" and isinstance(ev.get("metadata"), dict):
                     metadata = ev["metadata"]
-                    planned = float(metadata.get("duration") or planned or 0)
+                    planned = number_of(metadata.get("duration")) or planned
                 elif kind == "lm_progress":
                     stage = f"writing {ev.get('stage') or 'music'}"
                     if ev.get("stage") == "music" and planned:
@@ -1468,6 +1687,13 @@ class GenQueue:
                 elif kind in ("dit", "decoder"):
                     if planned:
                         share = max(share, min(0.99, float(ev.get("end") or 0) / 25 / planned))
+                    if stage == "queued":
+                        stage = "rendering"  # a song rendered again: no music is written first
+                elif kind == "stage_handoff":
+                    stage = "rendering"  # the language model is done, the sound follows
+                elif kind == "warning":
+                    # not the end of the song: the service went on (a stalled stage taken up again, a score left open)
+                    log.warning("generation job %s: ACE Music song %s: %s", cur.id, sid, ev.get("message") or ev)
                 elif kind == "status" and ev.get("samples"):
                     samples = int(ev["samples"])
                 elif kind == "error":

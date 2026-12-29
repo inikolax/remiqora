@@ -17,7 +17,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from .. import db, gen_queue
+from .. import ace_music_options, ace_music_studio, ace_music_voice, db, gen_queue
 from ..gen_queue import queue
 from .routes_tracks import _row_to_dict, check_upload_size
 
@@ -34,12 +34,14 @@ def _job_dict(row, marks: Optional[dict[int, list[int]]] = None, tags: Optional[
         marks = db.collection_ids_by_track()
     if tags is None:
         tags = db.tags_by_track()
-    tracks = []
+    takes = []
     for tid in json.loads(row["track_ids_json"] or "[]"):
         t = db.get_track(tid)
         # A take in the trash is gone from the job too (it disappears from Create like from the library).
         if t is not None and t["deleted_at"] is None:
-            tracks.append(_row_to_dict(t, marks, tags))
+            takes.append(t)
+    words = ace_music_studio.tallies(takes) if takes else {}
+    tracks = [_row_to_dict(t, marks, tags, words) for t in takes]
     return {
         "id": row["id"],
         "engine": row["engine"],
@@ -138,6 +140,20 @@ def _parse_spec(raw: Optional[str]) -> tuple[str, list[dict[str, Any]]]:
         if engine == "yue2" and request.get("instrumental") is not None and not isinstance(request["instrumental"], bool):
             # an instrumental: the queue loads YuE2 with the instrumental adapter (gen_queue)
             raise _bad(f"batch[{i}].request.instrumental must be true or false")
+        if engine == "ace_music" and request.get("voice") is not None:
+            # a singer by reference: the queue prepares the clip on the engine before the song (ace_music_voice.py)
+            try:
+                request["voice"] = ace_music_voice.clean_request(request["voice"])
+                ace_music_voice.check_song(request, save)
+                ace_music_voice.check_available(bool(request["voice"].get("lyrics"))
+                                                or ace_music_voice.known(request["voice"]) is not None)
+            except ValueError as exc:
+                raise _bad(f"batch[{i}].request.voice: {exc}") from exc
+        if engine == "ace_music":
+            try:
+                ace_music_options.clean(request, save)
+            except ValueError as exc:
+                raise _bad(f"batch[{i}]: {exc}") from exc
         entries.append({"request": request, "save": save, "takes": takes, "title": title})
     return engine, entries
 

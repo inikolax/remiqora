@@ -29,6 +29,7 @@ from app.track_store import store_track  # noqa: E402
 def client(tmp_path, monkeypatch):
     if db._db is not None:
         db._db.close()
+        db._db = None  # else monkeypatch puts the closed connection back, for the next test without this fixture
     monkeypatch.setattr(db, "_db", None)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(db, "FILES_DIR", tmp_path / "files")

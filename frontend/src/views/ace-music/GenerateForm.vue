@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, toRaw, watch, watch
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useAceMusicStore } from '../../stores/aceMusic'
-import type { AmGenerateParams, AmMelody, AmSampling, AmStage } from '../../stores/aceMusic'
+import type { AmCoverSource, AmGenerateParams, AmMelody, AmSampling, AmStage } from '../../stores/aceMusic'
 import PresetMenu from '../../components/shared/PresetMenu.vue'
 import { normalizeNotesFrom, useScoreWorkspace } from '../../stores/scoreWorkspace'
 import { useYue2Store } from '../../stores/yue2'
@@ -74,6 +74,22 @@ import ParamCell from '../../components/shared/params/ParamCell.vue'
 import ChevronIcon from '../../components/shared/icons/ChevronIcon.vue'
 import LibraryIcon from '../../components/shared/icons/LibraryIcon.vue'
 import UploadIcon from '../../components/shared/icons/UploadIcon.vue'
+import SingerRow from './SingerRow.vue'
+import SingerDialog from './SingerDialog.vue'
+import CoverOptions from './CoverOptions.vue'
+import PlanDialog from './PlanDialog.vue'
+import RemixChip from './RemixChip.vue'
+import { remixBpmOk, remixFromDraft } from '../../utils/songChange'
+import { useSingerStore } from '../../stores/singer'
+import { singerErrorKey, singerFromDraft, singerToDraft } from '../../utils/singer'
+import type { AmSinger } from '../../utils/singer'
+import { cleanPath, COVER_BPM, coverFromDraft, isFullPath, LORA_SCALE_MAX, loraName, refToDraft, styleFromDraft } from '../../utils/aceMusicRefs'
+import type { AmDitLora, AmStyleRef } from '../../utils/aceMusicRefs'
+import type { LoraKind } from '../../api/aceMusicLoras'
+import LoraFields from './LoraFields.vue'
+import { keptPlanFromDraft, planFits } from '../../utils/aceMusicPlan'
+import type { AmPlan } from '../../utils/aceMusicPlan'
+import type { PlanRequest } from '../../api/aceMusicVoice'
 import LibraryPicker from '../../components/editor/LibraryPicker.vue'
 import { defaultTitle } from '../../utils/songTitle'
 
@@ -97,7 +113,28 @@ const count = ref<1 | 2 | 3 | 4>(2)
 const bpm = ref<number | null>(null)
 const keyscale = ref('')
 const timesignature = ref<number | null>(null)
-const { melody, coverSource } = storeToRefs(store)
+const { melody, coverSource, singer, styleRef, keptPlan, remixSource } = storeToRefs(store)
+const singerWindow = useSingerStore()
+/** The singer in the draft: a string (the draft keeps plain values). One chosen since, or a cover
+ *  asked for from another page, stays over the draft's. */
+const singerDraft = computed<string>({ get: () => singerToDraft(singer.value), set: (v) => { const s = singerFromDraft(v); if (s && !singer.value && !coverSource.value) store.setSinger(s) } })
+/** The same for the cover (the one set aside for a singer too), the sound and what is left of a take's plan. */
+const coverDraft = computed<string>({
+  get: () => refToDraft(coverSource.value ?? store.singerCover),
+  set: (v) => {
+    const c = coverFromDraft<AmCoverSource>(v)
+    if (!c || coverSource.value || store.singerCover || store.remixSource) return
+    if (singer.value) store.singerCover = c
+    else store.coverSource = c
+  },
+})
+/** The song to remix; restored after the singer and the cover, which it cannot stand beside. */
+const remixDraft = computed<string>({
+  get: () => refToDraft(remixSource.value),
+  set: (v) => { const r = remixFromDraft(v); if (r && !remixSource.value && !coverSource.value && !store.singerCover && !singer.value) store.remixSource = r },
+})
+const styleDraft = computed<string>({ get: () => refToDraft(styleRef.value), set: (v) => { const s = styleFromDraft(v); if (s && !styleRef.value) store.setStyleRef(s) } })
+const keptPlanDraft = computed<string>({ get: () => refToDraft(keptPlan.value), set: (v) => { const p = keptPlanFromDraft(v); if (p && !keptPlan.value) store.keptPlan = p } })
 const STAGES: AmStage[] = ['plan', 'abc', 'music']
 const SAMPLING_KEYS = ['temperature', 'top_k', 'top_p', 'penalty', 'window'] as const
 type SamplingKey = (typeof SAMPLING_KEYS)[number]
@@ -115,6 +152,14 @@ const cfgScale = ref<number | null>(null)
 // off = the song is rendered once at the end; on = the engine renders while it writes (listening while it is made)
 const streaming = ref(true)
 const lockCaption = ref(false)
+/** The filter against hiss: its strength, null = off. */
+const hissyfilter = ref<number | null>(null)
+/** The LoRA for the audio model: its file or folder on this computer ('' = none) and how strong it is (null = 1). */
+const loraPath = ref('')
+const loraScale = ref<number | null>(null)
+/** The same for the language model: the melody and how the words are sung. */
+const lmLoraPath = ref('')
+const lmLoraScale = ref<number | null>(null)
 const submitting = ref(false)
 const error = ref('')
 /** The form's notes are the ones ACE Music wrote ("ACE Music writes, I fix"; edits keep it). Notes that come from
@@ -135,7 +180,7 @@ try {
   const d = JSON.parse(localStorage.getItem('remiqora.draft.ace_music') || 'null') as Record<string, unknown> | null
   draftHasBase = !!d && typeof d.notesLyrics === 'string'
 } catch { /* a broken draft: the form starts empty */ }
-useFormDraft('ace_music', { caption, lyrics, duration, seed, count, bpm, keyscale, timesignature, melody, sampler, steps, cfgScale, streaming, lockCaption, notesLyrics, notesStyle, notesBaseRev, plan: sampling.plan, abc: sampling.abc, music: sampling.music })
+useFormDraft('ace_music', { caption, lyrics, duration, seed, count, bpm, keyscale, timesignature, melody, sampler, steps, cfgScale, streaming, lockCaption, hissyfilter, loraPath, loraScale, lmLoraPath, lmLoraScale, singer: singerDraft, cover: coverDraft, remix: remixDraft, styleRef: styleDraft, keptPlan: keptPlanDraft, notesLyrics, notesStyle, notesBaseRev, plan: sampling.plan, abc: sampling.abc, music: sampling.music })
 // the melody here is ACE Music's own way for when the notes are not sung ('plan' or 'new'); "sung" is the shared state
 if (melody.value !== 'new' && melody.value !== 'plan') melody.value = 'plan'
 if (!draftHasBase) { notesLyrics.value = lyrics.value; notesStyle.value = caption.value }
@@ -158,7 +203,7 @@ const insp = useInspector('ace_music')
 /** At most one section open: a header opens its own and closes the other; the open one's header closes it. */
 function toggleSection(sec: InspSection): void { insp.toggle(sec) }
 /** Brings a field's area into view: the lyrics fold back; the inspector opens on the section that holds it. */
-function showArea(area: 'song' | 'melody' | 'length' | 'settings'): void {
+function showArea(area: 'song' | 'melody' | 'length' | 'lora' | 'settings'): void {
   fold()
   if (area === 'song') return
   formMode.value = 'detailed'
@@ -232,9 +277,11 @@ function snapshotFor(p: Partial<AmGenerateParams>): Partial<AmGenerateParams> {
   if (p.cfgScale !== undefined) snap.cfgScale = cfgScale.value
   if (p.streaming !== undefined) snap.streaming = streaming.value
   if (p.lockCaption !== undefined) snap.lockCaption = lockCaption.value
-  // an undoable insert lets go of the cover's track (below)
-  if (coverSource.value) snap.cover = { ...coverSource.value }
-  return snap
+  if (p.hissyfilter !== undefined) snap.hissyfilter = hissyfilter.value
+  if (p.ditLora !== undefined) snap.ditLora = loraSet('dit')
+  if (p.lmLora !== undefined) snap.lmLora = loraSet('lm')
+  // an undoable insert lets go of the cover's track, and a take brings its singer or none (store.applySinger)
+  return { ...snap, ...store.singerSnapshot(p) }
 }
 
 // "Reuse" on a take of this engine, or "Cover" on any track, puts settings here; a reuse is undoable and lit up
@@ -249,9 +296,14 @@ function applyInsert(p: typeof store.pendingInsert) {
   // "Sing to these notes"' own insert: its "Put back as it was" keeps this snapshot even if the idea line's offer goes
   if (undoable && store.pendingTaken && store.taken) store.taken.undo = store.insertUndo
   const touched: string[] = []
-  // a take's settings are for a song of its own: not a cover of another track
-  if (undoable && coverSource.value) coverSource.value = null
-  if (p.cover) coverSource.value = { ...p.cover }
+  const singerBefore = singerToDraft(singer.value)
+  const coverBefore = refToDraft(coverSource.value)
+  const soundBefore = refToDraft(styleRef.value)
+  store.applySinger(p, undoable)
+  if (singerToDraft(singer.value) !== singerBefore) touched.push('singer')
+  if (refToDraft(coverSource.value) !== coverBefore) touched.push('cover')
+  if (refToDraft(styleRef.value) !== soundBefore) touched.push('sound')
+  void singerWindow.findTitles()
   if (p.caption != null) { caption.value = p.caption; touched.push('caption') }
   if (p.lyrics != null) { lyrics.value = p.lyrics; touched.push('lyrics') }
   if (p.duration !== undefined) { duration.value = p.duration; touched.push('duration') }
@@ -293,6 +345,17 @@ function applyInsert(p: typeof store.pendingInsert) {
   if (p.cfgScale !== undefined) cfgScale.value = p.cfgScale ?? null
   if (p.streaming !== undefined) { streaming.value = p.streaming; touched.push('more') }
   if (p.lockCaption !== undefined) { lockCaption.value = p.lockCaption; touched.push('lock') }
+  if (p.hissyfilter !== undefined) { hissyfilter.value = p.hissyfilter ?? null; touched.push('more') }
+  if (p.ditLora !== undefined) {
+    loraPath.value = p.ditLora?.path ?? ''
+    loraScale.value = p.ditLora && p.ditLora.scale !== 1 ? p.ditLora.scale : null
+    touched.push('lora')
+  }
+  if (p.lmLora !== undefined) {
+    lmLoraPath.value = p.lmLora?.path ?? ''
+    lmLoraScale.value = p.lmLora && p.lmLora.scale !== 1 ? p.lmLora.scale : null
+    touched.push('lora')
+  }
   // a cover's length is its source's unless one is typed
   if (store.coverSource && p.duration === undefined) duration.value = null
   store.clearPendingInsert()
@@ -308,6 +371,13 @@ interface AmPreset {
   bpm: number | null; keyscale: string; timesignature: number | null; melody: AmMelody
   sampling: Record<AmStage, AmSampling>; sampler: string; steps: number | null; cfgScale: number | null
   streaming: boolean; lockCaption: boolean
+  /** Missing in the presets saved before there was one. */
+  singer?: AmSinger | null
+  cover?: AmCoverSource | null
+  styleRef?: AmStyleRef | null
+  hissyfilter?: number | null
+  ditLora?: AmDitLora | null
+  lmLora?: AmDitLora | null
 }
 const PRESETS_KEY = 'ace_music_presets'
 const presets = ref<AmPreset[]>([])
@@ -327,7 +397,9 @@ function saveCurrentPreset(name: string): void {
     name, caption: caption.value, lyrics: lyrics.value, duration: duration.value, seed: seed.value,
     bpm: bpm.value, keyscale: keyscale.value, timesignature: timesignature.value, melody: melody.value,
     sampling: copySampling(), sampler: sampler.value, steps: steps.value, cfgScale: cfgScale.value,
-    streaming: streaming.value, lockCaption: lockCaption.value,
+    streaming: streaming.value, lockCaption: lockCaption.value, singer: singer.value ? { ...singer.value } : null,
+    cover: coverSource.value ? { ...coverSource.value } : null, styleRef: styleRef.value ? { ...styleRef.value } : null,
+    hissyfilter: hissyfilter.value, ditLora: loraSet('dit'), lmLora: loraSet('lm'),
   }
   const i = presets.value.findIndex((p) => p.name === name)
   if (i !== -1) presets.value[i] = preset
@@ -340,14 +412,19 @@ function applyPreset(name: string): void {
   if (!p) return
   selectedPresetName.value = name
   // through the same insert as a reuse: the changed fields flash and the idea line's "Put back" brings the old values
-  // back. A preset saved with an empty description or words leaves the current text alone.
+  // back. A preset saved with an empty description or words leaves the current text alone, and so does one
+  // without a singer or a sound the ones of the form.
   const params: Partial<AmGenerateParams> = {
     duration: p.duration ?? null, seed: p.seed ?? null, bpm: p.bpm ?? null, keyscale: p.keyscale ?? '',
     timesignature: p.timesignature ?? null, sampler: p.sampler ?? '', steps: p.steps ?? null, cfgScale: p.cfgScale ?? null,
     streaming: p.streaming !== false, lockCaption: !!p.lockCaption,
+    hissyfilter: p.hissyfilter ?? null, ditLora: p.ditLora ? { ...p.ditLora } : null, lmLora: p.lmLora ? { ...p.lmLora } : null,
   }
   if (p.caption?.trim()) params.caption = p.caption
   if (p.lyrics?.trim()) params.lyrics = p.lyrics
+  if (p.singer) params.voice = { ...p.singer }
+  else if (p.cover) { params.cover = { ...p.cover }; params.voice = null }
+  if (p.styleRef) params.styleRef = { ...p.styleRef }
   if (p.sampling) params.sampling = { plan: { ...blank(), ...p.sampling.plan }, abc: { ...blank(), ...p.sampling.abc }, music: { ...blank(), ...p.sampling.music } }
   if (!ws.sung && (p.melody === 'plan' || p.melody === 'new') && p.melody !== melody.value) params.melody = p.melody
   store.requestInsert(params, { undoable: true })
@@ -369,11 +446,17 @@ watchEffect(() => { store.formHasText = !!(caption.value.trim() || lyrics.value.
 const TONICS = ['C', 'C#', 'D', 'E♭', 'E', 'F', 'F#', 'G', 'A♭', 'A', 'B♭', 'B']
 const KEYS = [...TONICS.map((k) => `${k} major`), ...TONICS.map((k) => `${k} minor`)]
 const METRES = [2, 3, 4, 6]
-/** The next takes are sung to the form's notes: the shared state says so, there are notes, and no cover is set. */
-const byScore = computed(() => !coverSource.value && ws.sung && hasScore.value)
+/** The next takes are sung to the form's notes: the shared state says so, there are notes, and no cover or singer is
+ *  set. (With a singer the notes only wait: their state is YuE2's too, so it is left as it is.) */
+const byScore = computed(() => !coverSource.value && !remixSource.value && !singer.value && ws.sung && hasScore.value)
 /** Sung to the notes, the notes set the length, the tempo, the key and the metre (utils/notesFrame): the form shows
  *  theirs, read-only, and keeps its own values for when the notes are set aside. null when not sung to notes. */
 const scoreFrame = computed(() => (byScore.value ? notesFrame(ws.formAbc) : null))
+/** A cover's tempo, key and metre are the track's, moved by its own options (under "Cover of a track"): the form's are
+ *  shown as such and not sent. Not on an older ACE Music, which has only the form's fields. */
+const coverFrame = computed(() => !!coverSource.value && !!features.features.ace_music_cover_options)
+/** The same for a cover and a remix (its tempo is set in its own row). */
+const trackFrame = computed(() => coverFrame.value || !!remixSource.value)
 /** Sung to the notes with no words: the vocal voice is emptied before sending (stores/aceMusic), so with no instrument
  *  part in the notes only their chords, tempo and key reach the engine. The bottom bar says so. */
 const chordsOnly = computed(() => {
@@ -392,7 +475,8 @@ const scoreKeyText = computed(() => {
 const TEXT_LIMIT = 4096
 /** The style and the words as the engine counts them (characters, not UTF-16 units), or '' when they fit. */
 function textLimitError(): string {
-  const n = [...caption.value.trim()].length + [...lyrics.value.trim()].length
+  // (the words of the singer's passage go into the same text)
+  const n = [...caption.value.trim()].length + [...lyrics.value.trim()].length + [...(singer.value?.lyrics ?? '')].length
   return n > TEXT_LIMIT ? t('aceMusic.textTooLong', { n, max: TEXT_LIMIT }) : ''
 }
 
@@ -437,6 +521,8 @@ async function writeNotesOnly(confirmed = false): Promise<void> {
   if (sketch.running) return
   error.value = ''
   notesReady.value = false
+  sketch.error = ''
+  if (singer.value || singerWindow.pending) { sketch.error = t('aceMusic.singer.noWriting'); return }
   if (!caption.value.trim()) { error.value = t('aceMusic.needStyle'); showArea('song'); return }
   const tooLong = textLimitError()
   if (tooLong) { error.value = tooLong; showArea('song'); return }
@@ -556,7 +642,7 @@ watch(() => store.writeNotesRequest, () => {
   disarm()
   melodyMenu.value = false
   coverOpen.value = false
-  coverSource.value = null
+  if (!singer.value) coverSource.value = null
   void writeNotesOnly()
 })
 onBeforeUnmount(() => { store.formBusy = false; store.writingNotes = false; store.writeNotesError = '' })
@@ -578,7 +664,7 @@ async function onSongPicked(e: Event): Promise<void> {
   error.value = ''
   try {
     const trk = await uploadTrack(file)
-    store.requestCover({ trackId: trk.id, title: trk.title || file.name, origin: trk.model }, trk.lyrics || lyrics.value)
+    store.takeCover({ trackId: trk.id, title: trk.title || file.name, origin: trk.model })
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -621,30 +707,75 @@ function rangeError(): string {
       }
     }
   }
-  const b = scoreFrame.value ? null : num(bpm.value)
+  const b = scoreFrame.value || trackFrame.value ? null : num(bpm.value)
   if (b != null && (b < 30 || b > 300)) return t('aceMusic.outOfRange', { field: t('aceMusic.bpm'), range: '30 – 300' })
   const st = num(steps.value)
   if (st != null && (st < 1 || st > 100 || !Number.isInteger(st))) return t('aceMusic.outOfRange', { field: t('aceMusic.more.params.steps'), range: '1 – 100' })
   const c = num(cfgScale.value)
   if (c != null && (c < 1 || c > 20)) return t('aceMusic.outOfRange', { field: t('aceMusic.more.params.cfg'), range: '1 – 20' })
+  const h = num(hissyfilter.value)
+  if (h != null && (h < 0 || h > 1)) return t('aceMusic.outOfRange', { field: t('aceMusic.hiss.strength'), range: '0 – 1' })
   return ''
 }
+/** The LoRA as set for a part of ACE Music; null = none. */
+function loraSet(kind: LoraKind): AmDitLora | null {
+  const path = cleanPath(kind === 'dit' ? loraPath.value : lmLoraPath.value)
+  return path ? { path, scale: num(kind === 'dit' ? loraScale.value : lmLoraScale.value) ?? 1 } : null
+}
+/** The same, of an install that can take it: the one that is sent. */
+const loraSent = (kind: LoraKind): AmDitLora | null => ((kind === 'dit' ? features.features.ace_music_dit_lora : features.features.ace_music_lm_lora) ? loraSet(kind) : null)
+/** What of the LoRAs would be refused; '' when nothing. */
+function loraError(): string {
+  for (const l of [loraSent('dit'), loraSent('lm')]) {
+    if (!l) continue
+    if (!isFullPath(l.path)) return t('aceMusic.lora.badPath')
+    if (l.scale < 0 || l.scale > LORA_SCALE_MAX) return t('aceMusic.outOfRange', { field: t('aceMusic.lora.scale'), range: `0 – ${LORA_SCALE_MAX}` })
+  }
+  return ''
+}
+/** The cover's own fields under it: its tempo. */
+function coverError(): string {
+  const b = coverFrame.value ? coverSource.value?.bpm : null
+  return b != null && (b < COVER_BPM[0] || b > COVER_BPM[1]) ? t('aceMusic.outOfRange', { field: t('aceMusic.bpm'), range: `${COVER_BPM[0]} – ${COVER_BPM[1]}` }) : ''
+}
+/** The sound chosen before on an install that cannot take it now. */
+const soundProblem = (): string => (styleRef.value && features.features.ace_music_style === false
+  ? t(`aceMusic.from.why.${features.features.ace_music_style_reason ?? 'not_installed'}`) : '')
 
-async function submit(): Promise<void> {
+/** What a song with a singer lacks, in words; '' when nothing. */
+function singerProblem(): string {
+  if (singerWindow.pending) return t(singerWait.value)
+  if (!singer.value) return ''
+  const f = features.features
+  if (f.ace_music_voice === false) return t(`aceMusic.singer.why.${f.ace_music_voice_reason ?? 'not_installed'}`)
+  return noSungLines(lyrics.value) ? t('aceMusic.singer.needLyrics') : ''
+}
+/** "Create". (Not `send` itself: a click hands over its event.) */
+async function submit(): Promise<void> { await send() }
+/** What the plan's window made of the song: these fields over the form's. */
+type PlanFields = Pick<AmGenerateParams, 'duration' | 'seed' | 'bpm' | 'keyscale' | 'timesignature' | 'planCaption' | 'language'>
+async function send(byPlan?: PlanFields): Promise<boolean> {
   // the notes workspace's "Create from these notes" comes here too, past the disabled button
-  if (submitting.value || sketch.running) return
+  if (submitting.value || sketch.running) return false
   error.value = ''
   notesReady.value = false
-  if (!caption.value.trim()) { error.value = t('aceMusic.needStyle'); showArea('song'); return }
+  const lacks = singerProblem() || soundProblem()
+  if (lacks) { error.value = lacks; showArea('song'); return false }
+  if (!caption.value.trim()) { error.value = t('aceMusic.needStyle'); showArea('song'); return false }
   const tooLong = textLimitError()
-  if (tooLong) { error.value = tooLong; showArea('song'); return }
+  if (tooLong) { error.value = tooLong; showArea('song'); return false }
   // sung to the notes: their length (the whole score), the form's own otherwise
   const fr = scoreFrame.value
   const len = fr ? fr.seconds : lengthOrError()
-  if (len === false) { showArea('length'); return }
-  if (melodyWay.value === 'mine' && !hasScore.value) { error.value = t('aceMusic.melody.hintNoNotes'); showArea('melody'); return }
+  if (len === false) { showArea('length'); return false }
+  if (melodyWay.value === 'mine' && !hasScore.value) { error.value = t('aceMusic.melody.hintNoNotes'); showArea('melody'); return false }
+  if (remixSource.value && !remixBpmOk(remixSource.value.bpm)) { error.value = t('aceMusic.remix.badTempo'); showArea('song'); return false }
+  const badCover = coverError()
+  if (badCover) { error.value = badCover; showArea('melody'); return false }
+  const badLora = loraError()
+  if (badLora) { error.value = badLora; showArea('lora'); return false }
   const bad = rangeError()
-  if (bad) { error.value = bad; showArea('settings'); return }
+  if (bad) { error.value = bad; showArea('settings'); return false }
   submitting.value = true
   try {
     const sp = samplingRequest(stagesUsed.value)
@@ -657,9 +788,10 @@ async function submit(): Promise<void> {
       // sung to the notes: the engine takes the tempo, the key and the metre from the score's header (a value sent here
       // would win over it); only a tempo it cannot read there (a bare "Q:120") is sent, and a key it cannot read there
       // (a mode: K:Ador): the plan only knows major and minor, so it gets "A minor" (the score itself is unchanged)
-      bpm: fr ? (fr.bpmUnread ? fr.bpm : null) : num(bpm.value),
-      keyscale: fr ? fr.keySend : keyscale.value,
-      timesignature: fr ? null : num(timesignature.value),
+      // (a cover: the track's, moved by the cover's own options)
+      bpm: fr ? (fr.bpmUnread ? fr.bpm : null) : trackFrame.value ? null : num(bpm.value),
+      keyscale: fr ? fr.keySend : trackFrame.value ? '' : keyscale.value,
+      timesignature: fr || trackFrame.value ? null : num(timesignature.value),
       melody: byScore.value ? 'notes' : melody.value,
       score: byScore.value ? ws.formAbc : undefined,
       // whose notes are sung, kept with the takes (their rows say it)
@@ -671,22 +803,71 @@ async function submit(): Promise<void> {
       streaming: streaming.value,
       lockCaption: lockCaption.value,
       coverOf: coverSource.value?.trackId ?? null,
+      // (an older ACE Music covers a track only as it is)
+      cover: coverSource.value ? (coverFrame.value ? { ...coverSource.value } : { trackId: coverSource.value.trackId, title: coverSource.value.title, origin: null }) : null,
+      voice: singer.value ? { ...singer.value } : null,
+      remix: remixSource.value ? { ...remixSource.value } : null,
+      styleRef: styleRef.value ? { ...styleRef.value } : null,
+      hissyfilter: features.features.ace_music_hissyfilter ? num(hissyfilter.value) : null,
+      ditLora: loraSent('dit'),
+      lmLora: loraSent('lm'),
+      ...(keptPlan.value && !remixSource.value && features.features.ace_music_plan ? { planCaption: keptPlan.value.planCaption, language: keptPlan.value.language } : {}),
+      ...byPlan,
     })
     // a take's notes sung: the flow is done (the notes stay in the form, sung, saying where they came from)
     store.endTaken()
+    return true
   } catch (err) {
-    error.value = err instanceof Error ? err.message : t('aceMusic.failed')
+    const key = singer.value && err instanceof Error ? singerErrorKey(err.message) : null
+    error.value = key ? t(`aceMusic.singer.errors.${key}`) : err instanceof Error ? err.message : t('aceMusic.failed')
+    return false
   } finally {
     submitting.value = false
   }
 }
+
+// ---- "Plan first": the plan of the song in a window, to be read and changed; the song is made from there ----
+const planFor = ref<PlanRequest | null>(null)
+/** The song's frame is the track's or the notes': there is nothing for the plan to decide, so there is no button. */
+const planBlocked = computed(() => trackFrame.value || !!coverSource.value || byScore.value)
+function openPlan(): void {
+  if (submitting.value || sketch.running || planBlocked.value || singerWindow.pending) return
+  error.value = ''
+  if (!caption.value.trim()) { error.value = t('aceMusic.needStyle'); showArea('song'); return }
+  const tooLong = textLimitError()
+  if (tooLong) { error.value = tooLong; showArea('song'); return }
+  const len = lengthOrError()
+  if (len === false) { showArea('length'); return }
+  const bad = rangeError()
+  if (bad) { error.value = bad; showArea('settings'); return }
+  planFor.value = {
+    caption: caption.value.trim(), lyrics: lyrics.value.trim(), seed: seedValue() ?? undefined, duration: len ?? undefined,
+    bpm: num(bpm.value) ?? undefined, keyscale: keyscale.value || undefined, timesignature: num(timesignature.value) ?? undefined,
+  }
+}
+/** "Create by this plan": the plan's description is followed word for word, so "Keep my style as written" is not sent
+ *  beside it (the window starts from the user's own text then). */
+async function createByPlan(p: AmPlan, planSeed: number | null): Promise<void> {
+  const sent = await send({
+    duration: p.duration, seed: planSeed, bpm: p.bpm, keyscale: p.keyscale, timesignature: p.timesignature,
+    planCaption: p.planCaption, language: p.language,
+  })
+  if (sent) planFor.value = null
+}
+// what a repeated take's plan had goes with the style and the words it was written for, and with the user's own style
+// kept as written
+watch([caption, lyrics], () => { if (keptPlan.value && !planFits(keptPlan.value, caption.value, lyrics.value)) store.keptPlan = null })
+watch(lockCaption, (on) => { if (on) store.keptPlan = null })
 // the error line, for the notes workspace too: its "Create from these notes" checks this form, which may be out of sight
 watch(error, (v) => { store.formError = v }, { immediate: true })
 onBeforeUnmount(() => { store.formError = '' })
 // "Create from these notes" in the notes workspace
 watch(() => store.submitRequest, () => {
   if (submitting.value || sketch.running) return
+  // the singer is not dropped for it: the user says which of the two
+  if (singer.value || singerWindow.pending) { error.value = t('aceMusic.singer.noNotes'); return }
   coverSource.value = null
+  store.removeRemix()
   ws.sing()
   void nextTick(submit)
 })
@@ -701,8 +882,8 @@ const SHAPES: Record<SamplingKey, { min: number; max: number; step: number }> = 
 }
 const defaultSteps = computed(() => (sampler.value === 'euler16' ? 16 : 15))
 /** The model writes the notes itself: only then its "Notes" stage runs (a cover or a given score skips it, and so
- *  does a song sung at once). Its values are shown, checked and sent only then. */
-const abcStage = computed(() => melody.value !== 'new' && !byScore.value && !coverSource.value)
+ *  does a song sung at once; with a singer the engine always writes them). Its values are shown, checked and sent only then. */
+const abcStage = computed(() => !!singer.value || (melody.value !== 'new' && !byScore.value && !coverSource.value && !remixSource.value))
 const stagesUsed = computed<AmStage[]>(() => (abcStage.value ? STAGES : ['plan', 'music']))
 function samplingRow(st: AmStage, k: SamplingKey): ParamRowSpec {
   return {
@@ -710,6 +891,22 @@ function samplingRow(st: AmStage, k: SamplingKey): ParamRowSpec {
     value: num(sampling[st][k]), def: DEFAULTS[st][k], ...SHAPES[k], set: (v) => { sampling[st][k] = v },
   }
 }
+/** The filter against hiss: a switch, and how strong it is while it is on. */
+const HISS = 0.6
+const hissOff = computed(() => features.features.ace_music_hissyfilter === false)
+const hissRows = computed<ParamRowSpec[]>(() => {
+  if (features.features.ace_music_hissyfilter === undefined) return []
+  const v = num(hissyfilter.value)
+  const on = !!v && !hissOff.value
+  return [
+    { kind: 'toggle', id: 'hiss', label: t('aceMusic.hiss.label'), tech: 'hissyfilter', value: on, def: false, disabled: hissOff.value, hint: hissOff.value ? undefined : t(on ? 'aceMusic.hiss.onHint' : 'aceMusic.hiss.hint'),
+      set: (x) => { hissyfilter.value = x ? HISS : null } },
+    ...(on ? [{ kind: 'slider' as const, id: 'hiss_strength', label: t('aceMusic.hiss.strength'), tech: 'hissyfilter', value: v, def: HISS, min: 0.1, max: 1, step: 0.1,
+      note: (x: number) => t(`aceMusic.hiss.${x < 0.4 ? 'low' : x < 0.75 ? 'mid' : 'high'}`),
+      // (reset with the switch: it stays off)
+      set: (x: number | null) => { if (hissyfilter.value != null) hissyfilter.value = x == null ? HISS : x || null } }] : []),
+  ]
+})
 const manualGroups = computed<ParamGroupSpec[]>(() => {
   const g = (id: string) => ({ id, title: t(`aceMusic.more.groups.${id}.title`), sub: t(`aceMusic.more.groups.${id}.sub`) })
   const groups: ParamGroupSpec[] = [{ ...g('plan'), column: 0, rows: SAMPLING_KEYS.map((k) => samplingRow('plan', k)) }]
@@ -718,6 +915,7 @@ const manualGroups = computed<ParamGroupSpec[]>(() => {
   groups.push({
     ...g('render'), column: 1,
     rows: [
+      ...hissRows.value,
       { kind: 'select', id: 'sampler', label: t('aceMusic.more.params.sampler'), tech: 'sampler', value: sampler.value || 'ab3', def: 'ab3',
         options: [{ value: 'ab3', label: 'AB3' }, { value: 'euler16', label: 'Euler 16' }], set: (v) => { sampler.value = v === 'ab3' ? '' : v } },
       { kind: 'slider', id: 'steps', label: t('aceMusic.more.params.steps'), title: t('formMode.params.stepsTitle'), tech: 'steps', value: num(steps.value), def: defaultSteps.value, min: 1, max: 50, step: 1, set: (v) => { steps.value = v } },
@@ -735,21 +933,22 @@ function resetManual(): void {
   if (!abcStage.value) Object.assign(sampling.abc, blank())
 }
 /** The frame's hint under the inspector's parameters: what an empty field means now. */
-const frameHint = computed(() => (coverSource.value ? t('aceMusic.cover.frameHint') : byScore.value ? t('aceMusic.frameHintNotes') : t('aceMusic.form.frameHint')))
+const frameHint = computed(() => (coverFrame.value ? t('aceMusic.coverOpts.frameHint') : coverSource.value ? t('aceMusic.cover.frameHint') : byScore.value ? t('aceMusic.frameHintNotes') : t('aceMusic.form.frameHint')))
 /** The inspector's "Parameters": the musical frame (tempo, key, metre) and the seed. Sung to the notes, the frame
  *  is the notes': shown, not editable. */
 const mainParams = computed<ParamRowSpec[]>(() => {
   const fr = scoreFrame.value
+  const ofTrack = trackFrame.value ? { disabled: true, why: t('aceMusic.coverOpts.fromTrack') } : {}
   const auto = t('aceMusic.autoModel')
   const fromNotes = (v: string) => ({ disabled: true, why: `${v || auto} · ${t('aceMusic.fromNotes')}` })
   return [
     { kind: 'slider', id: 'bpm', label: t('aceMusic.bpm'), tech: 'bpm', value: num(bpm.value), def: 0, auto, min: 30, max: 300, step: 1,
-      set: (v) => { bpm.value = v }, ...(fr ? fromNotes(fr.bpm != null ? String(fr.bpm) : '') : {}) },
+      set: (v) => { bpm.value = v }, ...(fr ? fromNotes(fr.bpm != null ? String(fr.bpm) : '') : ofTrack) },
     { kind: 'select', id: 'key', label: t('aceMusic.key'), tech: 'keyscale', value: keyscale.value, def: '',
-      options: [{ value: '', label: auto }, ...KEYS.map((k) => ({ value: k, label: k }))], set: (v) => { keyscale.value = v }, ...(fr ? fromNotes(scoreKeyText.value) : {}) },
+      options: [{ value: '', label: auto }, ...KEYS.map((k) => ({ value: k, label: k }))], set: (v) => { keyscale.value = v }, ...(fr ? fromNotes(scoreKeyText.value) : ofTrack) },
     { kind: 'select', id: 'metre', label: t('aceMusic.metre'), tech: 'timesignature', value: timesignature.value == null ? '' : String(timesignature.value), def: '',
       options: [{ value: '', label: auto }, ...METRES.map((m) => ({ value: String(m), label: m === 6 ? '6/8' : `${m}/4` }))],
-      set: (v) => { timesignature.value = v ? Number(v) : null }, ...(fr ? fromNotes(fr.metre) : {}) },
+      set: (v) => { timesignature.value = v ? Number(v) : null }, ...(fr ? fromNotes(fr.metre) : ofTrack) },
     { kind: 'slider', id: 'seed', label: t('aceMusic.seed'), tech: 'seed', value: num(seed.value), def: 0, auto: t('aceMusic.seedPlaceholder'), min: 0, max: 2147483647, step: 1,
       set: (v) => { seed.value = v } },
   ]
@@ -766,7 +965,7 @@ function onPicked(payload: { sourceUrl: string; sourceLabel: string }): void {
   pickerFor.value = null
   if (purpose === 'notes') { void store.notesFromLibrary(payload); return }
   const m = /\/tracks\/(\d+)\//.exec(payload.sourceUrl)
-  if (m) store.requestCover({ trackId: Number(m[1]), title: payload.sourceLabel, origin: null }, lyrics.value)
+  if (m) store.takeCover({ trackId: Number(m[1]), title: payload.sourceLabel, origin: null })
 }
 
 // ---- the engine's example songs ----
@@ -842,6 +1041,13 @@ watch(hasScore, (has) => { if (has) mineOpen.value = false; else store.endTaken(
 watch(() => JSON.stringify(ws.from), (f) => { if (store.taken && f !== store.taken.fromKey) store.endTaken() })
 // the notes set aside (by hand, by a repeat in either engine): Create no longer sings them, so the flow's line goes
 watch(() => ws.sung, (s) => { if (!s && store.taken) store.endTaken() })
+// a singer chosen: the ways that do not go with it close
+watch(singer, (v) => { if (v) { coverOpen.value = false; mineOpen.value = false; disarm() } })
+/** The notes or the cover that wait while there is a singer, in one line. */
+const waitsForSinger = computed(() => (!singer.value ? '' : store.singerCover ? t('aceMusic.singer.coverWait')
+  : ws.sung && hasScore.value ? t('aceMusic.singer.notesWait') : ''))
+const singerWait = computed(() => (singerWindow.phase === 'ready' ? 'aceMusic.singer.waitCheck'
+  : singerWindow.phase === 'error' ? 'aceMusic.singer.waitFailed' : 'aceMusic.singer.wait'))
 type MelodyWay = 'model' | 'write' | 'mine' | 'track'
 const melodyWay = computed<MelodyWay>(() => {
   if (coverSource.value || coverOpen.value) return 'track'
@@ -855,7 +1061,8 @@ const followsNotes = computed(() => !!coverSource.value || ((melodyWay.value ===
 const barsText = computed(() => t('score.chips.bars', { n: scoreBars.value }, scoreBars.value))
 const melodyValue = computed(() => {
   if (sketch.running) return t('aceMusic.form.writing')
-  if (coverSource.value) return t('aceMusic.form.coverValue', { title: coverSource.value.title })
+  if (remixSource.value) return `${t('aceMusic.remix.label')}: ${remixSource.value.title}`
+  if (coverSource.value) return t('aceMusic.form.coverValue', { title: coverSource.value.title || t('aceMusic.singer.someSong') })
   if (melodyWay.value === 'track') return t('aceMusic.form.coverDots')
   if (melodyWay.value === 'write') return `${t('aceMusic.form.aceNotes')}, ${barsText.value}`
   if (melodyWay.value === 'mine') return hasScore.value ? `${t('yueGen.melody.mine')}, ${barsText.value}` : t('yueGen.melody.mineDots')
@@ -880,6 +1087,7 @@ watch(melodyMenu, (open) => { if (!open) { disarm(); coverOpen.value = false } }
 /** "ACE Music makes it up": the notes stay in the form unused; the question under it says whether it writes its own first. */
 function pickModelMelody(): void {
   disarm()
+  store.removeRemix()
   coverOpen.value = false
   coverSource.value = null
   mineOpen.value = false
@@ -889,6 +1097,7 @@ function pickModelMelody(): void {
 function setNotesFirst(on: boolean): void { melody.value = on ? 'plan' : 'new' }
 /** Notes set aside come back ("Sing to them"), in both engines. */
 function singTheNotes(): void {
+  store.removeRemix()
   coverSource.value = null
   coverOpen.value = false
   ws.sing()
@@ -906,6 +1115,7 @@ function pickWriteMelody(): void {
   if (hasScore.value && armed.value !== 'write') { arm('write'); return }
   disarm()
   melodyMenu.value = false
+  store.removeRemix()
   coverSource.value = null
   void writeNotesOnly(true)
 }
@@ -975,7 +1185,7 @@ useNotesAutoAside({
   aside: () => ws.setAside('changed'),
 })
 /** The notes were set aside by themselves: said under the Melody button, with the way back. */
-const asideChanged = computed(() => ws.asideWhy === 'changed' && hasScore.value && !ws.sung && !coverSource.value && !sketch.running)
+const asideChanged = computed(() => ws.asideWhy === 'changed' && hasScore.value && !ws.sung && !coverSource.value && !singer.value && !sketch.running)
 /** "Notes ready, press Create": after the sketch, until Create or a while. */
 const notesReady = ref(false)
 let notesReadyTimer: ReturnType<typeof setTimeout> | null = null
@@ -988,10 +1198,10 @@ onBeforeUnmount(() => { if (notesReadyTimer) clearTimeout(notesReadyTimer) })
 /** Stopped: Create starts the engine; one dim line under it says what that costs (as in the other forms). */
 const engineStopped = computed(() => (useOrchestratorStore().statuses.ace_music?.status ?? 'stopped') === 'stopped')
 // says when the next take sings the form's notes; set aside, the button stays plain and a line says so (footer)
-const createText = computed(() => createLabel(coverSource.value ? t('aceMusic.cover.generate') : byScore.value ? t('notesHead.create') : t('aceMusic.generate'), byScore.value))
+const createText = computed(() => createLabel(remixSource.value ? t('aceMusic.remix.create') : coverSource.value ? t('aceMusic.cover.generate') : byScore.value ? t('notesHead.create') : t('aceMusic.generate'), byScore.value))
 /** Create's tooltip: its text, then its shortcut (the template adds the keys). */
 const createTitle = computed(() => createText.value)
-const notesAsideByCreate = computed(() => hasScore.value && !ws.sung && !coverSource.value)
+const notesAsideByCreate = computed(() => hasScore.value && !ws.sung && !coverSource.value && !remixSource.value && !singer.value)
 /** One quiet line under the Melody button: ACE Music writing the notes, or the notes ready. */
 const statusLine = computed(() => {
   if (sketch.running) return `${t('aceMusic.sketch.running')} ${sketchLine.value}`
@@ -1009,7 +1219,7 @@ const lengthIsAuto = computed(() => num(duration.value) == null)
 const lengthValue = computed(() => {
   const fr = scoreFrame.value
   if (fr) return fr.seconds != null ? `${fr.seconds} ${t('common.secondsUnit')} · ${t('aceMusic.fromNotes')}` : t('aceMusic.fromNotes')
-  return lengthIsAuto.value ? t('yueGen.length.auto') : `${duration.value} ${t('common.secondsUnit')}`
+  return lengthIsAuto.value ? t(coverSource.value || remixSource.value ? 'aceMusic.coverOpts.lengthTrack' : 'yueGen.length.auto') : `${duration.value} ${t('common.secondsUnit')}`
 })
 /** Sung to the notes: the length row says the notes' length (the score and a short tail), read-only. */
 const notesLengthHint = computed(() => {
@@ -1018,7 +1228,7 @@ const notesLengthHint = computed(() => {
   return fr.seconds != null ? t('aceMusic.lengthFromNotes', { score: Math.round(fr.scoreSec), n: fr.seconds }) : t('aceMusic.lengthFromNotesNone')
 })
 const lengthRowHint = computed(() => (lengthIsAuto.value
-  ? t(coverSource.value ? 'aceMusic.form.lengthCover' : 'aceMusic.form.lengthAuto')
+  ? t(coverSource.value || remixSource.value ? 'aceMusic.form.lengthCover' : 'aceMusic.form.lengthAuto')
   : t('formMode.length.range', { min: 10, max: 600 })))
 /** The unfolded row's short line of the hidden Melody and Length (their own texts), and what it reads as. */
 const choicesSummary = computed(() => ({
@@ -1063,19 +1273,22 @@ const SMALL = 'w-full rounded-lg border border-border bg-panel-2 px-2 py-1.5 tex
 const summaryItems = computed<SummaryItem[]>(() => [
   { label: t('sheet.melody'), value: melodyValue.value, section: 'melody' },
   { label: t('sheet.length'), value: lengthValue.value, section: 'length' },
-  { label: t('sheet.tempo'), value: scoreFrame.value?.bpm != null ? String(scoreFrame.value.bpm) : num(bpm.value) != null ? String(bpm.value) : t('aceMusic.autoModel'), section: 'params' },
+  { label: t('sheet.tempo'), value: trackFrame.value ? ((coverSource.value ?? remixSource.value)?.bpm != null ? String((coverSource.value ?? remixSource.value)?.bpm) : t('aceMusic.coverOpts.fromTrack')) : scoreFrame.value?.bpm != null ? String(scoreFrame.value.bpm) : num(bpm.value) != null ? String(bpm.value) : t('aceMusic.autoModel'), section: coverFrame.value ? 'melody' : 'params' },
+  ...(loraSent('dit') || loraSent('lm') ? [{ label: 'LoRA', value: loraValue.value, section: 'lora' as const }] : []),
 ])
+const loraValue = computed(() => [loraSet('dit'), loraSet('lm')].filter((x) => x != null).map((x) => loraName(x.path)).join(', ') || t('aceMusic.lora.none'))
 /** The Parameters header, closed: the tempo, the key and the metre (each "auto" while the model picks it). */
 const paramsValue = computed(() => {
   const auto = t('aceMusic.autoModel')
   const fr = scoreFrame.value
+  if (trackFrame.value) return t('aceMusic.coverOpts.frameValue')
   if (fr) return [fr.bpm ?? auto, scoreKeyText.value || auto, fr.metre || auto].join(' · ')
   const m = num(timesignature.value)
   return [num(bpm.value) ?? auto, keyscale.value || auto, m == null ? auto : m === 6 ? '6/8' : `${m}/4`].join(' · ')
 })
 /** No words yet and nothing asked of the sheet: "Where to start" stands in the words' place (a cover keeps its own). */
 const ownStart = ref(false)
-const sheetEmpty = computed(() => !ownStart.value && !coverSource.value && !lyrics.value.trim())
+const sheetEmpty = computed(() => !ownStart.value && !coverSource.value && !remixSource.value && !lyrics.value.trim())
 /** Blocks | Text: on an empty sheet the pick opens the words in that view (empty), as "Paste your text" does. */
 function pickView(v: 'blocks' | 'text'): void {
   if (sheetEmpty.value) ownStart.value = true
@@ -1117,20 +1330,12 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
       <!-- what the last insert was (the assistant, a preset, an example), with Put back; the assistant's progress line -->
       <AssistantNote v-show="!unfolded" engine="ace_music" />
       <AssistantDialog engine="ace_music" :has-examples="examples.length > 0" />
-      <!-- "Cover": which track's notes the next takes follow, and the way back to a song of its own -->
-      <div v-if="coverSource" v-show="!unfolded" class="ef-banner flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border py-2 text-[13px]">
-        <PianoKeysIcon class="h-4 w-4 shrink-0 text-text-dim" />
-        <p class="min-w-0 flex-1 text-text-dim" role="status">{{ t('aceMusic.cover.banner', { title: coverSource.title }) }}</p>
-        <button
-          type="button" class="flex h-6 w-6 items-center justify-center rounded text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
-          :title="t('aceMusic.cover.cancel')" :aria-label="t('aceMusic.cover.cancel')" @click="cancelCover"
-        ><span aria-hidden="true">✕</span></button>
-      </div>
-
+      <!-- "Remix" on a song: its melody and words under the style below -->
+      <RemixChip v-show="!unfolded" />
       <!-- Style: the description, one line folded (the same block as the other engines' style), the whole of it with
            "Keep my style as written" unfolded -->
       <SoundRow
-        v-show="!unfolded" text :model-value="caption" :label="t('sheet.style')" :placeholder="t('aceMusic.stylePlaceholder')"
+        v-show="!unfolded" text :model-value="caption" :label="t('sheet.style')" :placeholder="t(remixSource ? 'aceMusic.remix.stylePlaceholder' : 'aceMusic.stylePlaceholder')"
         editor-id="am-caption" :hint="t('sheet.styleHint.ace_music')"
         :class="{ 'idea-flash': flash.caption || flash.lock, 'idea-writing': writingField('ace_music') === 'style' }"
       >
@@ -1139,13 +1344,29 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
         <template v-if="lockCaption" #folded>
           <span class="shrink-0 whitespace-nowrap text-[13px] text-text-dim" aria-hidden="true">{{ t('sheet.styleKept') }}</span>
         </template>
-        <textarea id="am-caption" v-model="caption" rows="2" :class="[INPUT, { 'idea-flash': flash.caption }]" class="ef-field block min-h-0 resize-none py-[7px] text-[14px] leading-[22px]" :placeholder="t('aceMusic.stylePlaceholder')"></textarea>
+        <textarea id="am-caption" v-model="caption" rows="2" :class="[INPUT, { 'idea-flash': flash.caption }]" class="ef-field block min-h-0 resize-none py-[7px] text-[14px] leading-[22px]" :placeholder="t(remixSource ? 'aceMusic.remix.stylePlaceholder' : 'aceMusic.stylePlaceholder')"></textarea>
         <label class="ef-check flex min-h-7 cursor-pointer items-center gap-2.5 text-[13.5px] text-text-dim" :class="{ 'idea-flash': flash.lock }" :title="t('aceMusic.lockCaptionHint')">
           <input v-model="lockCaption" type="checkbox" class="h-4 w-4 rounded border-border accent-accent1" />
           {{ t('aceMusic.lockCaption') }}
         </label>
         <p v-if="coverSource" class="ef-hint text-text-dim">{{ t('aceMusic.cover.styleHint') }}</p>
       </SoundRow>
+      <!-- what is taken from other songs: a singer's voice, a sound, a melody to cover (chosen in a window) -->
+      <SingerRow v-show="!unfolded" :disabled="sketch.running || submitting" :flash="{ voice: flash.singer, sound: flash.sound, melody: flash.cover }" @melody="showArea('melody')" @drop-melody="cancelCover" />
+      <SingerDialog />
+      <!-- a take made by a plan is repeated: its description and language, which have no fields here -->
+      <div v-if="keptPlan && features.features.ace_music_plan" v-show="!unfolded" class="flex min-h-[2.875rem] shrink-0 items-center gap-2 border-b border-border py-1 pe-3 ps-4 text-[13px]">
+        <span class="w-[4.75rem] shrink-0 text-text-dim">{{ t('aceMusic.plan.row') }}</span>
+        <span class="min-w-0 flex-1 truncate text-text" :title="keptPlan.planCaption">{{ keptPlan.planCaption || t('aceMusic.plan.rowLanguage') }}</span>
+        <button
+          type="button" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-dim hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
+          :title="t('aceMusic.plan.rowRemove')" :aria-label="t('aceMusic.plan.rowRemove')" @click="store.keptPlan = null"
+        ><span aria-hidden="true">✕</span></button>
+      </div>
+      <PlanDialog
+        :request="planFor" :kept="lockCaption ? caption : null" :sending="submitting" :error="error"
+        @close="planFor = null" @create="createByPlan"
+      />
       <!-- "Sing to these notes": a take's notes, words and style are here; one dim line under the style, no box -->
       <div v-if="store.taken" v-show="!unfolded" class="shrink-0 border-b border-border px-4 py-1.5">
         <NotesTakenLine
@@ -1213,9 +1434,12 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
           <!-- the tags' advice: on screen in "Text" (where they are typed), read with the field in "Blocks" (the blocks
                name the sections themselves; the ? help says it too). In "Blocks" with no words yet, a newcomer still
                sees that an empty song is an instrumental. A cover's own line always shows -->
-          <p v-if="!coverSource && lyricsView === 'blocks' && !lyrics.trim()" v-show="!sheetEmpty" id="am-lyrics-hint" class="ef-hint text-text-dim">{{ t('aceMusic.lyricsEmptyHint') }}</p>
-          <p v-else id="am-lyrics-hint" class="ef-hint text-text-dim" :class="{ 'sr-only': lyricsView === 'blocks' && !coverSource }">{{ coverSource ? t('aceMusic.cover.lyricsHint') : t('aceMusic.lyricsHint') }}</p>
+          <p v-if="!coverSource && !singer && lyricsView === 'blocks' && !lyrics.trim()" v-show="!sheetEmpty" id="am-lyrics-hint" class="ef-hint text-text-dim">{{ t('aceMusic.lyricsEmptyHint') }}</p>
+          <p v-else id="am-lyrics-hint" class="ef-hint text-text-dim" :class="{ 'sr-only': lyricsView === 'blocks' && !coverSource && !singer }">{{ coverSource ? t('aceMusic.cover.lyricsHint') : singer ? t('aceMusic.singer.lyricsHint') : t('aceMusic.lyricsHint') }}</p>
         </div>
+
+        <!-- the notes or the cover that wait until the singer is taken off -->
+        <p v-if="waitsForSinger && !unfolded" class="ef-hint text-text-dim" role="status">{{ waitsForSinger }}</p>
 
         <!-- the notes' state and what ACE Music is doing with them, under the words -->
         <template v-if="!unfolded || statusLine || sketch.error || store.transcribeError">
@@ -1263,8 +1487,14 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
               >{{ n }}</button>
             </div>
           </div>
+          <!-- the plan alone, before the song: in a window, which makes the song too -->
+          <button
+            v-if="!unfolded && !planBlocked && features.features.ace_music_plan !== undefined" type="button" data-plan-first
+            class="ef-plan min-h-11 shrink-0 rounded-[10px] border border-border px-3.5 text-[14px] text-text hover:bg-panel focus-visible:outline-2 focus-visible:outline-accent1 disabled:opacity-50"
+            aria-haspopup="dialog" :title="t('aceMusic.plan.tip')" :disabled="submitting || sketch.running || singerWindow.pending" @click="openPlan"
+          >{{ t('aceMusic.plan.button') }}</button>
           <!-- the one Create; beside the unfolded row it keeps to its own width -->
-          <button type="button" class="ef-go accent-gradient min-w-0 rounded-[10px] py-2.5 font-semibold text-white disabled:opacity-50" :title="`${createTitle} (${CREATE_KEYS})`" aria-keyshortcuts="Control+Enter Meta+Enter" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting || sketch.running" @click="submit">
+          <button type="button" class="ef-go accent-gradient min-w-0 rounded-[10px] py-2.5 font-semibold text-white disabled:opacity-50" :title="`${createTitle} (${CREATE_KEYS})`" aria-keyshortcuts="Control+Enter Meta+Enter" :class="unfolded ? 'flex-none px-4' : 'flex-auto px-3'" :disabled="submitting || sketch.running || singerWindow.pending" @click="submit">
             {{ createText }}<span v-if="!submitting && count > 1" class="ms-1.5 font-normal">× {{ count }}</span>
           </button>
         </div>
@@ -1273,6 +1503,9 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
         <!-- sung to the form's notes: whose and how long, in one dim line (nothing when they are not sung, or a cover) -->
         <!-- the notes in the session's place: the take being made, in the one notice line (useTakeMaking) -->
         <p v-if="making.shown.value" role="status" class="ef-hint truncate tabular-nums text-text-dim" :title="making.text.value">{{ making.text.value }}</p>
+        <!-- a singer on its way: Create waits for it; chosen: no listening before the song is whole -->
+        <p v-else-if="singerWindow.pending" class="ef-hint text-text-dim">{{ t(singerWait) }}</p>
+        <p v-else-if="singer || styleRef" class="ef-hint text-text-dim">{{ t(singer ? 'aceMusic.singer.whole' : 'aceMusic.from.whole') }}</p>
         <template v-else-if="byScore">
           <NotesSungLine />
           <!-- no words and no instrument part in the notes: only the chords go into the take -->
@@ -1292,11 +1525,12 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
     <Teleport defer to="#sheet-insp-ace_music">
       <InspectorPanel model-id="ace_music">
         <InspectorSection
-          engine="ace_music" name="melody" :title="t('sheet.melody')" :value="melodyValue"
+          engine="ace_music" name="melody" :title="t('sheet.melody')" :value="singer ? t('aceMusic.singer.melodyValue') : melodyValue"
           :open="insp.section.value === 'melody'" @toggle="toggleSection('melody')"
         >
           <div id="am-choices">
               <!-- four ways; no v-roving here: its arrow keys choose (click), and the second way starts writing notes -->
+              <p v-if="singer" class="mb-2 text-xs leading-relaxed text-text-dim">{{ t('aceMusic.singer.melodyHint') }}</p>
               <div class="space-y-0.5" role="radiogroup" aria-labelledby="am-melody-label">
                 <button type="button" role="radio" :aria-checked="melodyWay === 'model'" :disabled="sketch.running" :class="[RADIO, melodyWay === 'model' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickModelMelody">
                   <span :class="[DOT, melodyWay === 'model' ? DOT_ON : DOT_OFF]" aria-hidden="true"></span>
@@ -1307,11 +1541,11 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                 </button>
                 <!-- ACE Music composes: writes the notes first (kept with the take), or sings at once -->
                 <MelodyCheck
-                  v-if="melodyWay === 'model'" id="am-notes-first" :label="t('aceMusic.form.notesFirst')" :hint="t('aceMusic.form.notesFirstHint')"
+                  v-if="melodyWay === 'model' && !singer" id="am-notes-first" :label="t('aceMusic.form.notesFirst')" :hint="t('aceMusic.form.notesFirstHint')"
                   :checked="melody === 'plan'" @change="setNotesFirst"
                 />
                 <!-- notes left in the form, unused: how many, the way back to them, a look at them, and the way to be rid of them -->
-                <div v-if="melodyWay === 'model' && hasScore" class="pb-1 ps-7">
+                <div v-if="melodyWay === 'model' && hasScore && !singer" class="pb-1 ps-7">
                   <p class="flex flex-wrap items-center gap-x-1.5 px-2 py-1 text-xs text-text-dim">
                     <i18n-t keypath="notesAside.panelKept" tag="span" scope="global"><template #bars><b class="font-medium tabular-nums text-text">{{ barsText }}</b></template></i18n-t>
                     <span aria-hidden="true">·</span>
@@ -1326,7 +1560,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                   </div>
                 </div>
                 <button
-                  type="button" role="radio" :aria-checked="melodyWay === 'write'" :class="[RADIO, melodyWay === 'write' ? 'bg-accent1/10' : 'hover:bg-panel-2']"
+                  type="button" role="radio" :aria-checked="melodyWay === 'write'" :disabled="!!singer" :class="[RADIO, melodyWay === 'write' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']"
                   @click="pickWriteMelody" @pointerleave="armed === 'write' && disarm()"
                 >
                   <span :class="[DOT, melodyWay === 'write' ? DOT_ON : DOT_OFF]" aria-hidden="true"></span>
@@ -1348,7 +1582,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                     <ScoreIcon name="wand" />{{ armed === 'rewrite' ? t('yueGen.melody.replaceConfirm') : t('yueGen.melody.writeAgain') }}
                   </button>
                 </div>
-                <button type="button" role="radio" :aria-checked="melodyWay === 'mine'" :disabled="sketch.running" :class="[RADIO, melodyWay === 'mine' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickOwnMelody">
+                <button type="button" role="radio" :aria-checked="melodyWay === 'mine'" :disabled="sketch.running || !!singer" :class="[RADIO, melodyWay === 'mine' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickOwnMelody">
                   <span :class="[DOT, melodyWay === 'mine' ? DOT_ON : DOT_OFF]" aria-hidden="true"></span>
                   <span class="min-w-0">
                     <span class="block text-[13px] font-semibold text-text">{{ t('yueGen.melody.mine') }}</span>
@@ -1362,7 +1596,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                   @from-file="notesFromFile" @from-library="notesFromLibrary" @clear="clearNotes"
                   @rewrite="melodyMenu = false; writeNotesOnly(true)"
                 />
-                <button type="button" role="radio" :aria-checked="melodyWay === 'track'" :disabled="sketch.running" :class="[RADIO, melodyWay === 'track' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickCover">
+                <button type="button" role="radio" :aria-checked="melodyWay === 'track'" :disabled="sketch.running || !!singer" :class="[RADIO, melodyWay === 'track' ? 'bg-accent1/10' : 'enabled:hover:bg-panel-2']" @click="pickCover">
                   <span :class="[DOT, melodyWay === 'track' ? DOT_ON : DOT_OFF]" aria-hidden="true"></span>
                   <span class="min-w-0">
                     <span class="block text-[13px] font-semibold text-text">{{ t('aceMusic.fromTrack.title') }}</span>
@@ -1371,10 +1605,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                 </button>
                 <!-- the cover's track, or where it comes from -->
                 <div v-if="melodyWay === 'track'" class="space-y-1 pb-1 ps-7">
-                  <p v-if="coverSource" class="flex items-center gap-1.5 px-2 py-1 text-xs">
-                    <span class="min-w-0 truncate font-medium text-text" :title="coverSource.title">{{ coverSource.title }}</span>
-                    <button type="button" :class="[QUIET, 'ms-auto shrink-0']" @click="cancelCover">{{ t('aceMusic.cover.cancel') }}</button>
-                  </p>
+                  <CoverOptions v-if="coverSource" :flash="flash.cover" @cancel="cancelCover" />
                   <p v-else class="px-2 py-1 text-xs text-text-dim">{{ t('aceMusic.form.coverPick') }}</p>
                   <div class="flex flex-wrap items-center gap-1">
                     <button type="button" :class="QUIET" :disabled="uploading" @click="coverFromFile"><UploadIcon />{{ t('yueGen.melody.fromFile') }}</button>
@@ -1425,6 +1656,15 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
           </div>
 
         </InspectorSection>
+        <!-- LoRAs, for the sound and for the melody and words: files on this computer, picked from a list -->
+        <InspectorSection
+          v-if="features.features.ace_music_dit_lora !== undefined" engine="ace_music" name="lora" title="LoRA" :value="loraValue"
+          :open="insp.section.value === 'lora'" @toggle="toggleSection('lora')"
+        >
+          <div :class="{ 'idea-flash': flash.lora }">
+            <LoraFields v-model:dit="loraPath" v-model:dit-scale="loraScale" v-model:lm="lmLoraPath" v-model:lm-scale="lmLoraScale" />
+          </div>
+        </InspectorSection>
         <InspectorSection
           engine="ace_music" name="fine" fill :title="t('sheet.fine')" :value="t('sheet.byDefault')" :changed="manualChanged"
           :open="insp.section.value === 'fine'" @toggle="toggleSection('fine')" @reset="resetManual"
@@ -1434,6 +1674,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
             <section class="insp-grp">
               <h4 class="insp-gh">{{ t('yueGen.tuningTitle') }}<HelpIconButton class="self-center" :topic="t('aceMusic.more.title')" @click="helpOpen = 'advanced'" /></h4>
               <ParamGroups dense :class="{ 'idea-flash': flash.more }" :groups="manualGroups" />
+              <p v-if="hissOff" class="mt-2 text-xs text-text-dim">{{ t(`aceMusic.hiss.why.${features.features.ace_music_hissyfilter_reason ?? 'not_installed'}`) }} <router-link to="/models#ace-music" class="text-accent1-text underline-offset-2 hover:underline">{{ t('aceMusic.singer.openModels') }}</router-link></p>
               <p class="mt-2 text-xs text-text-dim">
                 {{ t('aceMusic.more.loopDepth') }}
                 <router-link to="/models#ace-music" class="text-accent1-text underline-offset-2 hover:underline">{{ t('aceMusic.more.loopDepthLink') }}</router-link>

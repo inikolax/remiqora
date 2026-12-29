@@ -17,6 +17,11 @@ import type { TrackOrigin } from '../../types'
 import { useSelection } from './useSelection'
 import { useResizablePane } from '../../composables/useResizablePane'
 import LibraryDetails from './LibraryDetails.vue'
+import type { SavedTrack } from '../../api/tracks'
+import { useStudioStore } from '../../stores/studio'
+import { useSongChangeStore } from '../../stores/songChange'
+import { useSpeechStore } from '../../stores/speech'
+import { useOnlineMusicStore } from '../../stores/onlineMusic'
 import LibraryBulkBar from './LibraryBulkBar.vue'
 import LibraryTrash from './LibraryTrash.vue'
 import { confirmTrackDeletion } from '../../composables/useTrackUsage'
@@ -64,10 +69,16 @@ const coverRun = computed(() => (covers.enabled ? covers.batchProgress : null))
 const tracks = ref<LibTrack[]>([])
 const loaded = ref(false)
 const loadError = ref(false)
+/** The list also says which songs have another voice and what the check of the words found. */
+async function readTracks(): Promise<SavedTrack[]> {
+  const list = await marks.load()
+  studio.noteTracks(list)
+  return list
+}
 async function load(): Promise<void> {
   try {
     // the stars and the collections come with the list
-    tracks.value = (await marks.load()).map(toLibTrack)
+    tracks.value = (await readTracks()).map(toLibTrack)
     loadError.value = false
   } catch {
     loadError.value = true
@@ -75,6 +86,15 @@ async function load(): Promise<void> {
     loaded.value = true
   }
 }
+// "Change the song" made a new take (or took one back)
+const songChange = useSongChangeStore()
+watch(() => songChange.madeSeq, () => { void load() })
+// a text was read aloud, a song made online arrived
+const speech = useSpeechStore()
+const online = useOnlineMusicStore()
+watch(() => speech.madeSeq + online.madeSeq, () => { void load() })
+const studio = useStudioStore()
+watch(() => studio.madeSeq, () => { void load() })
 onMounted(() => {
   void load()
   // the engines' own lists: Repeat hands a take back to its engine's form through them
@@ -82,8 +102,10 @@ onMounted(() => {
 })
 
 const ORIGINS: TrackOrigin[] = [...ENGINES, 'editor', 'upload']
+/** Not everyone uses these: they stand among the filters once there is a track of theirs. */
+const EXTRA_ORIGINS: TrackOrigin[] = ['ace_music_api', 'speech']
 const originLabel = (o: TrackOrigin): string => (isEngine(o) ? ENGINE_SHORT[o] : t(`libraryPage.origins.${o}`))
-const ORIGIN_DOT: Record<TrackOrigin, string> = { yue2: 'bg-accent1', ace_step: 'bg-accent2', stable_audio: 'bg-status-running', ace_music: 'bg-status-queued', editor: 'bg-status-done', upload: 'bg-status-queued' }
+const ORIGIN_DOT: Record<TrackOrigin, string> = { yue2: 'bg-accent1', ace_step: 'bg-accent2', stable_audio: 'bg-status-running', ace_music: 'bg-status-queued', editor: 'bg-status-done', upload: 'bg-status-queued', speech: 'bg-text-dim', ace_music_api: 'bg-status-queued' }
 
 // ---- filters: one at a time, the count beside each ----
 type FilterId = 'all' | 'favorites' | 'today' | 'stems' | 'midi' | 'score' | 'trash' | `from:${TrackOrigin}` | `col:${number}` | `tag:${string}`
@@ -104,7 +126,7 @@ const filter = ref<FilterId>('all')
 const count = (f: FilterId): number => tracks.value.reduce((n, x) => n + Number(passes(x, f)), 0)
 const FILTER_GROUPS = computed<{ title: string | null; items: { id: FilterId; label: string; icon?: Component; dot?: string }[] }[]>(() => [
   { title: null, items: [{ id: 'all', label: t('libraryPage.filters.all'), icon: LibraryIcon }, { id: 'favorites', label: t('libraryPage.filters.favorites'), icon: StarIcon }, { id: 'today', label: t('libraryPage.filters.today'), icon: ClockIcon }] },
-  { title: t('libraryPage.groups.origin'), items: ORIGINS.map((o) => ({ id: `from:${o}` as FilterId, label: originLabel(o), dot: ORIGIN_DOT[o] })) },
+  { title: t('libraryPage.groups.origin'), items: [...ORIGINS, ...EXTRA_ORIGINS.filter((o) => filter.value === `from:${o}` || tracks.value.some((x) => x.origin === o))].map((o) => ({ id: `from:${o}` as FilterId, label: originLabel(o), dot: ORIGIN_DOT[o] })) },
   {
     title: t('libraryPage.groups.has'),
     items: [
@@ -591,7 +613,7 @@ async function onEmptyTrash(): Promise<void> {
         <LibraryBulkBar
           v-if="sel.any.value" :ids="sel.list.value" :mode="inTrash ? 'trash' : 'library'" :all-count="found.length" :all-state="sel.allState.value"
           @clear="sel.clear()" @toggle-all="sel.toggleAll()" @trash="onBulkTrash" @restore="fromTrash(sel.list.value, 'restore')" @purge="fromTrash(sel.list.value, 'purge')"
-          :track-of="(id) => tracks.find((x) => x.id === id)" @renamed="() => { void load(); void loadAll() }" @announce="announce"
+          :track-of="(id) => tracks.find((x) => x.id === id)" :order="() => songs.flatMap((song) => song.takes.map((x) => x.id))" @renamed="() => { void load(); void loadAll() }" @announce="announce"
         />
         <!-- covers for a selection: "2 of 5" while they are made (the selection may be gone by then), then how it went -->
         <div v-if="coverRun" class="flex items-center gap-3 border-b border-border bg-panel-2 px-4 py-2 text-xs text-text" role="status">
@@ -681,8 +703,8 @@ async function onEmptyTrash(): Promise<void> {
               <div class="min-w-0 flex-1 @5xl/list:max-w-[36rem]">
                 <p class="flex items-center gap-2">
                   <span class="min-w-0 truncate text-sm font-semibold text-text" :title="song.lead.shortTitle || undefined"><bdi>{{ song.lead.shortTitle || t('create.untitled') }}</bdi></span>
-                  <!-- the takes and Compare: beside the title, under it on a phone where they would push the title out -->
-                  <span v-if="song.takes.length > 1" class="hidden shrink-0 items-center gap-2 sm:inline-flex">
+                  <!-- the takes and Compare: beside the title, under it in a narrow list where they would push the title out -->
+                  <span v-if="song.takes.length > 1" class="hidden shrink-0 items-center gap-2 @3xl/list:inline-flex">
                     <button
                       type="button" class="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-px text-[11px] text-text-dim hover:border-accent1/50 hover:text-text"
                       :aria-expanded="unfolded.has(song.key)" @click.stop="toggleSong(song)"
@@ -694,7 +716,7 @@ async function onEmptyTrash(): Promise<void> {
                   </span>
                 </p>
                 <p class="truncate text-xs text-text-dim">{{ song.lead.aiPart ? t('libraryPage.aiPart') : subtitleOf(song.lead) || t(`libraryPage.sub.${isEngine(song.lead.origin) ? 'engine' : song.lead.origin}`) }}</p>
-                <p v-if="song.takes.length > 1" class="mt-1 flex items-center gap-2 sm:hidden">
+                <p v-if="song.takes.length > 1" class="mt-1 flex items-center gap-2 @3xl/list:hidden">
                   <button
                     type="button" class="inline-flex min-h-6 shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-px text-[11px] text-text-dim hover:border-accent1/50 hover:text-text"
                     :aria-expanded="unfolded.has(song.key)" @click.stop="toggleSong(song)"

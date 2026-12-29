@@ -20,7 +20,7 @@ window.STRINGS['vi'] = {
   'comp.demucs': 'Tách stem: môi trường Demucs', 'comp.weights': 'Các mô hình YuE2, SheetSage2 và MuScriptor',
   'comp.stable-audio': 'Stable Audio 3: môi trường Python', 'comp.sa3-models': 'Stable Audio 3: các mô hình', 'comp.prompt-assistant': 'Trợ lý prompt: môi trường Python',
   'comp.cover-server': 'Ảnh bìa album: engine tạo ảnh (stable-diffusion.cpp)', 'comp.cover-models': 'Ảnh bìa album: mô hình Z-Image Turbo',
-  'comp.ace-music-bin': 'ACE Music: dịch vụ', 'comp.ace-music-env': 'ACE Music: mã nguồn và môi trường Python', 'comp.ace-music-models': 'ACE Music: mô hình',
+  'comp.ace-music-bin': 'ACE Music: dịch vụ', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: mã nguồn và môi trường Python', 'comp.ace-music-models': 'ACE Music: mô hình',
   'status.done': 'xong', 'status.queued': 'đang chờ', 'status.skipped': 'đã bỏ qua', 'status.working': 'đang chạy', 'status.error': 'lỗi',
   'done.title': 'Mọi thứ đã sẵn sàng',
   'done.lead': 'Bạn có thể tạo nhạc, tách bản nhạc thành các stem và phối chúng trong trình chỉnh sửa.',

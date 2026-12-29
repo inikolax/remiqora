@@ -2,7 +2,7 @@
 // Models and settings: a list of engines on the left (with their state and what their models take on disk) and the
 // chosen one on the right: its settings first, then the weights it can download or delete. Engine settings apply
 // on the engine's next start; the page says when a running engine still has the old ones and offers a restart.
-// The chosen engine is the URL hash (#ace-step, #yue2, #stable-audio, #samples-cpu, #demucs, #covers), so the panels can
+// The chosen engine is the URL hash (#ace-step, #yue2, #stable-audio, #samples-cpu, #demucs, #covers, #speech, #online), so the panels can
 // link straight to a section.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component } from 'vue'
@@ -21,8 +21,14 @@ import { gb } from '../../utils/bytes'
 import HfTokenField from '../../components/shared/HfTokenField.vue'
 import NotInstalled from '../../components/shared/NotInstalled.vue'
 import PartRow from '../../components/shared/PartRow.vue'
+import { modelName } from '../../utils/studio'
 import AssistantSection from './AssistantSection.vue'
 import GeneralSection from './GeneralSection.vue'
+import OnlineSection from './OnlineSection.vue'
+import SpeechIcon from '../../components/shared/icons/SpeechIcon.vue'
+import GlobeIcon from '../../components/shared/icons/GlobeIcon.vue'
+import { useOnlineMusicStore } from '../../stores/onlineMusic'
+import { ONLINE_SERVICE } from '../../utils/onlineMusic'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
 import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
 import MicIcon from '../../components/shared/icons/MicIcon.vue'
@@ -41,10 +47,10 @@ const features = useFeaturesStore()
 const route = useRoute()
 const router = useRouter()
 
-type SectionId = 'general' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant'
+type SectionId = 'general' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant' | 'speech' | 'online'
 /** The same icons as the header's engine tabs, so the list reads as the same things. Colours: the disk bar. */
 /** `settings`: no engine and nothing on disk (General). The engines in the app's one order: YuE2, ACE-Step, Stable Audio. */
-const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string; sub?: boolean; settings?: boolean }[] = [
+const ALL_SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string; sub?: boolean; settings?: boolean }[] = [
   // the app's own settings: the artist, covers after a song, the download format, the language
   { id: 'general', engine: 'demucs', icon: GearIcon, bar: '', settings: true },
   { id: 'yue2', engine: 'yue2', icon: MicIcon, bar: 'bg-accent2' },
@@ -57,22 +63,30 @@ const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string;
   { id: 'covers', engine: 'cover', icon: ImageIcon, bar: 'bg-pink-500' },
   // not an engine: the prompt assistant; its own component and state (store.assistant)
   { id: 'assistant', engine: 'demucs', icon: SparklesIcon, bar: 'bg-status-queued' },
+  // a text read aloud, on the processor (its own small server, not the orchestrator's)
+  { id: 'speech', engine: 'speech', icon: SpeechIcon, bar: 'bg-teal-500' },
+  // always the last: nothing of it is on this computer, and it is off until the user turns it on
+  { id: 'online', engine: 'demucs', icon: GlobeIcon, bar: '', settings: true },
 ]
-const isSection = (s: string): s is SectionId => SECTIONS.some((x) => x.id === s)
+const online = useOnlineMusicStore()
+/** An older backend has no speech and no online songs. */
+const SECTIONS = computed(() => ALL_SECTIONS.filter((s) => (s.id === 'speech' ? !!store.state?.engines.speech : s.id === 'online' ? features.features.online_music !== undefined : true)))
+const isSection = (s: string): s is SectionId => ALL_SECTIONS.some((x) => x.id === s)
 const current = ref<SectionId>(isSection(route.hash.slice(1)) ? (route.hash.slice(1) as SectionId) : 'general')
 watch(() => route.hash, (h) => { if (isSection(h.slice(1))) current.value = h.slice(1) as SectionId })
 function select(id: SectionId) {
   current.value = id
   void router.replace({ hash: `#${id}` })
 }
-const section = computed(() => SECTIONS.find((s) => s.id === current.value)!)
+const section = computed(() => ALL_SECTIONS.find((s) => s.id === current.value)!)
 const engineId = computed(() => section.value.engine)
 const engines = computed(() => store.state?.engines ?? null)
 const engine = computed(() => engines.value?.[engineId.value] ?? null)
 function titleOf(id: SectionId): string {
   if (id === 'samples-cpu') return t('models.cpu.title')
   if (id === 'demucs') return t('models.demucs.title')
-  return MODEL_LABELS[SECTIONS.find((s) => s.id === id)!.engine as GpuModelId]
+  if (id === 'speech') return t('speech.title')
+  return MODEL_LABELS[ALL_SECTIONS.find((s) => s.id === id)!.engine as GpuModelId]
 }
 const sectionTitle = computed(() => titleOf(current.value))
 
@@ -80,7 +94,7 @@ const sectionTitle = computed(() => titleOf(current.value))
 const assistantBytes = computed(() => store.assistant?.on_disk ?? 0)
 const totalBytes = computed(() => Object.values(engines.value ?? {}).reduce((a, e) => a + (e.on_disk ?? 0), 0) + assistantBytes.value)
 /** Shares of the disk bar, one per engine; the smallest still shows as a sliver. */
-const diskShares = computed(() => SECTIONS.filter((s) => !s.sub && !s.settings).map((s) => {
+const diskShares = computed(() => SECTIONS.value.filter((s) => !s.sub && !s.settings).map((s) => {
   const bytes = s.id === 'assistant' ? assistantBytes.value : engines.value?.[s.engine]?.on_disk ?? 0
   return { id: s.id, bar: s.bar, bytes, percent: totalBytes.value ? Math.max(bytes ? 0.6 : 0, (bytes / totalBytes.value) * 100) : 0 }
 }))
@@ -100,13 +114,14 @@ const status = computed(() => engine.value?.status ?? null)
 const STATUS_DOT: Record<string, string> = { running: 'bg-status-done', starting: 'bg-status-queued', stopping: 'bg-status-queued', error: 'bg-status-failed', stopped: 'bg-text-dim/50' }
 const STATUS_PILL: Record<string, string> = { running: 'bg-status-done/15 text-status-done', starting: 'bg-status-queued/15 text-status-queued', stopping: 'bg-status-queued/15 text-status-queued', error: 'bg-status-failed/15 text-status-failed', stopped: 'bg-panel-2 text-text-dim' }
 function dotFor(id: EngineId, section?: SectionId): string {
-  if (section === 'general') return ''
+  if (section === 'general' || id === 'speech') return ''
+  if (section === 'online') return online.ready ? STATUS_DOT.running : ''
   if (section === 'assistant') return STATUS_DOT[store.assistant?.status ?? 'stopped']
   if (id === 'demucs') return ''
   return STATUS_DOT[engines.value?.[id]?.status ?? 'stopped']
 }
 function bytesFor(s: { id: SectionId; engine: EngineId }): number {
-  if (s.id === 'general') return 0
+  if (s.id === 'general' || s.id === 'online') return 0
   return s.id === 'assistant' ? assistantBytes.value : engines.value?.[s.engine]?.on_disk ?? 0
 }
 function navTitle(s: { id: SectionId; engine: EngineId }): string {
@@ -114,6 +129,8 @@ function navTitle(s: { id: SectionId; engine: EngineId }): string {
   if (s.id === 'demucs') return t('models.demucs.navTitle')
   if (s.id === 'assistant') return t('models.assistant.navTitle')
   if (s.id === 'general') return t('models.general.nav')
+  if (s.id === 'speech') return t('speech.title')
+  if (s.id === 'online') return t('onlineMusic.title', { service: ONLINE_SERVICE })
   if (s.id === 'covers') return t('covers.title')
   return MODEL_LABELS[s.engine as 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music']
 }
@@ -160,6 +177,24 @@ const aceMusicMlx = computed(() => features.features.platform === 'darwin'
   || (!!engine.value?.choices?.lm?.length && engine.value.choices.lm.every((v) => v.startsWith('mlx-'))))
 // Depths 1 and 3 quote our measurements on Transformers and vLLM (an NVIDIA card): on MLX, the text without them
 const aceMusicDepthDesc = (v: string) => `models.aceMusic.depth${v}Desc${aceMusicMlx.value && v !== '2' ? 'Mlx' : ''}`
+/** ACE Music's audio encoder is by other authors, with terms of their own: their pages are linked next to the download. */
+const ENCODER_PAGES = [
+  { name: 'MS2 Latent Encoder', url: 'https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder' },
+  { name: 'LM Audio Tokenizer', url: 'https://huggingface.co/HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer' },
+  { name: 'Hissyfilter', url: 'https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter' },
+]
+/**
+ * ACE Music's rows: its own parts, then the models of its tools, which the voice window sends here for: the one to take
+ * of each kind, and the others that are on disk (they are picked by name in the tool's own window).
+ */
+const aceMusicParts = computed(() => {
+  const tools = engine.value?.tools ?? []
+  return [...parts.value, ...tools.filter((p, i) => p.installed || p.download || tools.findIndex((x) => x.kind === p.kind) === i)]
+})
+const aceMusicPartText = (p: EnginePart): { name: string; hint: string } => (engine.value?.tools?.includes(p)
+  ? { name: modelName(p.id.replace('ace-music-', '')), hint: [t(`studio.model.${p.kind}`), p.licence && t('studio.license', { license: p.licence.name })].filter(Boolean).join(', ') }
+  : { name: t(`models.parts.${partKey(p.id)}.name`), hint: t(`models.parts.${partKey(p.id)}.text`) })
+const encoderPart = computed(() => parts.value.find((p) => p.kind === 'encoder'))
 /** Rarely wanted parts stay folded until one is downloaded or downloading. */
 const SECONDARY = new Set(['acestep-v15-xl-turbo', 'acestep-v15-xl-sft', 'acestep-v15-xl-base', 'acestep-5Hz-lm-0.6B', 'acestep-5Hz-lm-4B'])
 const showAll = ref(false)
@@ -214,6 +249,7 @@ onMounted(() => {
   store.watch()
   void store.load()
   void sa3.load()
+  void online.load()
 })
 onBeforeUnmount(() => store.unwatch())
 </script>
@@ -265,6 +301,7 @@ onBeforeUnmount(() => store.unwatch())
 
       <GeneralSection v-if="current === 'general'" />
       <AssistantSection v-else-if="current === 'assistant'" />
+      <OnlineSection v-else-if="current === 'online'" />
       <!-- the chosen engine: one card with a header strip and sections inside -->
       <section v-else class="min-w-0 overflow-hidden rounded-xl border border-border bg-panel">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel-2/60 px-4 py-3">
@@ -349,7 +386,16 @@ onBeforeUnmount(() => store.unwatch())
           <!-- ================= ACE-Step / YuE2 ================= -->
           <template v-else-if="engine && (engineId === 'ace_step' || engineId === 'yue2') && !section.sub">
             <h3 class="mt-4 text-[11px] font-semibold tracking-wider text-text-dim uppercase">{{ t('models.settings') }}</h3>
-            <p v-if="engineId === 'yue2'" class="mt-2 text-xs leading-relaxed text-text-dim">{{ t('models.yue2.noSettings') }}</p>
+            <template v-if="engineId === 'yue2'">
+              <label v-if="engine.settings?.memory" class="mt-2 flex max-w-md flex-col gap-1 text-xs">
+                <span class="font-medium text-text">{{ t('models.yue2.memory') }}</span>
+                <select class="rounded-lg border border-border bg-panel-2 px-2.5 py-2 text-sm text-text focus:border-accent1 focus:outline-none" :value="engine.settings.memory" @change="setSetting('memory', ($event.target as HTMLSelectElement).value)">
+                  <option v-for="v in engine.choices?.memory ?? ['auto', 'on', 'off']" :key="v" :value="v">{{ t(`models.yue2.memoryChoices.${v}`) }}</option>
+                </select>
+                <span class="leading-relaxed text-text-dim">{{ t('models.yue2.memoryHint') }}</span>
+              </label>
+              <p class="mt-3 text-xs leading-relaxed text-text-dim">{{ t('models.yue2.noSettings') }}</p>
+            </template>
             <div v-else class="mt-2 grid gap-4 sm:grid-cols-2">
               <label v-for="key in ['dit_model', 'lm_model']" :key="key" class="flex flex-col gap-1 text-xs">
                 <span class="font-medium text-text">{{ t(`models.ace.${key}`) }}</span>
@@ -448,10 +494,10 @@ onBeforeUnmount(() => store.unwatch())
             </div>
             <ul class="mt-1">
               <PartRow
-                v-for="p in parts"
+                v-for="p in aceMusicParts"
                 :key="p.id"
-                :name="t(`models.parts.${partKey(p.id)}.name`)"
-                :hint="t(`models.parts.${partKey(p.id)}.text`)"
+                :name="aceMusicPartText(p).name"
+                :hint="aceMusicPartText(p).hint"
                 :bytes="p.bytes"
                 :on-disk="p.on_disk"
                 :installed="p.installed"
@@ -473,6 +519,12 @@ onBeforeUnmount(() => store.unwatch())
                 <template v-if="p.required" #note>{{ t('models.required') }}</template>
               </PartRow>
             </ul>
+            <p v-if="encoderPart" class="mt-2 max-w-3xl text-xs leading-relaxed text-text-dim">
+              {{ t('models.aceMusic.encoderTerms') }}
+              <a v-if="encoderPart.licence" :href="encoderPart.licence.url" target="_blank" rel="noopener" class="text-accent1-text hover:underline">{{ t('models.aceMusic.encoderLicence') }}</a><template v-if="encoderPart.licence">. </template>
+              {{ t('models.aceMusic.encoderPages') }}:
+              <template v-for="(x, i) in ENCODER_PAGES" :key="x.url"><template v-if="i">, </template><a :href="x.url" target="_blank" rel="noopener" class="text-accent1-text hover:underline">{{ x.name }}</a></template>.
+            </p>
           </template>
 
           <!-- ================= Stable Audio 3 ================= -->
@@ -586,6 +638,45 @@ onBeforeUnmount(() => store.unwatch())
               <p v-if="store.cpu?.restart_pending" class="rounded-lg bg-status-queued/10 px-3 py-2 text-xs text-status-queued">{{ t('models.cpu.restartPending') }}</p>
               <p v-if="store.cpu?.error" class="whitespace-pre-line rounded-lg bg-status-failed/10 p-2 text-xs text-status-failed">{{ store.cpu.error }}</p>
             </form>
+          </template>
+
+          <!-- ================= reading aloud ================= -->
+          <template v-else-if="engine && engineId === 'speech'">
+            <p class="mt-4 max-w-3xl text-sm leading-relaxed text-text-dim">{{ t('speech.modelsLead') }}</p>
+            <p class="mt-2 text-xs"><router-link :to="{ name: 'create', query: { engine: 'speech' } }" class="text-accent1-text hover:underline">{{ t('speech.modelsOpen') }}</router-link></p>
+            <div class="mt-5 flex items-baseline justify-between gap-3 border-t border-border pt-4">
+              <h3 class="text-[11px] font-semibold tracking-wider text-text-dim uppercase">{{ t('models.weights') }}</h3>
+              <span v-if="store.state?.downloading" class="text-xs text-status-queued">{{ t('models.downloadingNow') }}</span>
+            </div>
+            <ul class="mt-1">
+              <PartRow
+                v-for="p in parts"
+                :key="p.id"
+                :name="t(`models.parts.${partKey(p.id)}.name`)"
+                :hint="t(`models.parts.${partKey(p.id)}.text`)"
+                :bytes="p.bytes"
+                :on-disk="p.on_disk"
+                :installed="p.installed"
+                :download="p.download"
+                :required="p.required"
+                :deletable="p.deletable"
+                :verifiable="p.verifiable"
+                :checking="store.checking === p.id"
+                :check-note="checkText(p.id)?.text"
+                :check-bad="checkText(p.id)?.bad"
+                :blocked="!!store.state?.downloading"
+                :blocked-title="blockedTitle"
+                @verify="run(() => store.verify(p.id))"
+                @reinstall="run(() => store.reinstall(p.id))"
+                @download="run(() => store.download(p.id))"
+                @cancel="run(() => store.cancel(p.id))"
+                @delete="run(() => store.remove(p.id))"
+              />
+            </ul>
+            <p v-for="p in parts.filter((x) => x.licence)" :key="`l${p.id}`" class="mt-1 text-xs leading-relaxed text-text-dim">
+              {{ t('speech.licence', { name: p.licence?.name }) }}
+              <a :href="p.licence?.url" target="_blank" rel="noopener" class="text-accent1-text hover:underline">{{ t('speech.licenceShort', { name: p.licence?.name }) }}</a>
+            </p>
           </template>
 
           <!-- ================= Demucs ================= -->

@@ -6,7 +6,7 @@ import { formatClock } from '../../composables/formatCreated'
 type T = (key: string, params?: Record<string, unknown>) => string
 
 /** ACE Music names its own stages (writing the plan, the notes, the music; paused). */
-export const AM_STAGES = ['starting engine', 'loading models', 'transcribing score', 'queued', 'writing plan', 'writing abc', 'writing music', 'rendering', 'paused', 'saving']
+export const AM_STAGES = ['starting engine', 'loading models', 'transcribing score', 'uploading singer', 'separating singer', 'recognising words', 'encoding singer', 'uploading style', 'encoding style', 'uploading track', 'encoding track', 'planning', 'queued', 'writing plan', 'writing abc', 'writing music', 'rendering', 'paused', 'saving']
 
 /** What the backend is doing with a running take, in words: starting the engine, loading the model or a LoRA,
  *  saving; anything else (making it, or a word of the engine's own) is "Making". The session's row and the sheet's line

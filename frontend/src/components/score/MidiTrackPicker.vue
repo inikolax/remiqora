@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { defaultMidiParts, midiToScore, noteName } from '../../audio/score'
-import type { MidiLike, MidiPart } from '../../audio/score'
+import { defaultMidiParts, defaultMusicXmlParts, midiToScore, musicXmlToScore, noteName } from '../../audio/score'
+import type { MidiLike, MidiPart, MusicXmlInfo } from '../../audio/score'
 import { pianoKey } from '../../audio/pianoSynth'
 import type { MidiPick } from './scoreUi'
 import { useNotesEngine } from './checksEngine'
@@ -12,13 +12,16 @@ import { useNotesEngine } from './checksEngine'
  * out). The defaults are the part named like a voice (or the highest single line) and the highest other melody.
  * Also the singer's octave (a transcription has the sung pitch, YuE2 writes about an octave above it) and the song's
  * tempo (a transcription often says 120 whatever the song's is; the notes are placed by seconds at the tempo chosen).
+ * The voices of a MusicXML file (`xml`) are picked here too: written notes, so the octave stays unless asked and the
+ * tempo is only the song's speed.
  */
 const props = defineProps<{
   parts: MidiPart[]
   fileName: string
   replacing: boolean
-  /** The file itself, for the octave the vocal part needs. */
-  src: MidiLike
+  /** The file itself, for the octave the vocal part needs: a MIDI file (`src`) or a MusicXML one (`xml`). */
+  src?: MidiLike
+  xml?: MusicXmlInfo
   voice: 'male' | 'female'
   /** The library track the file came from, when its params name a tempo. */
   track?: { title: string; bpm: number } | null
@@ -29,22 +32,25 @@ const { t } = useI18n()
 const notesEngine = useNotesEngine()
 const ace = computed(() => notesEngine.value === 'ace_music')
 
-const defaults = defaultMidiParts(props.parts)
+const defaults = props.xml ? defaultMusicXmlParts(props.xml) : defaultMidiParts(props.parts)
 const vocal = ref<number | null>(defaults.vocal)
 const ins = ref<number | null>(defaults.ins)
 const voice = ref<'male' | 'female'>(props.voice)
-const fitOctave = ref(true)
-const fileTempo = Math.round(props.src.tempoBpm || 120)
+const fitOctave = ref(!props.xml)
+const fileTempo = Math.max(20, Math.min(300, Math.round((props.xml ? props.xml.tempo : props.src?.tempoBpm) || 120)))
 const tempo = ref<number>(props.track?.bpm ? Math.round(props.track.bpm) : fileTempo)
 const tempoOk = computed(() => Number.isFinite(tempo.value) && tempo.value >= 20 && tempo.value <= 300)
 const tempoFrom = computed(() => props.track?.bpm && Math.round(props.track.bpm) === tempo.value
   ? t('score.midi.tempoTrack', { title: props.track.title })
-  : tempo.value === fileTempo ? t('score.midi.tempoFile') : '')
+  : tempo.value === fileTempo && props.xml?.tempo !== null ? t('score.midi.tempoFile') : '')
+const title = computed(() => (props.xml ? t('score.xml.title') : t('score.midi.title')))
+const octaveHint = computed(() => (ace.value ? t('score.midi.fitOctaveHintAce') : props.xml ? t('score.xml.fitOctaveHint') : t('score.midi.fitOctaveHint')))
 // the octave the vocal part will be moved by: the importer's own answer for the part chosen
 const shift = computed(() => {
   if (!fitOctave.value || vocal.value == null) return 0
   try {
-    return midiToScore(props.src, { vocalPart: vocal.value, insPart: null, fitOctave: voice.value }).octaveShift
+    const opts = { vocalPart: vocal.value, insPart: null, fitOctave: voice.value }
+    return props.xml ? musicXmlToScore(props.xml, opts).octaveShift : props.src ? midiToScore(props.src, opts).octaveShift : 0
   } catch {
     return 0
   }
@@ -80,9 +86,9 @@ function onKey(e: KeyboardEvent): void {
 <template>
   <Teleport to="body">
     <div class="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" @mousedown.self="emit('cancel')" @keydown="onKey">
-      <div ref="dialog" class="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-2xl" role="dialog" aria-modal="true" :aria-label="t('score.midi.title')">
+      <div ref="dialog" class="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-2xl" role="dialog" aria-modal="true" :aria-label="title">
         <div class="border-b border-border px-4 py-3">
-          <p class="text-sm font-semibold text-text">{{ t('score.midi.title') }}</p>
+          <p class="text-sm font-semibold text-text">{{ title }}</p>
           <p class="mt-0.5 truncate text-xs text-text-dim">{{ fileName }} · {{ ace ? t('score.midi.leadAce') : t('score.midi.lead') }}</p>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-2">
@@ -103,7 +109,7 @@ function onKey(e: KeyboardEvent): void {
                   <span v-if="p.isDrums" class="ms-1.5 text-[11px] text-text-dim">{{ t('score.midi.drums') }}</span>
                   <span v-else-if="p.polyphony > 1" class="ms-1.5 text-[11px] text-text-dim" :title="t('score.midi.chordsHint')">{{ t('score.midi.chords') }}</span>
                 </td>
-                <td class="px-2 py-1.5 tabular-nums text-text-dim">{{ noteName(p.lo) }}–{{ noteName(p.hi) }}</td>
+                <td class="px-2 py-1.5 tabular-nums text-text-dim">{{ p.hi ? `${noteName(p.lo)}–${noteName(p.hi)}` : '–' }}</td>
                 <td class="px-2 py-1.5 text-end tabular-nums text-text-dim">{{ p.noteCount }}</td>
                 <td class="px-2 py-1.5 text-center"><input type="radio" name="midi-vocal" :checked="vocal === p.index" :disabled="p.isDrums" :aria-label="`${t('score.lane.vocal')}: ${p.name}`" @change="setVocal(p.index)" /></td>
                 <td class="px-2 py-1.5 text-center"><input type="radio" name="midi-ins" :checked="ins === p.index" :disabled="p.isDrums" :aria-label="`${t('score.lane.ins')}: ${p.name}`" @change="setIns(p.index)" /></td>
@@ -121,7 +127,7 @@ function onKey(e: KeyboardEvent): void {
               <option value="male" class="bg-panel">{{ t('score.lane.voiceMale') }}</option>
               <option value="female" class="bg-panel">{{ t('score.lane.voiceFemale') }}</option>
             </select>
-            <label class="inline-flex items-center gap-1.5 text-text" :title="ace ? t('score.midi.fitOctaveHintAce') : t('score.midi.fitOctaveHint')">
+            <label class="inline-flex items-center gap-1.5 text-text" :title="octaveHint">
               <input v-model="fitOctave" type="checkbox" class="rounded border-border" :disabled="vocal == null" />{{ t('score.midi.fitOctave') }}
             </label>
             <span v-if="fitOctave && vocal != null" class="rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold" :class="shift ? 'bg-accent1/15 text-accent' : 'bg-panel-2 text-text-dim'">{{ shiftText }}</span>
@@ -135,7 +141,8 @@ function onKey(e: KeyboardEvent): void {
             <span class="text-text-dim">BPM</span>
             <span v-if="tempoFrom" class="text-[11.5px] text-text-dim">· {{ tempoFrom }}</span>
           </div>
-          <p class="text-[11px] text-text-dim">{{ t('score.midi.tempoHint', { bpm: fileTempo }) }}</p>
+          <p v-if="!props.xml" class="text-[11px] text-text-dim">{{ t('score.midi.tempoHint', { bpm: fileTempo }) }}</p>
+          <p v-else-if="props.xml.tempo === null" class="text-[11px] text-text-dim">{{ t('score.xml.noTempo') }}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
           <p v-if="replacing" class="me-auto text-xs text-status-queued">{{ t('score.midi.replaceWarn') }}</p>

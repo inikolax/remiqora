@@ -1,6 +1,6 @@
-import { T32, TPQ, barAt, barLength, barStart, chordTick, meterAt, sameMeter } from './types'
+import { T32, TPQ, barAt, barLength, barStart, chordTick, meterAt, sameMeter } from './types.ts'
 import type { Note, Score, VoiceId } from './types'
-import { parseKey, spellPitch } from './theory'
+import { parseKey, spellPitch } from './theory.ts'
 
 /**
  * A Score as ABC in YuE2's own layout, the one it follows best:

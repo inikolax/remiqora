@@ -1,6 +1,6 @@
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import * as api from '../api/engines'
-import type { CpuSampler, CpuSamplerSettings, EngineId, EnginesState, PartCheck } from '../api/engines'
+import type { CpuSampler, CpuSamplerSettings, DownloadSourceId, EngineId, EnginesState, PartCheck } from '../api/engines'
 import * as assistantApi from '../api/assistant'
 import type { AssistantSettings, AssistantState } from '../api/assistant'
 import { useFeaturesStore } from './features'
@@ -69,6 +69,9 @@ export const useEnginesStore = defineStore('engines', {
     async saveSettings(engine: EngineId, values: Record<string, string>) {
       this._apply(await api.saveEngineSettings(engine, values))
     },
+    async saveDownloadSource(source: DownloadSourceId) {
+      this._apply(await api.saveDownloadSource(source))
+    },
     async saveCpu(settings: CpuSamplerSettings) {
       this.cpu = await api.saveCpuSampler(settings)
     },
@@ -98,10 +101,10 @@ export const useEnginesStore = defineStore('engines', {
       this.assistant = await assistantApi.saveAssistant(settings)
     },
     _apply(next: EnginesState) {
-      const before = new Set(this.state ? Object.values(this.state.engines).flatMap((e) => (e.parts ?? []).filter((p) => p.installed).map((p) => p.id)) : [])
+      const before = new Set(this.state ? Object.values(this.state.engines).flatMap((e) => [...(e.parts ?? []), ...(e.tools ?? [])].filter((p) => p.installed).map((p) => p.id)) : [])
       const prev = this.state
       this.state = next
-      const landed = Object.values(next.engines).some((e) => (e.parts ?? []).some((p) => p.installed && !before.has(p.id)))
+      const landed = Object.values(next.engines).some((e) => [...(e.parts ?? []), ...(e.tools ?? [])].some((p) => p.installed && !before.has(p.id)))
       if (prev && landed) void useFeaturesStore().refresh()
     },
     /** The Models page is open: keep the state fresh even when nothing downloads. */

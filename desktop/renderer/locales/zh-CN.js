@@ -20,7 +20,7 @@ window.STRINGS['zh-CN'] = {
   'comp.demucs': '分轨分离：Demucs 环境', 'comp.weights': 'YuE2、SheetSage2 和 MuScriptor 模型',
   'comp.stable-audio': 'Stable Audio 3：Python 环境', 'comp.sa3-models': 'Stable Audio 3：模型', 'comp.prompt-assistant': '提示词助手：Python 环境',
   'comp.cover-server': '专辑封面：图像引擎（stable-diffusion.cpp）', 'comp.cover-models': '专辑封面：Z-Image Turbo 模型',
-  'comp.ace-music-bin': 'ACE Music：服务', 'comp.ace-music-env': 'ACE Music：源码和 Python 环境', 'comp.ace-music-models': 'ACE Music：模型',
+  'comp.ace-music-bin': 'ACE Music：服务', 'comp.ace-music-audiocpp': 'ACE Music：audio.cpp', 'comp.ace-music-env': 'ACE Music：源码和 Python 环境', 'comp.ace-music-models': 'ACE Music：模型',
   'status.done': '完成', 'status.queued': '排队中', 'status.skipped': '已跳过', 'status.working': '进行中', 'status.error': '错误',
   'done.title': '一切就绪',
   'done.lead': '您可以生成音乐、将曲目分离为分轨，并在编辑器中混音。',

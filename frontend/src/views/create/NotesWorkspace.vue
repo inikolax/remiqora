@@ -105,6 +105,12 @@ function createFromNotes(): void {
 const formError = computed(() => (ace.value ? am.formError || am.writeNotesError : yue.formError))
 
 // ---- "Let the engine write them" on the empty start: YuE2's form or ACE Music's writes notes only ----
+/** The words of an imported score go into the form beside (the editor asked before replacing others). */
+function takeWords(lyrics: string): void {
+  if (ace.value) am.requestInsert({ lyrics }, { undoable: true })
+  else yue.requestInsertParams({ lyrics, instrumental: false }, { undoable: true })
+}
+
 /** Why ACE Music cannot write them here: it is not on this computer. */
 const writeOff = computed(() => (ace.value && !features.has('aceMusic') ? t('score.empty.writeOffAce') : ''))
 function writeNotes(): void {
@@ -190,11 +196,11 @@ async function redoFromBar(): Promise<void> {
   }
 }
 
-// ---- requests made before the workspace was up: a MIDI file picked in the form's card, bars to show ----
+// ---- requests made before the workspace was up: a MIDI or MusicXML file picked in the form's card, bars to show ----
 watch(() => ws.pendingMidi, (file) => {
   if (!file) return
   ws.pendingMidi = null
-  void nextTick(() => editorView.value?.importMidi(file))
+  void nextTick(() => editorView.value?.importFile(file))
 }, { immediate: true })
 
 watch(() => ws.pendingPasteAbc, (asked) => {
@@ -256,7 +262,7 @@ onBeforeUnmount(() => ws.halt())
       :plan="ws.mode === 'form' && !ace ? ws.plan : 'full'" :extracting="extracting" :title="ws.mode === 'copy' ? ws.copy?.title : ws.title"
       :writable="ws.mode === 'form' && (ace || ws.canWrite)" :writing="ace ? am.writingNotes : ws.writing" :write-off="writeOff"
       :sing-chords="ws.mode === 'form' && !ace && ws.chordsChoice ? (ws.chordsLock ? ws.plan === 'full' : ws.singChords) : null" :chords-lock="ace ? '' : ws.chordsLock"
-      class="min-h-0 flex-1" @from-song="fromSong" @from-library="fromLibrary" @write="writeNotes"
+      class="min-h-0 flex-1" @from-song="fromSong" @from-library="fromLibrary" @write="writeNotes" @lyrics="takeWords"
       @update:sing-chords="ws.singChords = $event" @plan-auto="ws.planAutoRequest++"
     >
       <template #lead="{ fullscreen, compact, tight }">

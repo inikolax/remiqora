@@ -3,9 +3,9 @@
  * ties over barlines and over lengths no single note value can write, chord symbols and section names (rehearsal
  * marks) on the first part.
  */
-import { T32, TPQ, barAt, barLength, barStart, chordTick, meterAt, sameMeter, type Note, type Score } from './types'
-import { parseChord, parseKey, spellPitch, type ChordInfo } from './theory'
-import { keySignature, writtenKey } from './exportMidi'
+import { T32, TPQ, barAt, barLength, barStart, chordTick, meterAt, sameMeter, type Note, type Score } from './types.ts'
+import { parseChord, parseKey, spellPitch, type ChordInfo } from './theory.ts'
+import { keySignature, writtenKey } from './exportMidi.ts'
 
 /** Divisions per quarter: one tick is one division (24 a quarter), so nothing needs rounding, triplets included. */
 const DIVISIONS = TPQ

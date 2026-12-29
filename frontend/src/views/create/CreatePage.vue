@@ -29,7 +29,13 @@ import TargetIcon from '../../components/shared/icons/TargetIcon.vue'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
 import LibraryIcon from '../../components/shared/icons/LibraryIcon.vue'
 import LoraTrainingPage from '../ace-step/LoraTrainingPage.vue'
+import SpeechPage from '../speech/SpeechPage.vue'
+import OnlineMusicPage from '../online-music/OnlineMusicPage.vue'
+import SpeechIcon from '../../components/shared/icons/SpeechIcon.vue'
+import GlobeIcon from '../../components/shared/icons/GlobeIcon.vue'
+import { ONLINE_SERVICE } from '../../utils/onlineMusic'
 import { formMode } from '../../composables/useFormMode'
+import RecipeDrop from './RecipeDrop.vue'
 import NotesWorkspace from './NotesWorkspace.vue'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import { createEngineOf, engineChosen, hasNotes, useNotesView } from '../../composables/useNotesView'
@@ -43,6 +49,8 @@ import { useScoreWorkspace } from '../../stores/scoreWorkspace'
  * (a drawer brings it back) and on a phone it is a screen of its own. Under 3200 px the notes take the session's whole
  * place (the sheet's bottom bar says the take being made); from 3200 px the session stays whole beside them.
  * On a phone (under 768 px) the song and the session are two tabs and the engine a list.
+ * Beside the engines stand two things that are none: a text read aloud, and songs made online with the user's own key
+ * (only once that is switched on). They have their own page in the form's and the session's place.
  */
 const { t } = useI18n()
 const route = useRoute()
@@ -82,6 +90,22 @@ function pick(id: ModelId): Promise<unknown> {
   return router.replace({ name: 'create', query })
 }
 
+/** The pages beside the engines, in the address like one (`engine=speech`). They are never remembered as the engine to open
+ *  next time, so neither, the paid one above all, is ever chosen by itself. */
+type SideId = 'speech' | 'online'
+const side = computed<SideId | null>(() => (route.query.engine === 'speech' || route.query.engine === 'online' ? route.query.engine : null))
+const sides = computed<{ id: SideId; icon: Component; name: string; short: string; about: string; title: string }[]>(() => [
+  // (an older backend has no speech; one that lacks a part of it says so on its page)
+  ...(features.features.speech !== undefined || side.value === 'speech' ? [{ id: 'speech' as const, icon: SpeechIcon, name: t('speech.title'), short: t('create.rail.speech'), about: t('create.engines.speech'), title: `${t('speech.title')}\n${t('speech.lead')}` }] : []),
+  ...(features.features.online_music || side.value === 'online' ? [{ id: 'online' as const, icon: GlobeIcon, name: t('onlineMusic.title', { service: ONLINE_SERVICE }), short: t('onlineMusic.rail'), about: t('onlineMusic.purpose'), title: `${t('onlineMusic.title', { service: ONLINE_SERVICE })}\n${t('onlineMusic.leaves', { service: ONLINE_SERVICE })}` }] : []),
+])
+function pickSide(id: SideId): Promise<unknown> {
+  const query: LocationQueryRaw = { ...route.query, engine: id }
+  delete query.ace
+  delete query.view
+  return router.replace({ name: 'create', query })
+}
+
 /** ACE-Step's modes, in the address (`ace=lora`; the old /ace-step/lora redirects there). */
 type AceMode = 'generate' | 'lora'
 const ACE_MODES: { id: AceMode; icon: Component; label: string; hint: string }[] = [
@@ -89,9 +113,11 @@ const ACE_MODES: { id: AceMode; icon: Component; label: string; hint: string }[]
   { id: 'lora', icon: TargetIcon, label: 'acePage.tabs.lora', hint: 'acePage.tabs.loraHint' },
 ]
 const aceMode = computed<AceMode>(() => (route.query.ace === 'lora' ? 'lora' : 'generate'))
-const loraMode = computed(() => engine.value === 'ace_step' && aceMode.value === 'lora')
+const loraMode = computed(() => !side.value && engine.value === 'ace_step' && aceMode.value === 'lora')
+/** A page in the form's and the session's place: LoRA training, or one beside the engines. */
+const fullPage = computed(() => loraMode.value || side.value != null)
 function pickAce(mode: AceMode): void {
-  if (mode === aceMode.value && engine.value === 'ace_step') return
+  if (mode === aceMode.value && engine.value === 'ace_step' && !side.value) return
   try { localStorage.setItem(ENGINE_KEY, 'ace_step') } catch { /* private window */ }
   const query: LocationQueryRaw = { ...route.query, engine: 'ace_step' }
   delete query.view
@@ -104,7 +130,7 @@ function pickAce(mode: AceMode): void {
 // ---- YuE2's notes workspace (in the address: view=notes) ----
 const notes = useNotesView()
 const ws = useScoreWorkspace()
-const notesOpen = computed(() => hasNotes(engine.value) && notes.isOpen.value)
+const notesOpen = computed(() => !side.value && hasNotes(engine.value) && notes.isOpen.value)
 /** The form has a score the closed workspace would show: a dot on the rail's "Notes", green while the next take sings
  *  them, grey while they are set aside (the same state as the forms' Melody and Notes' switch). */
 const notesDot = computed(() => !notesOpen.value && !!ws.formAbc.trim())
@@ -147,8 +173,8 @@ const railWide = computed(() => w1800.value && !(notesOpen.value && huge.value &
 /** The notes take the form's room too: the form is a drawer the workspace's "Form" opens. */
 const formAside = computed(() => notesOpen.value && !wide.value)
 const detailed = computed(() => formMode.value === 'detailed')
-const inspColumn = computed(() => detailed.value && !loraMode.value && (notesOpen.value ? huge.value : w1800.value))
-const inspDrawer = computed(() => detailed.value && !inspColumn.value && !loraMode.value)
+const inspColumn = computed(() => detailed.value && !fullPage.value && (notesOpen.value ? huge.value : w1800.value))
+const inspDrawer = computed(() => detailed.value && !inspColumn.value && !fullPage.value)
 /** On a phone the drawer is a sheet over the whole screen, with "Done". */
 const inspSheet = computed(() => inspDrawer.value && phone.value)
 // The notes opened while "Settings" is pressed and there is no column for it beside them: the settings close (the
@@ -222,12 +248,12 @@ const engineSettled = computed(() => featuresChecked.value || features.loaded ||
 if (!engineSettled.value) void features.refresh().finally(() => { featuresChecked.value = true })
 // ACE Music shares YuE2's score: YuE2's form keeps it (its draft, "From a song...", the score's checks), so it is set
 // up too, out of sight
-watch([engine, engineSettled], ([id, ready]) => {
-  if (!ready) return
+watch([engine, engineSettled, side], ([id, ready, beside]) => {
+  if (!ready || beside) return
   if (id === 'ace_music') opened.add('yue2')
   opened.add(id)
 }, { immediate: true })
-const paneShown = (id: ModelId): boolean => engine.value === id && !(id === 'ace_step' && loraMode.value)
+const paneShown = (id: ModelId): boolean => !side.value && engine.value === id && !(id === 'ace_step' && loraMode.value)
 
 const statusOf = (id: ModelId): ModelRuntimeStatus => orchestrator.statuses[id]?.status ?? 'stopped'
 const installed = (id: ModelId): boolean => { const f = MODEL_FEATURE[id]; return !f || features.has(f) }
@@ -265,7 +291,7 @@ const reduceMotion = (): boolean => !!window.matchMedia?.('(prefers-reduced-moti
  *  sight: the focus is enough. On a phone the form is above the session: scroll to it, gently unless motion is reduced. */
 async function onReuse(take: Take): Promise<void> {
   phoneTab.value = 'song'
-  if (take.engine !== engine.value || loraMode.value) await pick(take.engine)
+  if (take.engine !== engine.value || fullPage.value) await pick(take.engine)
   await nextTick()
   const panel = document.getElementById(`create-panel-${take.engine}`)
   if (!panel) return
@@ -287,7 +313,8 @@ const runningPercent = computed(() => {
   return p != null ? `${Math.round(p)}%` : ''
 })
 function onEngineSelect(e: Event): void {
-  void pick((e.target as HTMLSelectElement).value as ModelId)
+  const id = (e.target as HTMLSelectElement).value
+  void (id === 'speech' || id === 'online' ? pickSide(id) : pick(id as ModelId))
 }
 
 /**
@@ -346,7 +373,7 @@ watch([takes, loaded], ([list, ready]) => {
        window the page scrolls rather than the form shrinking to a sliver. -->
   <div
     class="grid grid-cols-1 items-start gap-3 lg:-mb-5 lg:gap-6"
-    :class="loraMode || formAside
+    :class="fullPage || formAside
       ? 'lg:grid-cols-[3.5rem_minmax(0,1fr)] min-[112.5rem]:grid-cols-[12.5rem_minmax(0,1fr)]'
       : notesOpen
         ? ['lg:grid-cols-[3.5rem_clamp(400px,30vw,440px)_minmax(0,1fr)] xl:grid-cols-[3.5rem_clamp(380px,30vw,440px)_minmax(0,1fr)] min-[112.5rem]:grid-cols-[12.5rem_clamp(560px,31vw,680px)_minmax(0,1fr)]',
@@ -368,7 +395,7 @@ watch([takes, loaded], ([list, ready]) => {
     <!-- a phone: the song and the session as two tabs (the session's says how far the take being made is), the engine
          as a list, the notes a button (they open as a screen of their own) -->
     <div v-if="!notesOpen && !loraMode" class="flex min-w-0 flex-wrap items-center gap-2 md:hidden">
-      <div v-roving class="order-last flex w-full min-w-0 rounded-lg border border-border bg-panel p-0.5" role="tablist" :aria-label="t('create.phone.tabs')">
+      <div v-if="!side" v-roving class="order-last flex w-full min-w-0 rounded-lg border border-border bg-panel p-0.5" role="tablist" :aria-label="t('create.phone.tabs')">
         <button
           type="button" role="tab" :aria-selected="phoneTab === 'song'" :aria-controls="`create-panel-${engine}`"
           class="h-9 min-w-0 flex-1 truncate rounded-md px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent1"
@@ -385,14 +412,15 @@ watch([takes, loaded], ([list, ready]) => {
       </div>
       <label for="create-engine-select" class="sr-only">{{ t('create.phone.engine') }}</label>
       <select
-        id="create-engine-select" :value="engine"
+        id="create-engine-select" :value="side ?? engine"
         class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-panel px-2 text-sm font-medium text-text focus-visible:outline-2 focus-visible:outline-accent1"
         @change="onEngineSelect"
       >
         <option v-for="e in ENGINES" :key="e.id" :value="e.id">{{ ENGINE_SHORT[e.id] }}</option>
+        <option v-for="s in sides" :key="s.id" :value="s.id">{{ s.name }}</option>
       </select>
       <button
-        v-if="hasNotes(engine)" type="button" :title="t('create.notes.railTip')" :aria-label="t('create.notes.rail')"
+        v-if="!side && hasNotes(engine)" type="button" :title="t('create.notes.railTip')" :aria-label="t('create.notes.rail')"
         class="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border text-text-dim hover:text-text focus-visible:outline-2 focus-visible:outline-accent1"
         @click="notes.open()"
       >
@@ -405,8 +433,9 @@ watch([takes, loaded], ([list, ready]) => {
     <!-- The engine rack: fits the window under the header and above the player, like the form's column. On lg it is
          a grid whose rows the tablist shares (subgrid), so ACE-Step's modes sit right under its tab while staying
          outside the tablist: rows 1, 3, 5 and 6 are the tabs (YuE2, ACE-Step, Stable Audio, ACE Music), row 2 YuE2's
-         notes, row 4 ACE-Step's modes, row 7 ACE Music's notes, row 8 the models link. -->
-    <div v-show="!(notesOpen && !desktop)" class="flex min-w-0 items-center max-md:hidden gap-1.5 sm:gap-2 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:grid lg:max-h-[var(--side-max)] lg:self-start lg:grid-cols-1 lg:grid-rows-[auto_auto_auto_auto_auto_auto_auto_auto] lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:rounded-xl lg:border lg:border-border lg:bg-panel lg:p-1.5 2xl:p-2" :data-rail="railWide ? 'wide' : 'narrow'">
+         notes, row 4 ACE-Step's modes, row 7 ACE Music's notes, row 8 what is no engine (reading aloud, songs made
+         online), row 9 the models link. -->
+    <div v-show="!(notesOpen && !desktop)" class="flex min-w-0 items-center max-md:hidden gap-1.5 sm:gap-2 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:grid lg:max-h-[var(--side-max)] lg:self-start lg:grid-cols-1 lg:grid-rows-[auto_auto_auto_auto_auto_auto_auto_auto_auto] lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:rounded-xl lg:border lg:border-border lg:bg-panel lg:p-1.5 2xl:p-2" :data-rail="railWide ? 'wide' : 'narrow'">
       <!-- arrows move between the engines (v-roving): left/right on a phone's row, up/down on the rail -->
       <div
         v-roving
@@ -415,18 +444,18 @@ watch([takes, loaded], ([list, ready]) => {
       >
         <button
           v-for="e in ENGINES" :id="`create-tab-${e.id}`" :key="e.id"
-          type="button" role="tab" :aria-selected="engine === e.id"
+          type="button" role="tab" :aria-selected="!side && engine === e.id"
           :aria-controls="e.id === 'ace_step' && loraMode ? 'create-panel-lora' : opened.has(e.id) ? `create-panel-${e.id}` : undefined"
           class="relative flex h-10 min-w-0 flex-auto items-center justify-center gap-1.5 rounded-lg border px-1.5 text-[13px] transition-colors sm:px-2.5 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 lg:mb-1 lg:h-auto lg:min-h-12 lg:w-full lg:flex-none lg:border-transparent"
-          :class="[TAB_ROW[e.id], rail('lg:flex-col lg:gap-1 lg:px-0 lg:py-1.5', 'lg:flex-row lg:items-start lg:justify-start lg:gap-2 lg:px-2 lg:py-2 lg:text-start 2xl:gap-2.5 2xl:px-2.5'), engine === e.id ? 'border-accent1/70 bg-accent1/10' : 'border-border bg-panel hover:border-text-dim/60 lg:bg-transparent lg:hover:border-transparent lg:hover:bg-panel-2']"
+          :class="[TAB_ROW[e.id], rail('lg:flex-col lg:gap-1 lg:px-0 lg:py-1.5', 'lg:flex-row lg:items-start lg:justify-start lg:gap-2 lg:px-2 lg:py-2 lg:text-start 2xl:gap-2.5 2xl:px-2.5'), !side && engine === e.id ? 'border-accent1/70 bg-accent1/10' : 'border-border bg-panel hover:border-text-dim/60 lg:bg-transparent lg:hover:border-transparent lg:hover:bg-panel-2']"
           :title="tabTitle(e.id)"
           @click="pick(e.id)"
         >
           <!-- the chosen unit's marker on the rail's edge -->
-          <span v-if="engine === e.id" class="absolute inset-y-2 start-0 hidden w-[3px] rounded-e-full bg-accent1 lg:block" aria-hidden="true"></span>
-          <component :is="e.icon" class="hidden h-5 w-5 shrink-0 lg:block" :class="[rail('', 'lg:mt-0.5 lg:h-4 lg:w-4'), engine === e.id ? 'text-accent1' : 'text-text-dim']" />
+          <span v-if="!side && engine === e.id" class="absolute inset-y-2 start-0 hidden w-[3px] rounded-e-full bg-accent1 lg:block" aria-hidden="true"></span>
+          <component :is="e.icon" class="hidden h-5 w-5 shrink-0 lg:block" :class="[rail('', 'lg:mt-0.5 lg:h-4 lg:w-4'), !side && engine === e.id ? 'text-accent1' : 'text-text-dim']" />
           <!-- the narrow rail: a short name under the icon (the full one is read from the sr-only text below) -->
-          <span class="hidden text-[10.5px] leading-none" :class="[rail('lg:block', ''), engine === e.id ? 'font-medium text-text' : 'text-text-dim']" aria-hidden="true">{{ t(`create.rail.${e.id}`) }}</span>
+          <span class="hidden text-[10.5px] leading-none" :class="[rail('lg:block', ''), !side && engine === e.id ? 'font-medium text-text' : 'text-text-dim']" aria-hidden="true">{{ t(`create.rail.${e.id}`) }}</span>
           <!-- the narrow rail: the LED sits on the icon's corner -->
           <StatusLed v-if="installed(e.id)" :status="statusOf(e.id)" class="absolute end-1.5 top-1.5 hidden" :class="rail('lg:block', '')" />
           <span class="min-w-0" :class="rail('lg:sr-only', 'lg:flex-1')">
@@ -444,7 +473,7 @@ watch([takes, loaded], ([list, ready]) => {
 
       <!-- YuE2's notes under its unit while it is chosen (row 2): the score editor in the session's place. A dot: the
            form has a score and the workspace is closed. -->
-      <div v-if="hasNotes(engine)" class="hidden lg:col-start-1 lg:flex lg:flex-col lg:pb-2" :class="[engine === 'ace_music' ? 'lg:row-start-7' : 'lg:row-start-2', rail('lg:items-center', 'lg:items-stretch lg:ps-6 2xl:ps-7')]">
+      <div v-if="!side && hasNotes(engine)" class="hidden lg:col-start-1 lg:flex lg:flex-col lg:pb-2" :class="[engine === 'ace_music' ? 'lg:row-start-7' : 'lg:row-start-2', rail('lg:items-center', 'lg:items-stretch lg:ps-6 2xl:ps-7')]">
         <button
           id="create-notes-toggle" type="button" :aria-pressed="notesOpen" :title="t('create.notes.railTip')"
           class="relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-1 text-[10.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1"
@@ -461,7 +490,7 @@ watch([takes, loaded], ([list, ready]) => {
       <!-- ACE-Step's modes under its unit while it is chosen (row 4 of the rail); a navigation of its own, since a
            tablist may hold only tabs. On a phone the switch stays above the form. -->
       <nav
-        v-if="engine === 'ace_step'"
+        v-if="!side && engine === 'ace_step'"
         class="hidden lg:col-start-1 lg:row-start-4 lg:flex lg:flex-col lg:gap-0.5 lg:pb-2"
         :class="rail('lg:items-center', 'lg:items-stretch lg:ps-6 2xl:ps-7')"
         :aria-label="t('acePage.tabs.label')"
@@ -483,7 +512,7 @@ watch([takes, loaded], ([list, ready]) => {
 
       <!-- a phone: the notes as a screen of their own -->
       <button
-        v-if="hasNotes(engine)" type="button" :title="t('create.notes.railTip')"
+        v-if="!side && hasNotes(engine)" type="button" :title="t('create.notes.railTip')"
         class="relative flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-text-dim transition-colors hover:border-text-dim/60 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 lg:hidden"
         @click="notes.open()"
       >
@@ -494,7 +523,7 @@ watch([takes, loaded], ([list, ready]) => {
 
       <!-- a phone: the session is below the form, this takes you there -->
       <button
-        v-if="!loraMode" type="button"
+        v-if="!fullPage" type="button"
         class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-text-dim transition-colors hover:border-text-dim/60 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 lg:hidden"
         :aria-label="t('create.toSession', { n: sessionCount })"
         @click="toSession"
@@ -504,8 +533,27 @@ watch([takes, loaded], ([list, ready]) => {
         <span class="tabular-nums">{{ sessionCount }}</span>
       </button>
 
+      <!-- what is no engine: reading a text aloud and, once switched on, songs made online. A navigation of its own, as
+           a tablist may hold only tabs that share the engines' forms -->
+      <nav v-if="sides.length" class="flex shrink-0 gap-1.5 lg:col-start-1 lg:row-start-8 lg:mt-1.5 lg:flex-col lg:gap-1 lg:border-t lg:border-border lg:pt-1.5" :aria-label="t('create.beside')">
+        <button
+          v-for="s in sides" :id="`create-side-${s.id}`" :key="s.id" type="button" :aria-current="side === s.id ? 'page' : undefined" :title="s.title" :aria-label="s.name"
+          class="relative flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1 lg:h-auto lg:min-h-12 lg:w-full lg:border-transparent"
+          :class="[rail('lg:flex-col lg:gap-1 lg:px-0 lg:py-1.5', 'lg:flex-row lg:items-start lg:justify-start lg:gap-2 lg:px-2 lg:py-2 lg:text-start lg:text-sm 2xl:gap-2.5 2xl:px-2.5'), side === s.id ? 'border-accent1/70 bg-accent1/10' : 'border-border hover:border-text-dim/60 lg:hover:border-transparent lg:hover:bg-panel-2']"
+          @click="pickSide(s.id)"
+        >
+          <span v-if="side === s.id" class="absolute inset-y-2 start-0 hidden w-[3px] rounded-e-full bg-accent1 lg:block" aria-hidden="true"></span>
+          <component :is="s.icon" class="h-4 w-4 shrink-0" :class="[rail('lg:h-5 lg:w-5', 'lg:mt-0.5'), side === s.id ? 'text-accent1' : 'text-text-dim']" />
+          <span class="hidden leading-none" :class="[rail('sm:inline lg:text-[10px] lg:tracking-tight', 'sm:inline lg:hidden'), side === s.id ? 'font-medium text-text' : 'text-text-dim']">{{ s.short }}</span>
+          <span class="hidden min-w-0" :class="rail('', 'lg:block lg:flex-1')">
+            <span class="block truncate font-semibold text-text">{{ s.name }}</span>
+            <span class="mt-0.5 block truncate text-xs text-text-dim">{{ s.about }}</span>
+          </span>
+        </button>
+      </nav>
+
       <!-- right under the engines, past a rule: the settings belong to them, not to the bottom of the window -->
-      <div class="hidden lg:col-start-1 lg:row-start-8 lg:mt-1.5 lg:block lg:border-t lg:border-border lg:pt-1.5">
+      <div class="hidden lg:col-start-1 lg:row-start-9 lg:mt-1.5 lg:block lg:border-t lg:border-border lg:pt-1.5">
         <router-link
           to="/models"
           class="flex min-h-10 min-w-0 flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-sm text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1"
@@ -524,10 +572,10 @@ watch([takes, loaded], ([list, ready]) => {
     <!-- the form steps aside for the notes on a narrow window: the workspace's "Form" shows it as a drawer -->
     <div v-if="formAside && ws.formDrawer" class="fixed inset-0 z-40 bg-black/50" aria-hidden="true" @click="ws.formDrawer = false"></div>
     <div
-      v-show="!loraMode && (!formAside || ws.formDrawer)"
+      v-show="!fullPage && (!formAside || ws.formDrawer)"
       :class="formAside
         ? 'fixed inset-y-0 start-0 z-50 flex w-[min(480px,94vw)] min-w-0 flex-col space-y-3 overflow-y-auto border-e border-border bg-bg p-3 shadow-2xl'
-        : ['min-w-0 space-y-3 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:flex lg:h-[var(--side-max)] lg:max-h-[var(--side-max)] lg:flex-col', phoneTab === 'session' && 'max-md:hidden']"
+        : ['relative min-w-0 space-y-3 lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:flex lg:h-[var(--side-max)] lg:max-h-[var(--side-max)] lg:flex-col', phoneTab === 'session' && 'max-md:hidden']"
       :role="formAside ? 'dialog' : undefined" :aria-label="formAside ? t('score.workspace.form') : undefined"
     >
       <!-- tabindex -1: a reuse moves the focus here (onReuse); the form keeps at least 16rem. The idea line is the
@@ -540,6 +588,7 @@ watch([takes, loaded], ([list, ready]) => {
           class="@container/form scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] outline-none lg:flex lg:min-h-[16rem] lg:flex-1 lg:flex-col"
         ><component :is="e.pane" /></div>
       </template>
+      <RecipeDrop />
     </div>
 
     <!-- the sheet's inspector ("Detailed"): its own column from 1800 px, else a drawer over the session from the end
@@ -564,6 +613,9 @@ watch([takes, loaded], ([list, ready]) => {
     <!-- LoRA training: a long page of its own steps, it scrolls with the window -->
     <div v-if="loraMode" id="create-panel-lora" role="tabpanel" aria-labelledby="create-tab-ace_step" class="min-w-0 max-w-6xl"><LoraTrainingPage /></div>
 
+    <!-- the pages beside the engines -->
+    <div v-if="side" :key="side" class="min-w-0 max-w-3xl"><SpeechPage v-if="side === 'speech'" /><OnlineMusicPage v-else /></div>
+
     <!-- the notes in the session's whole place, as tall as the window under the header. From 3200 px the whole session
          stays in sight beside them: their header closes instead of going back. Under the inspector's drawer they are
          dimmed and inert, as the session is -->
@@ -574,7 +626,7 @@ watch([takes, loaded], ([list, ready]) => {
     />
 
     <SessionPanel
-      v-show="!loraMode && (!notesOpen || sessionBeside)" id="create-session"
+      v-show="!fullPage && (!notesOpen || sessionBeside)" id="create-session"
       class="mt-3 scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] transition-opacity lg:sticky lg:top-[calc(var(--header-h,4rem)+0.25rem)] lg:mt-0 lg:h-[var(--side-max)]"
       :class="[inspDrawer && !inspSheet && 'pointer-events-none opacity-35', phoneTab === 'song' && 'max-md:hidden']" :inert="inspDrawer || undefined"
       :loaded="loaded" @reuse="onReuse" @count="sessionCount = $event"

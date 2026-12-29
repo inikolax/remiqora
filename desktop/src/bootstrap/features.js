@@ -9,7 +9,7 @@
 //   assistant - the prompt assistant's environment; its model comes from the app's Models page;
 //   cover   - album covers: stable-diffusion.cpp's sd-server and the Z-Image Turbo weights (about 10 GB), in the
 //             layout the backend reads (backend/app/engine_parts.py), so its Models page shows them installed;
-//   aceMusic - ACE Music V1 Flash: its service binary, its source and Python environment (with vLLM on Windows) and its
+//   aceMusic - ACE Music V1 Flash: its service binary, the audio.cpp build of its tools, its source and Python environment (with vLLM on Windows) and its
 //             weights, with the language models picked (aceMusicLms: int4, bf16, fp8). Offered on Windows and on Apple
 //             silicon, where MLX runs it: there the language model is fixed (manifest "aceMusic.mlx") and not picked.
 // ACE-Step itself and the tools are always installed. Nothing already on disk is ever unselected or removed:
@@ -32,7 +32,7 @@ const ACE_MUSIC_DEFAULT_LMS = ['int4'];
 const ACE_MUSIC_VLLM_LMS = ['int4', 'fp8'];
 
 /** Which components each feature brings. */
-const FEATURE_COMPONENTS = { yue2: ['engine', 'weights'], demucs: ['demucs'], aceBase: ['ace-base-model'], aceXl: ['ace-xl-model'], stableAudio: ['stable-audio', 'sa3-models'], assistant: ['prompt-assistant'], cover: ['cover-server', 'cover-models'], aceMusic: ['ace-music-bin', 'ace-music-env', 'ace-music-models'] };
+const FEATURE_COMPONENTS = { yue2: ['engine', 'weights'], demucs: ['demucs'], aceBase: ['ace-base-model'], aceXl: ['ace-xl-model'], stableAudio: ['stable-audio', 'sa3-models'], assistant: ['prompt-assistant'], cover: ['cover-server', 'cover-models'], aceMusic: ['ace-music-bin', 'ace-music-audiocpp', 'ace-music-env', 'ace-music-models'] };
 
 /**
  * First-run defaults: everything but the arranger's base models and Stable Audio 3, YuE2 in q8_0 only. Covers start
@@ -59,6 +59,16 @@ const aceMusicEnvBytes = (manifest, platform) => (manifest.aceMusic.env[platform
 const aceMusicBin = (L) => path.join(L.aceMusic, 'bin', IS_WINDOWS ? 'acemusic.exe' : 'acemusic');
 const aceMusicPython = (L) => path.join(L.aceMusic, 'src', '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python');
 const aceMusicModels = (L) => path.join(L.aceMusic, 'models');
+/** The folder of ACE Music's own audio.cpp build (config.ACE_MUSIC_AUDIOCPP_SERVER is the server in it). */
+const aceMusicAudiocpp = (L) => path.join(L.aceMusic, 'audiocpp');
+
+/** The download of that build. The CUDA libraries are not counted when `sharedRuntime`: the YuE2 engine brings the same files. */
+function aceMusicAudiocppBytes(manifest, platform, sharedRuntime) {
+  const { assets, vad } = manifest.aceMusic.audiocpp;
+  const asset = assets[platform];
+  if (!asset) return 0;
+  return asset.bytes + vad.bytes + (asset.runtime && !sharedRuntime ? asset.runtime.bytes : 0);
+}
 /** vLLM in ACE Music's environment (config.ACE_MUSIC_VLLM_MARKER): without it only the BF16 model can run. */
 function aceMusicHasVllm(L) {
   const venv = path.join(L.aceMusic, 'src', '.venv');
@@ -232,7 +242,7 @@ function featureSizes(manifest, platform, selection) {
     sa3Models: Object.fromEntries(SA3_MODELS.map((m) => [m, manifest.stableAudio.models[m].bytes])),
     assistant: manifest.promptAssistant.approxBytes,
     cover: coverBytes(manifest, platform),
-    aceMusic: aceMusicBytes(manifest, platform, selection.aceMusicLms && selection.aceMusicLms.length ? selection.aceMusicLms : ACE_MUSIC_DEFAULT_LMS),
+    aceMusic: aceMusicBytes(manifest, platform, selection.aceMusicLms && selection.aceMusicLms.length ? selection.aceMusicLms : ACE_MUSIC_DEFAULT_LMS, !!selection.yue2),
     aceMusicLms: Object.fromEntries(ACE_MUSIC_LMS.map((m) => [m, manifest.aceMusic ? manifest.aceMusic.lms[m].bytes : 0])),
   };
 }
@@ -240,12 +250,13 @@ function featureSizes(manifest, platform, selection) {
 /**
  * ACE Music's download for the platform: the binary, the source and environment, the weights and the models picked
  * (on MLX the fixed language model and the draft model instead).
+ * With YuE2 (`withYue2`) the CUDA libraries are the ones its engine brings.
  */
-function aceMusicBytes(manifest, platform, lms) {
+function aceMusicBytes(manifest, platform, lms, withYue2 = false) {
   if (!aceMusicOffered(manifest, platform)) return 0;
   const am = manifest.aceMusic;
   const models = aceMusicMlx(manifest, platform) ? am.mlx.bytes : aceMusicLmBytes(manifest, lms);
-  return am.assets[platform].bytes + am.source.bytes + aceMusicEnvBytes(manifest, platform) + am.common.bytes + models;
+  return am.assets[platform].bytes + aceMusicAudiocppBytes(manifest, platform, withYue2) + am.source.bytes + aceMusicEnvBytes(manifest, platform) + am.common.bytes + models;
 }
 
 const aceMusicLmBytes = (manifest, lms) => (lms || []).reduce((a, m) => a + manifest.aceMusic.lms[m].bytes, 0);
@@ -268,7 +279,7 @@ function excludedComponents(selection) {
 module.exports = {
   PRECISIONS, LEGACY_PRECISIONS, SA3_MODELS, FEATURE_IDS, FEATURE_COMPONENTS, DEFAULT_SELECTION, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, ACE_MUSIC_VLLM_LMS,
   sa3Offered, sa3Defaults, sa3ModelInstalled, sa3Bytes, coverOffered, coverBytes, coverModelInstalled, sdServerPath,
-  aceMusicOffered, aceMusicMlx, aceMusicEnvBytes, aceMusicBytes, aceMusicLmBytes, aceMusicBin, aceMusicPython, aceMusicModels, aceMusicHasVllm, aceMusicNoVllmMarker,
+  aceMusicOffered, aceMusicMlx, aceMusicEnvBytes, aceMusicBytes, aceMusicLmBytes, aceMusicBin, aceMusicPython, aceMusicModels, aceMusicAudiocpp, aceMusicAudiocppBytes, aceMusicHasVllm, aceMusicNoVllmMarker,
   aceMusicFolderComplete, aceMusicLmsInstalled, aceMusicInstalled, settledAceMusicLms,
   detectInstalled, resolveSelection, weightPackages, featureSizes, excludedComponents,
 };

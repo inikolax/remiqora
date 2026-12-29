@@ -28,6 +28,7 @@ import part25 from './pt-BR/part25'
 import part26 from './pt-BR/part26'
 import part27 from './pt-BR/part27'
 import part28 from './pt-BR/part28'
+import part29 from './pt-BR/part29'
 import { mergeParts } from './mergeParts'
 
-export default mergeParts(part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16, part17, part18, part19, part20, part21, part22, part23, part24, part25, part26, part27, part28)
+export default mergeParts(part1, part2, part3, part4, part5, part6, part7, part8, part9, part10, part11, part12, part13, part14, part15, part16, part17, part18, part19, part20, part21, part22, part23, part24, part25, part26, part27, part28, part29)

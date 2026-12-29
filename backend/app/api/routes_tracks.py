@@ -16,16 +16,18 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
-from .. import covers, db, tagging
+from .. import ace_music_studio, covers, db, recipes, tagging, track_export
 from ..config import MODELS
+from ..error_codes import code_of
+from ..gen_queue import JobError
 from ..track_store import ALLOWED_AUDIO_EXT, _create_unique, _sanitize, store_track
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
 # "cover" is an engine but makes no tracks
-ALLOWED_TRACK_MODELS = (set(MODELS.keys()) - {"cover"}) | {"editor", "upload"}
+ALLOWED_TRACK_MODELS = (set(MODELS.keys()) - {"cover"}) | {"editor", "upload", "speech", "ace_music_api"}
 
 
 # The largest audio file accepted by an upload (POST /api/tracks, /api/tracks/upload, the reference audio of
@@ -65,13 +67,35 @@ class _TempFileResponse(FileResponse):
                 pass  # still open somewhere: swept at the next start (tagging.sweep_download_tmp)
 
 
-def _row_to_dict(row, collections: Optional[dict[int, list[int]]] = None, tags: Optional[dict[int, list[str]]] = None) -> dict:
-    """`collections` and `tags` are the track -> collections / tags maps when the caller already has them (a listing)."""
+class _ZipResponse(StreamingResponse):
+    """Ends the archive's generator with the response, however that ends, so the copy it is on is removed at once."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.body_iterator.aclose()
+
+
+def _source_track(row, params: dict) -> Optional[int]:
+    """The song a voice change was made from, so that the page can show the two together."""
+    change = params.get("voice_change") if row["model"] == "editor" else None
+    source = change.get("source_track_id") if isinstance(change, dict) else None
+    return source if isinstance(source, int) else None
+
+
+def _row_to_dict(row, collections: Optional[dict[int, list[int]]] = None, tags: Optional[dict[int, list[str]]] = None,
+                 words: Optional[dict[int, dict]] = None) -> dict:
+    """`collections`, `tags` and `words` are the track -> collections / tags / word tallies maps when the caller already
+    has them (a listing)."""
     audio_path = Path(row["audio_path"])
     if collections is None:
         collections = db.collection_ids_by_track()
     if tags is None:
         tags = db.tags_by_track()
+    if words is None:
+        words = ace_music_studio.tallies([row])
+    params = json.loads(row["params_json"] or "{}")
     return {
         "id": row["id"],
         "model": row["model"],
@@ -81,7 +105,10 @@ def _row_to_dict(row, collections: Optional[dict[int, list[int]]] = None, tags: 
         "seed": row["seed"],
         "duration_ms": row["duration_ms"],
         "wall_ms": row["wall_ms"],
-        "params": json.loads(row["params_json"] or "{}"),
+        "params": params,
+        "source_track_id": _source_track(row, params),
+        # {bad, total, language} once its words were checked (ace_music_studio.tallies)
+        "words": words.get(row["id"]),
         "filename": audio_path.name,
         "favorite": bool(row["favorite"]),
         "collections": collections.get(row["id"], []),
@@ -200,7 +227,9 @@ async def list_tracks(model: Optional[str] = None):
         raise HTTPException(status_code=400, detail=f"unknown track model/origin '{model}'")
     marks = db.collection_ids_by_track()
     tags = db.tags_by_track()
-    return {"data": [_row_to_dict(r, marks, tags) for r in db.list_tracks(model)]}
+    rows = db.list_tracks(model)
+    words = await asyncio.to_thread(ace_music_studio.tallies, rows)
+    return {"data": [_row_to_dict(r, marks, tags, words) for r in rows]}
 
 
 # The fixed paths below must stay above the "/{track_id}" routes.
@@ -211,7 +240,9 @@ async def list_trash():
     await asyncio.to_thread(db.purge_expired_trash)
     marks = db.collection_ids_by_track()
     tags = db.tags_by_track()
-    return {"data": [_row_to_dict(r, marks, tags) for r in db.list_trashed_tracks()]}
+    rows = db.list_trashed_tracks()
+    words = await asyncio.to_thread(ace_music_studio.tallies, rows)
+    return {"data": [_row_to_dict(r, marks, tags, words) for r in rows]}
 
 
 MAX_USAGE_IDS = 1000
@@ -270,7 +301,89 @@ async def bulk_action(body: dict = Body(...)):
     rows, missing = await asyncio.to_thread(db.bulk_apply, ids, action, tag=tag, collection_id=collection_id)
     marks = db.collection_ids_by_track()
     tag_map = db.tags_by_track()
-    return {"data": [_row_to_dict(r, marks, tag_map) for r in rows], "missing": missing}
+    words = await asyncio.to_thread(ace_music_studio.tallies, rows)
+    return {"data": [_row_to_dict(r, marks, tag_map, words) for r in rows], "missing": missing}
+
+
+@router.get("/export.zip")
+async def export_zip(ids: str = Query(..., max_length=4000, description="comma-separated track ids"),
+                     format: Optional[str] = Query(None, pattern=tagging.FORMAT_PATTERN),
+                     stems: str = Query("false", max_length=600),
+                     album: Optional[str] = Query(None, max_length=120)):
+    """Several tracks as one ZIP, in the order of `ids` (a GET, so the browser saves it as it comes). `format`: as in
+    /download; without it each file as it is stored. `stems`: true for the separated parts of the tracks that have them
+    (with the parts of other separations, and an instrumental), or the names of the parts, such as "vocals,instrumental".
+    `album`: written into the tags with the track numbers, which also start the file names. A track that fails on the way
+    is named in "NOT EXPORTED.txt" inside the archive; POST /export/check tells most of it beforehand."""
+    try:
+        parts = track_export.parse_stems(stems)
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
+    try:
+        id_list = list(dict.fromkeys(int(x) for x in ids.split(",") if x.strip()))
+    except ValueError as exc:
+        raise _bad("ids must be comma-separated integers") from exc
+    if not 1 <= len(id_list) <= track_export.MAX_TRACKS:
+        raise _bad(f"ids must hold 1 to {track_export.MAX_TRACKS} track ids")
+    rows = {i: db.get_track(i) for i in id_list}
+    if missing := [str(i) for i, row in rows.items() if row is None]:
+        raise HTTPException(status_code=404, detail=f"tracks not found: {', '.join(missing)}")
+    if format and (problem := await asyncio.to_thread(tagging.format_problem, format)):
+        # what is in this format already needs no conversion
+        if any(Path(row["audio_path"]).suffix.lower() != f".{format}" for row in rows.values()) or parts:
+            raise HTTPException(status_code=503, detail=problem)
+    album = " ".join((album or "").split()) or None
+    if album is None and len(id_list) == 1:
+        name = tagging.safe_name(rows[id_list[0]]["title"] or "")
+    else:
+        name = tagging.safe_name(album or f"Remiqora {time.strftime('%Y-%m-%d')}")
+    # the same header FileResponse writes for a name in any script
+    disposition = FileResponse("x.zip", filename=f"{name}.zip").headers["content-disposition"]
+    return _ZipResponse(track_export.zip_tracks(id_list, format, parts, album), media_type="application/zip",
+                        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"})
+
+
+@router.post("/export/check")
+async def check_export(body: dict = Body(...)):
+    """{ids, format, stems} as for /export.zip -> {ok: [ids], problems: [{id, title, reason, code, stem}]}: what the
+    archive would lack, without making it (track_export.check). Ask for the archive with the ids in `ok`."""
+    ids, fmt = body.get("ids"), body.get("format")
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= track_export.MAX_TRACKS
+            or any(isinstance(i, bool) or not isinstance(i, int) for i in ids)):
+        raise _bad(f"ids must be a list of 1 to {track_export.MAX_TRACKS} track ids")
+    if fmt is not None and fmt not in tagging.FORMATS:
+        raise _bad(f"format must be one of {', '.join(tagging.FORMATS)}")
+    try:
+        stems = track_export.parse_stems(body.get("stems"))
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
+    return await asyncio.to_thread(track_export.check, list(dict.fromkeys(ids)), fmt, stems)
+
+
+@router.get("/{track_id}/recipe")
+async def track_recipe(track_id: int):
+    """The settings the track was made with, as a file to give away (app/recipes.py)."""
+    row = db.get_track(track_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    try:
+        text = await asyncio.to_thread(recipes.export, row)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    name = tagging.safe_name(row["title"] or "", "song", 80) + recipes.SUFFIX
+    disposition = FileResponse("x", filename=name).headers["content-disposition"]
+    return PlainTextResponse(text, media_type="application/json", headers={"Content-Disposition": disposition})
+
+
+@router.post("/recipe/import")
+async def import_recipe(file: UploadFile = File(...)):
+    """Reads a recipe file for the form; nothing is made or stored. 400 says what is wrong with it."""
+    if upload_size(file) > recipes.MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"the file is larger than {recipes.MAX_BYTES // 1024} KB")
+    try:
+        return recipes.load(await file.read())
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
 
 
 @router.get("/{track_id}/usage")
@@ -293,31 +406,41 @@ async def track_audio(track_id: int):
 
 @router.get("/{track_id}/download")
 async def track_download(track_id: int, album: Optional[str] = Query(None, max_length=120), track_no: Optional[int] = Query(None, ge=1, le=999),
-                         format: Optional[str] = Query(None, pattern="^(mp3|flac|wav)$")):
+                         format: Optional[str] = Query(None, pattern=tagging.FORMAT_PATTERN),
+                         stem: Optional[str] = Query(None, max_length=60)):
     """The track as a download: a copy with title, artist, lyrics, cover-ready tags and the AI-generated
     marks written in. The artist is the app-wide setting. The stored file is not changed; if tagging
-    is not possible (no ffmpeg) the original is served. With ?format=mp3|flac|wav the audio is converted
-    (see tagging.write_tagged_copy); if that is impossible for a format other than the source's, 503 is returned."""
+    is not possible (no ffmpeg) the original is served. With ?format=mp3|flac|wav|m4a|opus|ogg the audio is converted
+    (see tagging.write_tagged_copy); if that is impossible for a format other than the source's, 503 is returned.
+    ?stem=vocals gives that separated part instead of the song: one of its stems, a part of another separation, or
+    "instrumental", which is added up from the other stems when no separation has it."""
     row = db.get_track(track_id)
     src = Path(row["audio_path"]) if row else None
+    made = False
+    if row and stem is not None:
+        try:
+            src, made = await track_export.stem_file(row, stem)
+        except JobError as exc:
+            return JSONResponse({"error": str(exc), "code": code_of(exc, "ffmpeg_failed")}, status_code=503)
+        if src is None:
+            return JSONResponse({"error": "the track has no such stem", "code": "no_stem"}, status_code=404)
     if not row or not src or not src.exists():
         return JSONResponse({"error": "audio not found"}, status_code=404)
-    src_ext = src.suffix.lower().lstrip(".")
-    convert = bool(format) and format != src_ext
-    ext = format if convert else src_ext
-    params = json.loads(row["params_json"] or "{}")
-    tags = tagging.build_tags(row, params, db.get_setting("artist", ""), album=album, track_no=track_no)
-    name = tagging.download_name(tags, ext)
-    cover = covers.captioned_path(row) or covers.cover_path(row)
-    if convert:
-        tagged = await tagging.write_tagged_copy(src, tags, cover, fmt=format)
-        if tagged is None:
-            return JSONResponse({"error": f"could not convert the track to {format} (ffmpeg is missing or failed)"}, status_code=503)
-        return _TempFileResponse(tagged, filename=name, media_type=tagging.MEDIA_TYPES[format])
-    tagged = await tagging.write_tagged_copy(src, tags, cover)
-    if tagged is None:
-        return FileResponse(src, filename=name, headers={"X-Tags": "skipped"})
-    return _TempFileResponse(tagged, filename=name)
+    handed_over = False
+    try:
+        convert = bool(format) and format != src.suffix.lower().lstrip(".")
+        if convert and (problem := await asyncio.to_thread(tagging.format_problem, format)):
+            return JSONResponse({"error": problem}, status_code=503)
+        tagged, name = await track_export.make_copy(row, src, format, stem=stem, album=album, track_no=track_no)
+        if tagged is not None:
+            return _TempFileResponse(tagged, filename=name, media_type=tagging.MEDIA_TYPES.get(name.rsplit(".", 1)[-1]))
+        if convert:
+            return JSONResponse({"error": f"could not convert the track to {tagging.FORMAT_LABELS[format]} (ffmpeg failed)"}, status_code=503)
+        handed_over = made
+        return (_TempFileResponse if made else FileResponse)(src, filename=name, headers={"X-Tags": "skipped"})
+    finally:
+        if made and not handed_over:
+            src.unlink(missing_ok=True)
 
 
 @router.get("/{track_id}/cover")

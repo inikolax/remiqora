@@ -3,19 +3,21 @@
 import { apiFetch, apiJson } from './http'
 import type { Sa3ModelId } from './stableAudio'
 
-export type EngineId = 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music' | 'demucs' | 'cover'
+export type EngineId = 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music' | 'demucs' | 'cover' | 'speech'
 
 export interface EnginePart {
   id: string
   /** main: ACE-Step's core bundle; dit / lm: ACE-Step checkpoints; common / precision: YuE2 weights; adapter: YuE2's
-   *  instrumental LoRA. */
-  kind: 'main' | 'dit' | 'lm' | 'common' | 'precision' | 'server' | 'adapter'
+   *  instrumental LoRA; encoder: ACE Music's model that listens to songs. */
+  kind: 'main' | 'dit' | 'lm' | 'common' | 'precision' | 'server' | 'adapter' | 'encoder' | 'svc' | 'asr' | 'sep'
   bytes: number
   required: boolean
   /** Can be removed again from the Models page (not while its engine runs). */
   deletable: boolean
   /** Can be checked and downloaded again (all of them, required ones too). */
   verifiable?: boolean
+  /** The weights' own licence, where the page must link it. */
+  licence?: { name: string; url: string }
   installed: boolean
   /** What it takes on disk now; a partial download counts too. */
   on_disk: number
@@ -35,20 +37,27 @@ export interface EngineInfo {
   /** The settings the running engine was started with; they differ from `settings` until its next start. */
   started?: Record<string, string> | null
   parts?: EnginePart[]
+  /** ACE Music: the audio.cpp models of its tools, the one to offer first of each kind (svc, asr, sep) leading. */
+  tools?: EnginePart[]
   /** What the engine's models take on disk. */
   on_disk?: number
 }
 
 export interface EnginesState {
-  /** cover: absent on an older backend. */
-  engines: Record<Exclude<EngineId, 'cover'>, EngineInfo> & { cover?: EngineInfo }
+  /** cover, speech: absent on an older backend. */
+  engines: Record<Exclude<EngineId, 'cover' | 'speech'>, EngineInfo> & { cover?: EngineInfo; speech?: EngineInfo }
   /** The part downloading now (one at a time). */
   downloading: string | null
+  /** Where downloads may come from; absent on an older backend. */
+  download_source?: { source: DownloadSourceId; choices: DownloadSourceId[]; mirrors: Record<string, string[]> }
 }
+/** auto: the official address, a mirror when it cannot be reached or crawls; official: never a mirror; mirror: mirrors first. */
+export type DownloadSourceId = 'auto' | 'official' | 'mirror'
 
 export const getEngines = () => apiFetch<EnginesState>('/api/engines')
 export const saveEngineSettings = (engine: EngineId, values: Record<string, string>) =>
   apiJson<EnginesState>(`/api/engines/${engine}/settings`, values, 'PUT')
+export const saveDownloadSource = (source: DownloadSourceId) => apiJson<EnginesState>('/api/engines/download-source', { source }, 'PUT')
 export const downloadPart = (id: string) => apiFetch<EnginesState>(`/api/engines/parts/${encodeURIComponent(id)}/download`, { method: 'POST' })
 export const deletePart = (id: string) => apiFetch<EnginesState>(`/api/engines/parts/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export interface PartCheck {

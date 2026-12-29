@@ -6,9 +6,11 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '../../stores/settings'
 import { useCoversStore } from '../../stores/covers'
-import { DOWNLOAD_FORMATS, downloadFormat, setDownloadFormat } from '../../composables/useTrackDownload'
+import { FORMAT_LABEL, downloadFormat, downloadFormats, setDownloadFormat } from '../../composables/useTrackDownload'
 import { LOCALES, setLocale, type LocaleCode } from '../../i18n'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
+import DownloadSourceRow from './DownloadSourceRow.vue'
+import AppUpdateRow from './AppUpdateRow.vue'
 
 const { t, locale } = useI18n()
 const settings = useSettingsStore()
@@ -96,16 +98,20 @@ const SWITCH = 'inline-flex h-7 shrink-0 items-center rounded-full px-0.5 disabl
         </div>
         <div v-roving class="grid gap-2 self-start sm:grid-cols-3" role="radiogroup" aria-labelledby="general-format">
           <button
-            v-for="f in DOWNLOAD_FORMATS" :key="f" type="button" role="radio" :aria-checked="downloadFormat === f"
+            v-for="f in downloadFormats" :key="f" type="button" role="radio" :aria-checked="downloadFormat === f"
             class="rounded-lg border px-3 py-2 text-start transition-colors"
             :class="downloadFormat === f ? 'border-accent1/70 bg-accent1/10' : 'border-border hover:bg-panel-2'"
             @click="setDownloadFormat(f)"
           >
-            <span class="block text-sm font-medium uppercase text-text">{{ f }}</span>
+            <span class="block text-sm font-medium text-text">{{ FORMAT_LABEL[f] }}</span>
             <span class="mt-0.5 block text-xs leading-relaxed text-text-dim">{{ t(`create.formatHint.${f}`) }}</span>
           </button>
         </div>
       </div>
+
+      <DownloadSourceRow />
+
+      <AppUpdateRow />
 
       <!-- the interface language -->
       <div class="grid gap-2 py-4 sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-6">

@@ -20,7 +20,7 @@ window.STRINGS['hi'] = {
   'comp.demucs': 'स्टेम अलग करना: Demucs एनवायरनमेंट', 'comp.weights': 'YuE2, SheetSage2 और MuScriptor मॉडल',
   'comp.stable-audio': 'Stable Audio 3: Python एनवायरनमेंट', 'comp.sa3-models': 'Stable Audio 3: मॉडल', 'comp.prompt-assistant': 'प्रॉम्प्ट असिस्टेंट: Python एनवायरनमेंट',
   'comp.cover-server': 'एल्बम कवर: इमेज इंजन (stable-diffusion.cpp)', 'comp.cover-models': 'एल्बम कवर: Z-Image Turbo मॉडल',
-  'comp.ace-music-bin': 'ACE Music: सेवा', 'comp.ace-music-env': 'ACE Music: सोर्स और Python एनवायरनमेंट', 'comp.ace-music-models': 'ACE Music: मॉडल',
+  'comp.ace-music-bin': 'ACE Music: सेवा', 'comp.ace-music-audiocpp': 'ACE Music: audio.cpp', 'comp.ace-music-env': 'ACE Music: सोर्स और Python एनवायरनमेंट', 'comp.ace-music-models': 'ACE Music: मॉडल',
   'status.done': 'पूर्ण', 'status.queued': 'कतार में', 'status.skipped': 'छोड़ा गया', 'status.working': 'जारी है', 'status.error': 'त्रुटि',
   'done.title': 'सब तैयार है',
   'done.lead': 'अब आप संगीत बना सकते हैं, ट्रैक को स्टेम में बाँट सकते हैं और एडिटर में उन्हें मिक्स कर सकते हैं।',

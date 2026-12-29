@@ -8,10 +8,15 @@ import { useFeaturesStore } from './stores/features'
 import AppFooter from './components/shared/AppFooter.vue'
 import AppHeader from './components/shared/AppHeader.vue'
 import ArtistDialog from './components/shared/ArtistDialog.vue'
+import SongChangeDialog from './views/ace-music/SongChangeDialog.vue'
+import DownloadDialog from './components/shared/DownloadDialog.vue'
+import RecipeDialog from './components/shared/RecipeDialog.vue'
+import VoiceDialog from './views/ace-music/VoiceDialog.vue'
 import PlayerBar from './components/shared/PlayerBar.vue'
 import { usePlayerStore } from './stores/player'
 import { useSettingsStore } from './stores/settings'
 import { useCoversStore } from './stores/covers'
+import { useAppUpdateStore } from './stores/appUpdate'
 import { PAGE_EDGES } from './composables/pageEdges'
 
 const orchestrator = useOrchestratorStore()
@@ -19,6 +24,7 @@ const system = useSystemStore()
 const features = useFeaturesStore()
 const settings = useSettingsStore()
 const covers = useCoversStore()
+const appUpdate = useAppUpdateStore()
 const { t } = useI18n()
 const route = useRoute()
 // The editor is a workspace (route meta): the full window width and, from lg up, exactly one screen high, so the
@@ -40,10 +46,12 @@ onMounted(() => {
   void features.refresh()
   void settings.load()
   void covers.load()
+  appUpdate.start()
 })
 onBeforeUnmount(() => {
   orchestrator.stopPolling()
   system.stopPolling()
+  appUpdate.stop()
 })
 </script>
 
@@ -67,4 +75,8 @@ onBeforeUnmount(() => {
     <AppFooter />
   </div>
   <ArtistDialog />
+  <SongChangeDialog />
+  <VoiceDialog />
+  <DownloadDialog />
+  <RecipeDialog />
 </template>

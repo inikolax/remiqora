@@ -130,7 +130,7 @@ def test_no_cover_and_bad_format_and_absent(client, tmp_path):
     tid = make(tmp_path, cover=False)
     r, out = save(client, tid, "mp3", tmp_path)
     assert r.status_code == 200 and [s["codec_type"] for s in probe(out)["streams"]] == ["audio"]
-    assert client.get(f"/api/tracks/{tid}/download", params={"format": "ogg"}).status_code == 422
+    assert client.get(f"/api/tracks/{tid}/download", params={"format": "aiff"}).status_code == 422
     r = client.get(f"/api/tracks/{tid}/download")
     assert r.status_code == 200 and ".wav" in r.headers["content-disposition"]
     assert r.content[:4] == b"RIFF"

@@ -1,6 +1,8 @@
 import { apiFetch, apiJson } from './http'
 import { getConfig } from './orchestrator'
 import type { Yue2ModelSpecConfig } from './orchestrator'
+import { yue2SessionOptions } from '../utils/yue2Load'
+import type { Yue2Precision } from '../utils/yue2Load'
 
 const BASE = '/api/yue2'
 
@@ -94,11 +96,6 @@ export interface HealthResponse {
   backend?: string
 }
 
-function modelSessionOptions(precision: 'q8_0' | 'q4_0' | 'bf16'): Record<string, string> {
-  if (precision !== 'q8_0') return { 'yue2.model_gguf': `yue2-3b-${precision}.gguf` }
-  return {}
-}
-
 async function getModels(): Promise<Array<{ id: string; loaded: boolean }>> {
   const json = await apiFetch<{ data?: Array<{ id: string; loaded: boolean }> }>(`${BASE}/v1/models`)
   return json.data || []
@@ -156,19 +153,25 @@ export async function ensureLoaded(
   await loadModelSpec(spec)
 }
 
-export function precisionSessionOptions(precision: 'q8_0' | 'q4_0' | 'bf16'): Record<string, string> {
-  return modelSessionOptions(precision)
+/** YuE2 runs in its memory-saving mode here (a small card, or the setting on the Models page). */
+export async function yue2SavesMemory(): Promise<boolean> {
+  return (await getConfig()).yue2_memory?.saving === true
 }
 
-/**
- * An instrumental's session options: the precision's plus the instrumental adapter merged at load, exactly as the
- * backend's queue builds them (gen_queue.yue2_session_options), so a load from the form and the queue's next take do
- * not reload the model.
- */
-export async function instrumentalSessionOptions(precision: 'q8_0' | 'q4_0' | 'bf16'): Promise<Record<string, string>> {
+/** The options for a small card, asked anew at every load: the setting on the Models page may have changed. */
+async function memorySessionOptions(): Promise<Record<string, string>> {
+  return (await getConfig()).yue2_memory?.session_options ?? {}
+}
+
+export async function precisionSessionOptions(precision: Yue2Precision): Promise<Record<string, string>> {
+  return yue2SessionOptions(precision, null, await memorySessionOptions())
+}
+
+/** An instrumental's: with the instrumental adapter merged at load. */
+export async function instrumentalSessionOptions(precision: Yue2Precision): Promise<Record<string, string>> {
   await getYue2Specs()
   if (!instrumentalPath) throw new Error('the instrumental adapter is not installed')
-  return { ...modelSessionOptions(precision), 'yue2.ar_lora': instrumentalPath.replace(/\\/g, '/'), 'yue2.ar_lora_scale': '1.0' }
+  return yue2SessionOptions(precision, instrumentalPath, await memorySessionOptions())
 }
 
 export async function uploadFile(file: File): Promise<string> {

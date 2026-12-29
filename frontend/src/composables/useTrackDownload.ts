@@ -1,27 +1,37 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { ApiError } from '../api/http'
+import { useFeaturesStore } from '../stores/features'
 import { useSettingsStore } from '../stores/settings'
+import { isFormat, offeredFormats, usableFormat } from '../utils/downloads'
+import type { DownloadFormat } from '../utils/downloads'
 import { downloadFileName } from '../utils/downloadName'
 
-export type DownloadFormat = 'mp3' | 'flac' | 'wav'
-export const DOWNLOAD_FORMATS: DownloadFormat[] = ['mp3', 'flac', 'wav']
+export { DOWNLOAD_FORMATS, FORMAT_LABEL } from '../utils/downloads'
+export type { DownloadFormat } from '../utils/downloads'
 
 const KEY = 'remiqora.downloadFormat'
 
 function readStored(): DownloadFormat {
   try {
     const v = localStorage.getItem(KEY)
-    if (v && (DOWNLOAD_FORMATS as string[]).includes(v)) return v as DownloadFormat
+    if (isFormat(v)) return v
   } catch {
     // storage blocked: the default
   }
   return 'mp3'
 }
+const chosen = ref<DownloadFormat>(readStored())
 
+/** The formats this computer can make. */
+export const downloadFormats = computed<DownloadFormat[]>(() => offeredFormats(useFeaturesStore().features.export_formats))
 /** The format the Download buttons use; remembered between visits. Shared, so every button shows the same one. */
-export const downloadFormat = ref<DownloadFormat>(readStored())
+export const downloadFormat = computed<DownloadFormat>(() => {
+  const features = useFeaturesStore()
+  return features.loaded ? usableFormat(chosen.value, features.features.export_formats) : chosen.value
+})
 
 export function setDownloadFormat(format: DownloadFormat): void {
-  downloadFormat.value = format
+  chosen.value = format
   try {
     localStorage.setItem(KEY, format)
   } catch {
@@ -32,10 +42,32 @@ export function setDownloadFormat(format: DownloadFormat): void {
 function clickLink(href: string, name?: string): void {
   const a = document.createElement('a')
   a.href = href
-  if (name) a.download = name
+  if (name !== undefined) a.download = name
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
+}
+
+/** Lets the browser take a file of the backend itself: for what is too large to pass through the page's memory. */
+export const linkDownload = (href: string): void => clickLink(href, '')
+
+/** Fetches a file and saves it under `name`. A refusal is thrown (ApiError with the backend's text). */
+export async function saveFile(href: string, name: string, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(href, { signal })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
+    throw new ApiError(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`, res.status)
+  }
+  const url = URL.createObjectURL(await res.blob())
+  clickLink(url, name)
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Asks for the artist's name once if it is not set; skipping it, or a failure, still downloads. */
+export async function artistForFile(): Promise<string> {
+  const settings = useSettingsStore()
+  await settings.ensureArtist().catch(() => false)
+  return settings.artist
 }
 
 /**
@@ -50,21 +82,11 @@ function clickLink(href: string, name?: string): void {
  * answers 503) shows up as a failed download in the browser.
  */
 export async function downloadSavedTrack(trackId: number, title: string, format: DownloadFormat = downloadFormat.value): Promise<void> {
-  // the artist question is a courtesy: a settings failure still downloads, just without asking
-  try {
-    await useSettingsStore().ensureArtist()
-  } catch {
-    // no artist tag this time
-  }
   const href = `/api/tracks/${trackId}/download?format=${format}`
   // the same artist the server writes into the tags (the app-wide setting, empty if skipped)
-  const name = downloadFileName(title, format, useSettingsStore().artist)
+  const name = downloadFileName(title, format, await artistForFile())
   try {
-    const res = await fetch(href)
-    if (!res.ok) throw new Error(String(res.status))
-    const url = URL.createObjectURL(await res.blob())
-    clickLink(url, name)
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    await saveFile(href, name)
   } catch {
     clickLink(href, name)
   }

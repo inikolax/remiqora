@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { barsForSection, keyFrom, lyricsSections, parseKey, scaffoldFromLyrics, chordFromRoman, displayChord } from '../../audio/score'
+import { barsForSection, isMusicXmlFile, keyFrom, lyricsSections, parseKey, scaffoldFromLyrics, chordFromRoman, displayChord } from '../../audio/score'
 import { useScoreEditor } from './useScoreEditor'
-import { SECTION_COLORS, TONICS, fmtTime } from './scoreUi'
+import { MUSICXML_ACCEPT, SECTION_COLORS, TONICS, fmtTime } from './scoreUi'
 import ScoreIcon from './ScoreIcon.vue'
 import NotesHelpButton from './help/NotesHelpButton.vue'
 import LibraryIcon from '../shared/icons/LibraryIcon.vue'
@@ -11,13 +11,13 @@ import { useNotesEngine } from './checksEngine'
 
 /**
  * No score yet: where the melody comes from. Two main ways as large rows (the engine beside writes the notes, YuE2 or
- * ACE Music, offered for the form's own score; the melody of a song, from a file or the library), then four small ones as tiles (a MIDI file, ABC from the clipboard, play it
+ * ACE Music, offered for the form's own score; the melody of a song, from a file or the library), then four small ones as tiles (a MIDI or MusicXML file, ABC from the clipboard, play it
  * in, draw from scratch: a skeleton from the lyrics' section tags, a placeholder chord a bar). The whole screen takes a
- * dropped MIDI or ABC file.
+ * dropped MIDI, MusicXML or ABC file.
  */
 /** `writeOff`: why the engine cannot write the notes now (the row stays, its button off), '' when it can. */
 const props = defineProps<{ extracting?: boolean; compact?: boolean; writable?: boolean; writing?: boolean; writeOff?: string }>()
-const emit = defineEmits<{ fromSong: []; fromLibrary: []; midiFile: [file: File]; piano: []; write: []; pasteAbc: []; abcText: [text: string] }>()
+const emit = defineEmits<{ fromSong: []; fromLibrary: []; midiFile: [file: File]; xmlFile: [file: File]; piano: []; write: []; pasteAbc: []; abcText: [text: string] }>()
 const ed = useScoreEditor()
 const { t } = useI18n()
 /** Who makes the melody up without notes: the engine whose form sits beside the workspace. */
@@ -61,6 +61,7 @@ async function isMidi(f: File): Promise<boolean> {
 async function route(f: File | undefined): Promise<void> {
   if (!f) return
   if (await isMidi(f)) emit('midiFile', f)
+  else if (await isMusicXmlFile(f)) emit('xmlFile', f)
   else emit('abcText', await f.text())
 }
 function takeInput(e: Event): File | undefined {
@@ -69,9 +70,12 @@ function takeInput(e: Event): File | undefined {
   input.value = ''
   return f
 }
-function onMidiFile(e: Event): void {
+/** The file tile: MIDI or MusicXML, told apart by what the file is. */
+async function onNotesFile(e: Event): Promise<void> {
   const f = takeInput(e)
-  if (f) emit('midiFile', f)
+  if (!f) return
+  if (await isMusicXmlFile(f)) emit('xmlFile', f)
+  else emit('midiFile', f)
 }
 function onAnyFile(e: Event): void {
   void route(takeInput(e))
@@ -139,7 +143,7 @@ function onDrop(e: DragEvent): void {
     <div class="mt-3 grid gap-2" :class="props.compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'">
       <button type="button" class="se-tile" @click="midiInput?.click()">
         <ScoreIcon name="midi" class="h-4 w-4" />
-        <b>{{ t('score.empty.midiTile') }}</b><span>{{ t('score.empty.midiCap') }}</span>
+        <b>{{ t('score.xml.tile') }}</b><span>{{ t('score.empty.midiCap') }}</span>
       </button>
       <button type="button" class="se-tile" @click="emit('pasteAbc')">
         <ScoreIcon name="abc" class="h-4 w-4" />
@@ -154,7 +158,7 @@ function onDrop(e: DragEvent): void {
         <b>{{ t('score.empty.drawTile') }}</b><span>{{ t('score.empty.drawCap') }}</span>
       </button>
     </div>
-    <input ref="midiInput" type="file" accept=".mid,.midi,audio/midi" class="hidden" @change="onMidiFile" />
+    <input ref="midiInput" type="file" :accept="`.mid,.midi,audio/midi,${MUSICXML_ACCEPT}`" class="hidden" @change="onNotesFile" />
 
     <!-- draw from scratch: a skeleton from the lyrics -->
     <div v-show="drawOpen" id="se-empty-draw" class="mt-2 flex flex-col gap-3 rounded-xl bg-panel-2 p-4">
@@ -197,9 +201,9 @@ function onDrop(e: DragEvent): void {
     <!-- drop hint -->
     <p class="mt-3 mb-0 text-[12.5px]" :class="dragOver ? 'font-semibold text-accent' : 'text-text-dim'" aria-live="polite">
       <template v-if="dragOver">{{ t('score.empty.dropRelease') }}</template>
-      <template v-else>{{ t('score.empty.dropLine') }} <button type="button" class="text-accent1-text underline underline-offset-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1" @click="anyInput?.click()">{{ t('score.empty.dropPick') }}</button></template>
+      <template v-else>{{ t('score.xml.dropLine') }} <button type="button" class="text-accent1-text underline underline-offset-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent1" @click="anyInput?.click()">{{ t('score.empty.dropPick') }}</button></template>
     </p>
-    <input ref="anyInput" type="file" accept=".mid,.midi,audio/midi,.abc,.txt,text/plain" class="hidden" @change="onAnyFile" />
+    <input ref="anyInput" type="file" :accept="`.mid,.midi,audio/midi,.abc,.txt,text/plain,${MUSICXML_ACCEPT}`" class="hidden" @change="onAnyFile" />
   </div>
 </template>
 
